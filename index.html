@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#08090c" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      name="description"
+      content="NaaB Smurf — Dota 2 Draft Lab. Simulate Captains Mode, build both lineups and see the matchup, mechanic and trade-off behind every recommendation. Read the draft. Make the pick."
+    />
+    <meta name="application-name" content="NaaB Smurf Draft Lab" />
+    <meta property="og:site_name" content="NaaB Smurf" />
+    <meta property="og:title" content="NaaB Smurf — Dota 2 Draft Lab" />
+    <meta
+      property="og:description"
+      content="A Captains Mode simulator and explainable draft workbench for Dota 2. Every recommendation shows its evidence, sample size and confidence."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content="%BASE_URL%og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="NaaB Smurf Draft Lab landing page: the headline 'Read the draft. Make the pick.' beside the Dota 2 emblem formed from glowing crimson embers"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="NaaB Smurf — Dota 2 Draft Lab" />
+    <meta
+      name="twitter:description"
+      content="Read the draft. Make the pick. A static Dota 2 draft lab with transparent evidence."
+    />
+    <meta name="twitter:image" content="%BASE_URL%og-cover.png" />
+    <title>NaaB Smurf — Dota 2 Draft Lab</title>
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "NaaB Smurf — Dota 2 Draft Lab",
+        "description": "A client-side Dota 2 draft workbench: a 24-action Captains Mode simulator, a 5v5 Quick Draft analyser and a phase-aware Ranked All Pick assistant with explainable matchup, mechanic and composition evidence.",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Any",
+        "isAccessibleForFree": true,
+        "inLanguage": "en",
+        "featureList": [
+          "Captains Mode draft simulation",
+          "Quick Draft 5v5 analysis",
+          "Ranked All Pick assistant",
+          "Hero counters and synergy explanations",
+          "Shareable draft links"
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>
+      <div style="max-width: 560px; margin: 0 auto; padding: 64px 24px; font-family: system-ui, sans-serif; color: #f5f3ef; background: #08090c; line-height: 1.6">
+        <strong style="display: block; font-size: 20px; margin-bottom: 10px">NaaB Smurf Draft Lab needs JavaScript</strong>
+        The draft engine runs entirely in your browser: there is no server to fall back to. Enable
+        JavaScript for this site and reload; no account or download is required.
+      </div>
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

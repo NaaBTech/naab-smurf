@@ -1,0 +1,80 @@
+/**
+ * Single source of truth for brand copy, outbound links and footer navigation.
+ *
+ * Social and parent-brand URLs are intentionally empty until the real accounts
+ * and site exist. Nothing in the UI may invent a destination: an empty `url`
+ * renders as a clearly disabled "Soon" control instead of a dead link.
+ */
+
+export type SocialId = 'telegram' | 'instagram' | 'linkedin' | 'x' | 'github';
+
+export interface SocialLink {
+  id: SocialId;
+  label: string;
+  /** Full https URL, or '' while the account does not exist yet. */
+  url: string;
+}
+
+export interface NavLink {
+  label: string;
+  href: string;
+}
+
+export interface SiteConfig {
+  brand: string;
+  product: string;
+  descriptor: string;
+  tagline: string;
+  description: string;
+  socials: SocialLink[];
+  parent: { name: string; url: string };
+  footerNav: NavLink[];
+  headerNav: NavLink[];
+}
+
+export const SITE: SiteConfig = {
+  brand: 'NaaB Smurf',
+  product: 'NaaB Smurf Draft Lab',
+  descriptor: 'DOTA 2 DRAFT LAB',
+  tagline: 'Read the draft. Make the pick.',
+  description:
+    'Dota 2 draft intelligence: simulate Captains Mode, build both lineups and see the matchup, mechanic and trade-off behind every recommendation.',
+  socials: [
+    { id: 'telegram', label: 'Telegram', url: '' },
+    { id: 'instagram', label: 'Instagram', url: '' },
+    { id: 'linkedin', label: 'LinkedIn', url: '' },
+    { id: 'x', label: 'X', url: '' },
+    { id: 'github', label: 'GitHub', url: '' },
+  ],
+  // Attribution only. Add a URL once NaaB Tech has a public home.
+  parent: { name: 'NaaB Tech', url: '' },
+  /** Rendered by SiteFooter; every href must exist as a section id on the home page. */
+  footerNav: [
+    { label: 'Dota 2', href: '#dota2' },
+    { label: 'Method', href: '#method' },
+    { label: 'Data', href: '#data' },
+  ],
+  headerNav: [
+    { label: 'Dota 2', href: '#dota2' },
+    { label: 'Method', href: '#method' },
+    { label: 'Data', href: '#data' },
+  ],
+};
+
+/** Only absolute http(s) destinations are treated as live. */
+export function isConfiguredUrl(url: string): boolean {
+  return /^https?:\/\/\S+$/i.test(url.trim());
+}
+
+export function socialHref(link: SocialLink): string | null {
+  return isConfiguredUrl(link.url) ? link.url.trim() : null;
+}
+
+export function currentYear(now: Date = new Date()): number {
+  return now.getFullYear();
+}
+
+/** `© 2026 NaaB Smurf. All rights reserved.` — computed, never hardcoded. */
+export function copyrightLine(now?: Date): string {
+  return `© ${currentYear(now)} ${SITE.brand}. All rights reserved.`;
+}

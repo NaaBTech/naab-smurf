@@ -1,0 +1,39 @@
+# NaaB Smurf Draft Lab — Apache configuration.
+#
+# Upload this file together with the build *inside* /draft/. It must never be
+# copied to the WordPress document root: every rule below is scoped to this
+# directory, so the site root keeps its own routing.
+#
+# Only the extensionless history routes (/lab) need the fallback. Hashed assets
+# under /assets/, hero portraits and fonts exist as files and are served
+# directly by the first two conditions.
+
+DirectoryIndex index.html
+
+# Content negotiation can rewrite extensionless paths before mod_rewrite sees
+# them, which breaks the fallback on some shared hosts.
+<IfModule mod_negotiation.c>
+  Options -MultiViews
+</IfModule>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /draft/
+
+  # Real files and directories win: /assets/*.js, /heroes/*.png, /favicon.svg.
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Everything else is a client route; hand it to the app shell.
+  RewriteRule ^index\.html$ - [L]
+  RewriteRule . index.html [L]
+</IfModule>
+
+# The shell must revalidate so a new deployment is picked up immediately. The
+# hashed files it references are new URLs, so they need no special headers.
+<IfModule mod_headers.c>
+  <FilesMatch "index\.html$">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
+</IfModule>

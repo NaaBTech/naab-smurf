@@ -1,0 +1,68 @@
+@font-face {
+  font-family: 'Inter';
+  src: url('../assets/fonts/inter-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('../assets/fonts/space-grotesk-latin.woff2') format('woff2');
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-0: #06070a;
+  --bg-1: #090b10;
+  --surface-0: #0d1016;
+  --surface-1: #11151d;
+  --surface-2: #161b24;
+  --surface-3: #1c222d;
+  --surface-glass: rgba(13, 16, 22, 0.82);
+  --line: rgba(255, 255, 255, 0.075);
+  --line-2: rgba(255, 255, 255, 0.13);
+  --line-3: rgba(255, 255, 255, 0.2);
+  --text: #eef1f6;
+  --text-2: #b6bfcd;
+  --muted: #8d99ab;
+  --faint: #788394;
+  --red: #e2394c;
+  --red-hi: #ff6373;
+  --red-deep: #8c1a27;
+  --red-wash: rgba(226, 57, 76, 0.1);
+  --red-wash-2: rgba(226, 57, 76, 0.18);
+  --gold: #e5b574;
+  --gold-wash: rgba(229, 181, 116, 0.11);
+  --steel: #9aa7ba;
+  --radiant: #56d6a0;
+  --radiant-wash: rgba(86, 214, 160, 0.1);
+  --dire: #ff7061;
+  --dire-wash: rgba(255, 112, 97, 0.1);
+  --good: #56d6a0;
+  --bad: #ff7061;
+  --warn: #e7b45f;
+  --info: #78a9f7;
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 26px;
+  --font-display: 'Space Grotesk', 'Segoe UI', sans-serif;
+  --font-ui: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --shadow-panel: 0 22px 60px rgba(0, 0, 0, 0.32);
+  --shadow-pop: 0 18px 50px rgba(0, 0, 0, 0.55);
+  --header-h: 66px;
+  --content-max: 1500px;
+  --lab-radius: 14px;
+}
+
+::selection {
+  background: rgba(226, 57, 76, 0.45);
+  color: #fff;
+}

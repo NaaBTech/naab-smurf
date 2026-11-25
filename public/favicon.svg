@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>NaaB Smurf — Dota 2 Draft Lab</title>
+  <defs>
+    <linearGradient id="edge" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f4d2a1"/>
+      <stop offset="0.5" stop-color="#b23a41"/>
+      <stop offset="1" stop-color="#5f1520"/>
+    </linearGradient>
+    <linearGradient id="blade" x1="18" y1="50" x2="46" y2="14" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4d5564"/>
+      <stop offset="0.55" stop-color="#f5f7fb"/>
+      <stop offset="1" stop-color="#7f8b9c"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#080a0e"/>
+  <circle cx="32" cy="31" r="29" fill="none" stroke="#ffffff" stroke-opacity=".1" stroke-dasharray="1 6"/>
+  <path d="M19 47 45 17M45 47 19 17" stroke="#05070a" stroke-width="5" stroke-linecap="round"/>
+  <path d="M19 47 45 17M45 47 19 17" stroke="url(#blade)" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M32 7 54 19v21c0 11-9 18-22 24C19 58 10 51 10 40V19Z" fill="#080a0e" fill-opacity=".86" stroke="url(#edge)" stroke-width="1.8"/>
+  <circle cx="32" cy="32" r="13" fill="#07090d" stroke="#ffffff" stroke-opacity=".14"/>
+  <path d="M26 47V25L38 47V25" fill="none" stroke="url(#blade)" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M32 49l2.6 3.8-2.6 3.6-2.6-3.6Z" fill="#e5b574"/>
+</svg>

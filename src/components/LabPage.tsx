@@ -1,0 +1,647 @@
+import { useEffect, useMemo, useState } from 'react';
+import '../styles/lab.css';
+import { DATASET } from '../data/dataset';
+import {
+  RANK_OPTIONS,
+  type AnalysisContext,
+  type RankBracket,
+} from '../domain/analysis';
+import {
+  currentCmAction,
+  getTeamPicks,
+  openPositions,
+  type DraftCommand,
+  type DraftState,
+} from '../domain/draft';
+import { POSITION_LABELS, rapRoundInfo, RAP_BAN_TOTAL } from '../domain/rules';
+import type { DraftMode, Hero, Position, Side } from '../domain/types';
+import { AnalysisPanel } from './AnalysisPanel';
+import { BrandLockup } from './BrandMark';
+import { DraftBoard } from './DraftBoard';
+import { HeroPicker } from './HeroPicker';
+import { Icon } from './Icon';
+import { ShareDialog } from './ShareDialog';
+import type { ToastTone } from './Toast';
+import { formatDate } from '../lib/format';
+
+interface Target {
+  side: Side;
+  slot: number;
+  position: Position;
+}
+
+const MODES: Array<{ id: DraftMode; label: string; short: string; icon: 'crosshair' | 'users' | 'layers' }> = [
+  { id: 'captains', label: 'Captains Mode', short: 'Captains', icon: 'crosshair' },
+  { id: 'quick', label: 'Quick Draft', short: 'Quick', icon: 'users' },
+  { id: 'allpick', label: 'Ranked All Pick', short: 'All Pick', icon: 'layers' },
+];
+
+function firstTarget(state: DraftState, side: Side): Target | null {
+  const slot = state[side].picks.findIndex((pick) => pick === null);
+  if (slot < 0) return null;
+  const position = openPositions(state, side)[0] ?? ((slot + 1) as Position);
+  return { side, slot, position };
+}
+
+function nextTarget(state: DraftState, side: Side, usedSlot: number, usedPosition: Position): Target | null {
+  const slot = state[side].picks.findIndex((pick, index) => pick === null && index !== usedSlot);
+  if (slot < 0) return null;
+  const position = openPositions(state, side).find((pos) => pos !== usedPosition) ?? ((slot + 1) as Position);
+  return { side, slot, position };
+}
+
+export function LabPage({
+  state,
+  apply,
+  notify,
+  onHome,
+  onOpenData,
+  shareNotice,
+  onDismissShareNotice,
+  savedDraft = null,
+  onRestoreSaved,
+  onDismissSaved,
+}: {
+  state: DraftState;
+  apply: (command: DraftCommand) => boolean;
+  notify: (message: string, tone?: ToastTone) => void;
+  onHome: () => void;
+  onOpenData: () => void;
+  shareNotice: string[];
+  onDismissShareNotice: () => void;
+  /** A saved draft in another mode, offered instead of forced on entry. */
+  savedDraft?: { label: string } | null;
+  onRestoreSaved?: () => void;
+  onDismissSaved?: () => void;
+}) {
+  const [analysisSide, setAnalysisSide] = useState<Side>('radiant');
+  const [rank, setRank] = useState<RankBracket>('all');
+  const [position, setPosition] = useState<Position | 0>(0);
+  const [mobileTab, setMobileTab] = useState<'board' | 'heroes' | 'analysis'>('board');
+  const [target, setTarget] = useState<Target | null>(null);
+  // Ranked All Pick records revealed picks for either team; `userSide` remains
+  // your own identity so switching who you are recording does not change which
+  // side the assistant recommends for.
+  const [rapTarget, setRapTarget] = useState<Side>('radiant');
+  const [focusSignal, setFocusSignal] = useState(0);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [banEntry, setBanEntry] = useState(false);
+  const action = currentCmAction(state);
+  // Game mechanics are always analysed at the verified version. The rolling
+  // statistical sample is a different axis and is never selectable as a patch.
+  const context = useMemo<AnalysisContext>(() => ({ rank, patch: DATASET.gamePatch }), [rank]);
+
+  useEffect(() => {
+    if (state.mode === 'captains') {
+      const current = currentCmAction(state);
+      if (current) setAnalysisSide(current.side);
+    } else if (state.mode === 'allpick') {
+      setAnalysisSide(state.allPick.userSide);
+    } else if (state.mode === 'quick') {
+      setAnalysisSide('radiant');
+    }
+    // Turn-level changes only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.mode, state.cmTurn, state.firstPick, state.allPick.userSide]);
+
+  useEffect(() => {
+    setRapTarget(state.allPick.userSide);
+  }, [state.allPick.userSide]);
+
+  const nextOpenRole = openPositions(state, analysisSide)[0] ?? 0;
+
+  useEffect(() => {
+    const userRole =
+      state.mode === 'allpick' && analysisSide === state.allPick.userSide
+        ? state.allPick.userPosition
+        : nextOpenRole;
+    setPosition(userRole);
+  }, [analysisSide, state.mode, state.cmTurn, state.allPick.userSide, state.allPick.userPosition, nextOpenRole]);
+
+  useEffect(() => {
+    if (state.mode === 'quick') {
+      setTarget((current) => current ?? firstTarget(state, 'radiant'));
+    } else {
+      setTarget(null);
+    }
+    if (state.mode !== 'allpick') setBanEntry(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.mode]);
+
+  const activeSide: Side =
+    state.mode === 'allpick' ? rapTarget : state.mode === 'quick' ? target?.side ?? analysisSide : analysisSide;
+
+  const targetPick = state.mode === 'quick' && target ? state[target.side].picks[target.slot] : null;
+  const targetPosition = target?.position ?? (targetPick?.position as Position | undefined) ?? 1;
+
+  const targetLabel =
+    state.mode === 'captains'
+      ? action
+        ? `${action.side === 'radiant' ? 'Radiant' : 'Dire'} ${action.kind} · turn ${state.cmTurn + 1}`
+        : 'Draft complete'
+      : state.mode === 'quick'
+        ? targetPick
+          ? `Replace on ${target?.side === 'radiant' ? 'Radiant' : 'Dire'} · ${POSITION_LABELS[targetPosition]}`
+          : target
+            ? `Add to ${activeSide === 'radiant' ? 'Radiant' : 'Dire'} · ${POSITION_LABELS[targetPosition]}`
+            : 'Lineup full'
+        : banEntry
+          ? 'Record a known system ban'
+          : `Add revealed pick · ${rapTarget === 'radiant' ? 'Radiant' : 'Dire'}`;
+
+  const targetDetail =
+    state.mode === 'captains'
+      ? action
+        ? `Turn ${state.cmTurn + 1} of 24. Used and illegal heroes are disabled. ${action.kind === 'ban' ? 'This click commits a ban.' : 'This click commits a pick.'}`
+        : 'All 24 actions are complete. Review the board, or reset to practise another draft.'
+      : state.mode === 'quick'
+        ? `${openPositions(state, activeSide).length} slot${openPositions(state, activeSide).length === 1 ? '' : 's'} open on this side. Click any board slot to retarget.`
+        : banEntry
+          ? `${state.allPick.bans.length} of ${RAP_BAN_TOTAL} known bans recorded. These are system bans you can see, never a random simulation.`
+          : `Phase ${state.allPick.phase} · up to ${rapRoundInfo(state.allPick.phase).perTeam} picks per team this round. Switch sides to record the enemy's revealed picks; hidden selections are never guessed.`;
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return;
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      event.preventDefault();
+      if (apply({ type: event.shiftKey ? 'redo' : 'undo' })) {
+        setTarget(null);
+        notify(event.shiftKey ? 'Redid the draft action.' : 'Undid the last draft action.', 'info');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [apply, notify]);
+
+  const changeMode = (mode: DraftMode) => {
+    if (mode === state.mode) return;
+    if (apply({ type: 'setMode', mode })) {
+      setMobileTab('board');
+      setTarget(null);
+      notify(
+        `${MODES.find((item) => item.id === mode)?.label} loaded. Previous draft is available via Undo.`,
+        'info',
+      );
+    }
+  };
+
+  const openPicker = () => {
+    setMobileTab('heroes');
+    setFocusSignal((value) => value + 1);
+  };
+
+  const handleSelect = (hero: Hero, requestedSide?: Side) => {
+    if (state.mode === 'captains') {
+      if (!action) {
+        notify('The draft is complete. Reset or undo to keep drafting.', 'warn');
+        return;
+      }
+      const ok = apply({ type: action.kind, side: action.side, heroId: hero.id });
+      if (ok) {
+        notify(
+          `${hero.name} ${action.kind === 'ban' ? 'banned' : 'picked'} for ${action.side === 'radiant' ? 'Radiant' : 'Dire'}.`,
+          action.kind === 'ban' ? 'info' : 'success',
+        );
+        setMobileTab('board');
+      }
+      return;
+    }
+
+    if (state.mode === 'quick') {
+      const spot = target ?? firstTarget(state, activeSide);
+      if (!spot) {
+        notify('That lineup is full. Remove a hero or switch sides.', 'warn');
+        return;
+      }
+      const existing = state[spot.side].picks[spot.slot];
+      if (existing?.heroId === hero.id) {
+        notify(`${hero.name} already occupies that slot.`, 'info');
+        return;
+      }
+      const ok = existing
+        ? apply({ type: 'replace', side: spot.side, heroId: existing.heroId, newHeroId: hero.id })
+        : apply({ type: 'pick', side: spot.side, heroId: hero.id, slot: spot.slot, position: spot.position });
+      if (ok) {
+        notify(
+          `${hero.name} ${existing ? 'replaces' : 'joins'} ${spot.side === 'radiant' ? 'Radiant' : 'Dire'} at ${POSITION_LABELS[spot.position]}.`,
+          'success',
+        );
+        setTarget(nextTarget(state, spot.side, spot.slot, spot.position));
+        setAnalysisSide(spot.side);
+        setMobileTab('board');
+      }
+      return;
+    }
+
+    if (banEntry) {
+      if (apply({ type: 'rapBan', heroId: hero.id })) {
+        notify(`${hero.name} recorded as a known ban.`, 'info');
+      }
+      return;
+    }
+    const side = requestedSide ?? rapTarget;
+    if (getTeamPicks(state, side).length >= 5) {
+      notify('Five revealed picks are already placed on that side.', 'warn');
+      return;
+    }
+    // Reuse the player's declared role on their own team when that position is
+    // still free; the engine falls back to the hero's natural position when it
+    // is occupied. Enemy picks use their editorial natural position.
+    const position = side === state.allPick.userSide ? state.allPick.userPosition : undefined;
+    const ok = apply({ type: 'pick', side, heroId: hero.id, position });
+    if (ok) {
+      notify(`${hero.name} added to ${side === 'radiant' ? 'Radiant' : 'Dire'} revealed picks.`, 'success');
+      setMobileTab('board');
+    }
+  };
+
+  const handleBan = (hero: Hero) => {
+    if (state.mode !== 'captains' || !action || action.kind !== 'ban' || action.side !== analysisSide) {
+      notify('There is no ban window for this side right now.', 'warn');
+      return;
+    }
+    if (apply({ type: 'ban', side: action.side, heroId: hero.id })) {
+      notify(`${hero.name} banned for ${action.side === 'radiant' ? 'Radiant' : 'Dire'}.`, 'info');
+    }
+  };
+
+  const handleTargetSide = (side: Side) => {
+    if (state.mode === 'quick') {
+      setTarget(firstTarget(state, side));
+      setAnalysisSide(side);
+      return;
+    }
+    if (state.mode === 'allpick') {
+      setRapTarget(side);
+      setAnalysisSide(side);
+    }
+  };
+
+  const handleFocusSlot = (side: Side, slot: number, slotPosition?: Position) => {
+    if (state.mode === 'quick') {
+      const pick = state[side].picks[slot];
+      const nextPos = pick?.position ?? slotPosition ?? ((slot + 1) as Position);
+      setTarget({ side, slot, position: nextPos });
+      setAnalysisSide(side);
+      openPicker();
+      return;
+    }
+    setAnalysisSide(side);
+  };
+
+  const totalPicks = getTeamPicks(state, 'radiant').length + getTeamPicks(state, 'dire').length;
+  const turnText =
+    state.mode === 'captains'
+      ? action
+        ? `${action.side === 'radiant' ? 'Radiant' : 'Dire'} on the clock · ${action.kind}`
+        : 'Draft complete'
+      : state.mode === 'quick'
+        ? `${totalPicks} / 10 heroes placed`
+        : `Your ${state.allPick.userSide === 'radiant' ? 'Radiant' : 'Dire'} picks · phase ${state.allPick.phase}`;
+
+  const turnDetail =
+    state.mode === 'captains'
+      ? action
+        ? `Turn ${state.cmTurn + 1} of 24 · first pick ${state.firstPick === 'radiant' ? 'Radiant' : 'Dire'}`
+        : '24 of 24 actions recorded'
+      : state.mode === 'quick'
+        ? 'Both lineups are editable; positions can be swapped.'
+        : 'Only revealed information is used.';
+
+  return (
+    <div className="lab">
+      <header className="lab-header">
+        <button className="brand-button" onClick={onHome} aria-label="Back to NaaB Smurf home">
+          <BrandLockup compact />
+        </button>
+        <nav className="mode-tabs" role="group" aria-label="Draft mode">
+          {MODES.map((mode) => (
+            <button
+              key={mode.id}
+              aria-pressed={state.mode === mode.id}
+              aria-label={mode.label}
+              className={state.mode === mode.id ? 'is-active' : ''}
+              onClick={() => changeMode(mode.id)}
+            >
+              <Icon name={mode.icon} size={15} />
+              <span className="mode-tabs__full">{mode.label}</span>
+              <span className="mode-tabs__short">{mode.short}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="lab-actions">
+          <button className="icon-button" onClick={onOpenData} title="Data and method" aria-label="Data and method">
+            <Icon name="info" size={17} />
+          </button>
+          <button
+            className="icon-button"
+            onClick={() => {
+              if (apply({ type: 'undo' })) {
+                setTarget(null);
+                notify('Undid the last draft action.', 'info');
+              }
+            }}
+            disabled={!state.past.length}
+            title="Undo"
+            aria-label="Undo"
+          >
+            <Icon name="undo" size={17} />
+          </button>
+          <button
+            className="icon-button"
+            onClick={() => {
+              if (apply({ type: 'redo' })) {
+                setTarget(null);
+                notify('Redid the draft action.', 'info');
+              }
+            }}
+            disabled={!state.future.length}
+            title="Redo"
+            aria-label="Redo"
+          >
+            <Icon name="redo" size={17} />
+          </button>
+          <span className="lab-actions__divider" aria-hidden="true" />
+          <button className="btn btn--secondary btn--sm" onClick={() => setShareOpen(true)} aria-label="Share draft">
+            <Icon name="share" size={15} />
+            <span>Share</span>
+          </button>
+          <button
+            className="icon-button"
+            onClick={() => {
+              if (state.mode !== 'quick') {
+                // Reset returns to the product's default entry mode; Undo still
+                // restores the mode and board that were just replaced.
+                if (apply({ type: 'setMode', mode: 'quick' })) {
+                  setTarget(null);
+                  setAnalysisSide('radiant');
+                  setMobileTab('board');
+                  notify('Reset to Quick Draft. Undo restores the previous draft.', 'info');
+                }
+                return;
+              }
+              if (apply({ type: 'reset' })) {
+                setTarget(null);
+                setMobileTab('board');
+                notify('Draft reset. Undo restores the previous state.', 'info');
+              }
+            }}
+            title={state.mode === 'quick' ? 'Reset draft' : 'Reset to Quick Draft'}
+            aria-label="Reset draft"
+          >
+            <Icon name="reset" size={17} />
+          </button>
+        </div>
+      </header>
+
+      <div className="lab-status">
+        <div className="lab-status__turn">
+          <span className={`status-pulse status-pulse--${state.mode === 'captains' && action ? action.side : 'neutral'}`} />
+          <div>
+            <strong>{turnText}</strong>
+            <span>{turnDetail}</span>
+          </div>
+        </div>
+        <div className="lab-status__meta">
+          {state.mode === 'allpick' ? (
+            <>
+              <label className="mini-select">
+                <span>You are</span>
+                <select
+                  value={state.allPick.userSide}
+                  onChange={(event) => {
+                    const side = event.target.value as Side;
+                    if (apply({ type: 'rapConfig', userSide: side })) {
+                      setRapTarget(side);
+                      setAnalysisSide(side);
+                    }
+                  }}
+                >
+                  <option value="radiant">Radiant</option>
+                  <option value="dire">Dire</option>
+                </select>
+              </label>
+              <label className="mini-select">
+                <span>Role</span>
+                <select
+                  value={state.allPick.userPosition}
+                  onChange={(event) =>
+                    apply({ type: 'rapConfig', userPosition: Number(event.target.value) as Position })
+                  }
+                >
+                  {[1, 2, 3, 4, 5].map((pos) => (
+                    <option key={pos} value={pos}>P{pos} · {POSITION_LABELS[pos as Position]}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className={banEntry ? 'status-chip status-chip--button is-active' : 'status-chip status-chip--button'}
+                onClick={() => setBanEntry((value) => !value)}
+                title={`Up to ${RAP_BAN_TOTAL} known bans can be recorded`}
+              >
+                <Icon name="ban" size={12} />
+                {banEntry ? 'Recording bans' : 'Record bans'} · {state.allPick.bans.length}/{RAP_BAN_TOTAL}
+              </button>
+              {state.allPick.bans.length ? (
+                <button
+                  className="status-chip status-chip--button"
+                  onClick={() => apply({ type: 'rapClearBans' })}
+                >
+                  Clear bans
+                </button>
+              ) : null}
+            </>
+          ) : null}
+          {state.mode === 'quick' ? (
+            <button
+              className="btn btn--ghost btn--sm"
+              onClick={() => {
+                if (apply({ type: 'swapSides' })) {
+                  setAnalysisSide((current) => (current === 'radiant' ? 'dire' : 'radiant'));
+                  setTarget(null);
+                  notify('Radiant and Dire lineups swapped.', 'info');
+                }
+              }}
+            >
+              <Icon name="reset" size={14} />
+              Swap sides
+            </button>
+          ) : null}
+          <label className="mini-select">
+            <span>Rank</span>
+            <select
+              value={rank}
+              onChange={(event) => {
+                const next = event.target.value as RankBracket;
+                setRank(next);
+                if (next !== 'all') {
+                  notify('Bracket selected: all-rank evidence will be used with lower confidence.', 'warn');
+                }
+              }}
+            >
+              {RANK_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+          <span
+            className="status-chip status-chip--verified"
+            title={`Rules and curated ability interactions are reviewed for ${DATASET.gamePatch} (${formatDate(DATASET.patchVerifiedAt)}).`}
+          >
+            <Icon name="check" size={12} />
+            Mechanics {DATASET.gamePatch} verified
+          </span>
+          <button
+            className="status-chip status-chip--button"
+            onClick={onOpenData}
+            title={`Matchup statistics were retrieved for ${DATASET.patch} and are a rolling sample, not patch-isolated. Open the dataset notes for scope and limitations.`}
+          >
+            <Icon name="chart" size={12} />
+            Stats {DATASET.patch} rolling
+            <span className="status-chip__more"> · not patch-isolated</span>
+          </button>
+          <span className="status-chip status-chip--dataset" title={`Dataset ${DATASET.id}`}>
+            <Icon name="clock" size={12} />
+            {formatDate(DATASET.generatedAt)}
+          </span>
+        </div>
+      </div>
+
+      {rank !== 'all' ? (
+        <div className="context-warning">
+          <Icon name="alert" size={14} />
+          <span>
+            No bracket-specific matchup split is shipped; the all-rank sample is used and confidence
+            is lowered. Game mechanics stay at {DATASET.gamePatch}.
+          </span>
+          <button onClick={() => setRank('all')}>Use all ranks</button>
+        </div>
+      ) : null}
+
+      {savedDraft ? (
+        <div className="share-notice share-notice--saved" role="status">
+          <Icon name="clock" size={15} />
+          <div>
+            <strong>A saved {savedDraft.label} draft is still on this device</strong>
+            <span>
+              The Lab opens in Quick Draft by default. Restore it whenever you want to continue.
+            </span>
+          </div>
+          <button className="btn btn--secondary btn--sm" onClick={onRestoreSaved}>
+            Restore
+          </button>
+          <button
+            className="icon-button"
+            onClick={onDismissSaved}
+            aria-label="Dismiss saved draft notice"
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      ) : null}
+
+      {shareNotice.length ? (
+        <div className="share-notice" role="status">
+          <Icon name="share" size={15} />
+          <div>
+            <strong>Shared draft opened</strong>
+            {shareNotice.map((line) => <span key={line}>{line}</span>)}
+          </div>
+          <button className="icon-button" onClick={onDismissShareNotice} aria-label="Dismiss shared draft notice">
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      ) : null}
+
+      <main className="lab-layout" id="main" tabIndex={-1}>
+        <aside className="lab-col lab-col--picker" data-active={mobileTab === 'heroes'}>
+          <HeroPicker
+            state={state}
+            activeSide={activeSide}
+            targetLabel={targetLabel}
+            targetDetail={targetDetail}
+            focusSignal={focusSignal}
+            onSelect={handleSelect}
+            onTargetSide={state.mode === 'captains' || banEntry ? undefined : handleTargetSide}
+          />
+        </aside>
+
+        <div className="lab-col lab-col--board" data-active={mobileTab === 'board'}>
+          <DraftBoard
+            state={state}
+            context={context}
+            activeTarget={target}
+            onFocusSlot={handleFocusSlot}
+            onOpenPicker={openPicker}
+            onRemove={(side, heroId) => {
+              if (apply({ type: 'remove', side, heroId })) notify('Hero removed from the lineup.', 'info');
+            }}
+            onPosition={(side, heroId, nextPosition) => {
+              apply({ type: 'assignPosition', side, heroId, position: nextPosition });
+            }}
+            onFirstPick={(side) => {
+              if (apply({ type: 'setFirstPick', side })) notify(`First pick set to ${side === 'radiant' ? 'Radiant' : 'Dire'}.`, 'info');
+            }}
+            onRapPhase={(phase) => {
+              apply({ type: 'rapConfig', phase });
+            }}
+            onOpenData={onOpenData}
+          />
+        </div>
+
+        <aside className="lab-col lab-col--analysis" data-active={mobileTab === 'analysis'}>
+          <AnalysisPanel
+            state={state}
+            side={analysisSide}
+            onSideChange={(nextSide) => {
+              setAnalysisSide(nextSide);
+              if (state.mode === 'quick') setTarget(firstTarget(state, nextSide));
+            }}
+            context={context}
+            position={position}
+            onPositionChange={setPosition}
+            onPick={handleSelect}
+            onBan={handleBan}
+            onOpenData={onOpenData}
+          />
+        </aside>
+      </main>
+
+      <footer className="lab-footnote">
+        <span>
+          <Icon name="lock" size={13} />
+          Runs in your browser. The draft is saved locally; share links carry the state in the URL.
+        </span>
+        <span>
+          Mechanics {DATASET.gamePatch} verified · stats {DATASET.patch} rolling and not
+          patch-isolated · dataset {DATASET.id} · not a win-probability model
+        </span>
+      </footer>
+
+      <nav className="mobile-tabs" aria-label="Draft Lab sections">
+        {([
+          ['board', 'Board', 'crosshair'],
+          ['heroes', 'Heroes', 'search'],
+          ['analysis', 'Analysis', 'chart'],
+        ] as const).map(([id, label, icon]) => (
+          <button
+            key={id}
+            className={mobileTab === id ? 'is-active' : ''}
+            onClick={() => setMobileTab(id)}
+            aria-current={mobileTab === id ? 'page' : undefined}
+          >
+            <Icon name={icon} size={18} />
+            {label}
+            {id === 'heroes' && state.mode === 'captains' && action ? (
+              <span className={`mobile-tab-dot mobile-tab-dot--${action.kind}`} />
+            ) : null}
+          </button>
+        ))}
+      </nav>
+
+      {shareOpen ? <ShareDialog state={state} onClose={() => setShareOpen(false)} notify={notify} /> : null}
+    </div>
+  );
+}

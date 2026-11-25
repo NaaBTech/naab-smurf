@@ -1,0 +1,3 @@
+# NaaB Smurf Draft Lab — public static site.
+User-agent: *
+Allow: /

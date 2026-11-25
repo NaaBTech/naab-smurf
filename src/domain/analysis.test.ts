@@ -1,0 +1,252 @@
+import { describe, expect, it } from 'vitest';
+import { HERO_BY_SLUG, DATASET } from '../data';
+import {
+  analyzeAntiSynergy,
+  banRecommendations,
+  compositionFor,
+  rankCandidates,
+  countersAgainst,
+  draftAdvantage,
+  downgradeConfidence,
+  matchupSample,
+  mechanicalCountersFor,
+  recommendPicks,
+  teamAnalysis,
+  worstPicks,
+  type AnalysisContext,
+} from './analysis';
+import { createDraftState, executeCommand, type DraftState } from './draft';
+
+const hero = (slug: string) => {
+  const found = HERO_BY_SLUG.get(slug);
+  if (!found) throw new Error(`Missing test hero ${slug}`);
+  return found;
+};
+
+function add(state: DraftState, side: 'radiant' | 'dire', slug: string, slot?: number): DraftState {
+  const result = executeCommand(state, {
+    type: 'pick',
+    side,
+    heroId: hero(slug).id,
+    slot,
+  });
+  if (!result.ok) throw new Error(result.error);
+  return result.state;
+}
+
+function quickDraft(
+  radiant: string[],
+  dire: string[],
+): DraftState {
+  let state = createDraftState('quick', 'radiant');
+  radiant.forEach((slug, index) => {
+    state = add(state, 'radiant', slug, index);
+  });
+  dire.forEach((slug, index) => {
+    state = add(state, 'dire', slug, index);
+  });
+  return state;
+}
+
+const context: AnalysisContext = { rank: 'all', patch: DATASET.gamePatch };
+
+describe('statistical matchup evidence', () => {
+  it('returns a sample with games, a confidence band and a shrunk estimate', () => {
+    const sample = matchupSample(hero('antimage').id, hero('medusa').id);
+    expect(sample).not.toBeNull();
+    expect(sample!.games).toBeGreaterThan(0);
+    expect(sample!.rate).toBeGreaterThanOrEqual(0);
+    expect(sample!.rate).toBeLessThanOrEqual(1);
+    expect(sample!.low).toBeLessThanOrEqual(sample!.high);
+    expect(sample!.smoothed).toBeGreaterThan(0);
+    expect(sample!.smoothed).toBeLessThan(1);
+    expect(['strong', 'moderate', 'limited', 'insufficient']).toContain(sample!.confidence);
+  });
+
+  it('returns null instead of fabricating a missing pair', () => {
+    expect(matchupSample(1, 999_999)).toBeNull();
+  });
+
+  it('separates mechanical evidence from statistical evidence', () => {
+    const mechanical = mechanicalCountersFor(hero('silencer'), [hero('storm_spirit')]);
+    expect(mechanical.length).toBeGreaterThan(0);
+    expect(mechanical[0].kind).toBe('mechanical');
+    expect(mechanical[0].detail).toMatch(/Global Silence|Ball Lightning|silenc/i);
+    const evidence = countersAgainst(hero('silencer'), [hero('storm_spirit')]);
+    expect(evidence.some((item) => item.kind === 'statistical')).toBe(true);
+    expect(evidence.some((item) => item.kind === 'mechanical')).toBe(true);
+  });
+
+  it('downgrades confidence by discrete bands', () => {
+    expect(downgradeConfidence('strong')).toBe('moderate');
+    expect(downgradeConfidence('limited')).toBe('insufficient');
+    expect(downgradeConfidence('insufficient')).toBe('insufficient');
+  });
+});
+
+describe('composition and lane analysis', () => {
+  it('does not report a full damage balance for an empty lineup', () => {
+    const empty = compositionFor([], 'radiant');
+    expect(empty.dimensions.find((dimension) => dimension.key === 'damageBalance')?.value).toBe(0);
+    expect(empty.identities).not.toContain('Strong damage balance');
+  });
+
+  it('flags greedy overlap and missing reliable disable', () => {
+    const heroes = ['antimage', 'medusa', 'spectre', 'terrorblade', 'phantom_assassin'].map(hero);
+    const composition = compositionFor(heroes, 'radiant');
+    expect(composition.dimensions.every((dimension) => dimension.value >= 0 && dimension.value <= 100)).toBe(true);
+    expect(composition.damageMix.physical).toBeGreaterThan(50);
+    expect(composition.antiSynergy.some((finding) => finding.label === 'Greedy timing overlap')).toBe(true);
+    expect(composition.antiSynergy.some((finding) => finding.label === 'No reliable disable')).toBe(true);
+    expect(composition.needs.length).toBeGreaterThan(0);
+  });
+
+  it('produces lane outlooks when both sides have assigned positions', () => {
+    const state = quickDraft(
+      ['antimage', 'storm_spirit', 'mars', 'crystal_maiden', 'silencer'],
+      ['medusa', 'puck', 'axe', 'dark_willow', 'oracle'],
+    );
+    const analysis = teamAnalysis(state, 'radiant');
+    expect(analysis.lanes.length).toBeGreaterThan(0);
+    expect(analysis.lanes.every((lane) => lane.score >= 0 && lane.score <= 100)).toBe(true);
+    expect(analysis.lanes.every((lane) => lane.notes.length > 0 || lane.label.length > 0)).toBe(true);
+    expect(analysis.openPositions).toHaveLength(0);
+  });
+
+  it('identifies anti-synergy with compensating advice', () => {
+    const findings = analyzeAntiSynergy(['antimage', 'medusa', 'spectre', 'terrorblade', 'phantom_assassin'].map(hero));
+    expect(findings.length).toBeGreaterThan(0);
+    expect(findings.every((finding) => finding.compensation.length > 0)).toBe(true);
+  });
+});
+
+describe('recommendations', () => {
+  it('ranks available heroes with reasons and does not call the score a win probability', () => {
+    const state = quickDraft(['antimage', 'crystal_maiden'], ['storm_spirit', 'puck']);
+    const picks = recommendPicks(state, 'radiant', context, { position: 3 });
+    expect(picks.length).toBeGreaterThan(3);
+    expect(picks.map((pick) => pick.score)).toEqual(picks.map((pick) => pick.score).sort((a, b) => b - a));
+    expect(picks.every((pick) => pick.score >= 1 && pick.score <= 99)).toBe(true);
+    expect(picks.every((pick) => pick.mainReason.length > 0)).toBe(true);
+    expect(picks.every((pick) => pick.reasons.length > 0)).toBe(true);
+    expect(picks.every((pick) => pick.suggestedPositions.length > 0)).toBe(true);
+    expect(picks.some((pick) => pick.reasons.some((reason) => reason.kind === 'mechanical'))).toBe(true);
+    expect(JSON.stringify(picks)).not.toMatch(/win probability/i);
+  });
+
+  it('is deterministic for the same state and context', () => {
+    const state = quickDraft(['silencer'], ['storm_spirit']);
+    const first = recommendPicks(state, 'radiant', context, { position: 4 }).map((pick) => [pick.hero.id, pick.score]);
+    const second = recommendPicks(state, 'radiant', context, { position: 4 }).map((pick) => [pick.hero.id, pick.score]);
+    expect(first).toEqual(second);
+  });
+
+  it('labels blind-phase recommendations as insufficient evidence', () => {
+    const picks = recommendPicks(createDraftState('quick', 'radiant'), 'radiant', context, { position: 1 });
+    expect(picks[0].confidence).toBe('insufficient');
+    expect(picks[0].partial).toBe(true);
+    expect(picks[0].evidenceSummary).toMatch(/no enemy picks/i);
+    expect(picks[0].counters).toHaveLength(0);
+  });
+
+  it('downgrades confidence and explains a bracket filter with all-rank data', () => {
+    const state = quickDraft(['antimage'], ['medusa']);
+    const bracket = recommendPicks(state, 'radiant', { ...context, rank: 'divine-immortal' }, { position: 1 });
+    expect(bracket[0].reasons.some((reason) => reason.text.includes('all-ranks'))).toBe(true);
+    expect(['insufficient', 'limited', 'moderate']).toContain(bracket[0].confidence);
+  });
+
+  it('warns when the analysed patch is not the verified game version', () => {
+    const state = quickDraft(['antimage'], ['medusa']);
+    const picks = recommendPicks(state, 'radiant', { ...context, patch: '7.41f' }, { position: 1 });
+    expect(
+      picks[0].reasons.some((reason) =>
+        reason.text.includes('Curated mechanics and draft rules are verified for 7.42a'),
+      ),
+    ).toBe(true);
+  });
+
+  it('returns contextual worst picks with negative reasons', () => {
+    const state = quickDraft(['antimage', 'crystal_maiden', 'mars'], ['storm_spirit', 'puck', 'axe']);
+    const worst = worstPicks(state, 'radiant', context, { position: 1 });
+    expect(worst).toHaveLength(5);
+    expect(worst.every((pick) => pick.mainReason.length > 0)).toBe(true);
+    expect(worst[0].score).toBeLessThanOrEqual(
+      recommendPicks(state, 'radiant', context, { position: 1 })[0].score,
+    );
+  });
+
+  it('derives the best and worst reads from a single candidate pool', () => {
+    const state = quickDraft(
+      ['antimage', 'crystal_maiden', 'mars'],
+      ['storm_spirit', 'puck', 'axe'],
+    );
+    const ranked = rankCandidates(state, 'radiant', context, { position: 1, limit: 10, worstLimit: 5 });
+    const expectedPicks = recommendPicks(state, 'radiant', context, { position: 1 }).map((pick) => [
+      pick.hero.id,
+      pick.score,
+    ]);
+    const expectedWorst = worstPicks(state, 'radiant', context, { position: 1 }).map((pick) => [
+      pick.hero.id,
+      pick.score,
+    ]);
+    expect(ranked.picks.map((pick) => [pick.hero.id, pick.score])).toEqual(expectedPicks);
+    expect(ranked.worst.map((pick) => [pick.hero.id, pick.score])).toEqual(expectedWorst);
+    expect(ranked.picks[0].score).toBeGreaterThanOrEqual(ranked.worst[0].score);
+  });
+
+  it('suggests bans that threaten the current lineup', () => {
+    const state = quickDraft(['antimage', 'crystal_maiden'], ['axe']);
+    const bans = banRecommendations(state, 'radiant', context, 6);
+    expect(bans).toHaveLength(6);
+    expect(bans.map((ban) => ban.score)).toEqual(bans.map((ban) => ban.score).sort((a, b) => b - a));
+    expect(bans.some((ban) => ban.reasons.length > 0)).toBe(true);
+    expect(bans.every((ban) => ban.hero && ban.threatTo.length >= 0)).toBe(true);
+    // Confidence describes the evidence: no reasons means no confidence, and a
+    // reasoned ban is never reported as "insufficient".
+    for (const ban of bans) {
+      if (ban.reasons.length === 0) expect(ban.confidence).toBe('insufficient');
+      else expect(ban.confidence).not.toBe('insufficient');
+    }
+  });
+});
+
+describe('Draft Advantage', () => {
+  it('is explicitly a heuristic and handles incomplete drafts', () => {
+    const empty = draftAdvantage(createDraftState('quick', 'radiant'), context);
+    expect(empty.radiant).toBe(50);
+    expect(empty.dire).toBe(50);
+    expect(empty.complete).toBe(false);
+    expect(empty.note).toMatch(/not a win probability/i);
+    const state = quickDraft(
+      ['antimage', 'storm_spirit', 'mars', 'crystal_maiden', 'silencer'],
+      ['medusa', 'puck', 'axe', 'dark_willow', 'oracle'],
+    );
+    const advantage = draftAdvantage(state, context);
+    expect(advantage.complete).toBe(true);
+    expect(advantage.radiant).toBeGreaterThanOrEqual(0);
+    expect(advantage.dire).toBeGreaterThanOrEqual(0);
+    expect(advantage.label.length).toBeGreaterThan(0);
+  });
+
+  it('evaluates modelled pair synergies symmetrically regardless of pick order', () => {
+    const forward = quickDraft(['magnataur', 'lina'], []);
+    const reversed = quickDraft(['lina', 'magnataur'], []);
+    const forwardSynergies = teamAnalysis(forward, 'radiant').synergies;
+    const reversedSynergies = teamAnalysis(reversed, 'radiant').synergies;
+    expect(forwardSynergies.length).toBeGreaterThan(0);
+    expect(reversedSynergies.length).toBe(forwardSynergies.length);
+  });
+
+  it('never marks an unfavourable matchup as a favourable ban threat', () => {
+    const state = quickDraft(['antimage', 'crystal_maiden', 'mars'], ['axe']);
+    const bans = banRecommendations(state, 'radiant', context, 50);
+    for (const ban of bans) {
+      for (const reason of ban.reasons) {
+        if (reason.kind === 'matchup' && reason.text.startsWith('Favourable head-to-head')) {
+          expect(reason.weight).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+});

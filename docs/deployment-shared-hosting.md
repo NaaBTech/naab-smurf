@@ -1,0 +1,253 @@
+# Deploying NaaB Smurf on shared hosting (DirectAdmin / cPanel)
+
+This is the handover guide for putting the Draft Lab on a normal shared hosting account: no SSH, no Node.js, no build tools on the server. You build on your own computer, then upload a folder of static files.
+
+If you are placing the app beside an existing WordPress install, the longer WordPress-specific notes are in [cpanel-deployment.md](cpanel-deployment.md). This document is the practical checklist.
+
+---
+
+## 1. What the production artifact is
+
+A build produces a single static folder:
+
+```text
+dist/
+  index.html                 the app shell (one page, history routing: / and /lab)
+  .htaccess                  Apache: default document, SPA fallback, shell caching
+  favicon.svg
+  og-cover.png               1200×630 social preview image
+  assets/
+    index-<hash>.js           homepage bundle
+    index-<hash>.css          homepage styles
+    LabPage-<hash>.js         Draft Lab, lazy-loaded on /lab
+    LabPage-<hash>.css        Draft Lab styles
+    inter-latin-<hash>.woff2
+    space-grotesk-latin-<hash>.woff2
+  heroes/                    127 portraits (256×144 PNG)
+  heroes/icons/              127 icons (32×32 PNG)
+```
+
+That is **~264 files, about 11 MB**. There is no PHP, Node.js, database, Docker container, cron job or background process. Apache only has to serve files.
+
+Three facts drive every instruction below:
+
+1. **There are two builds, and the base path is part of the build.** `npm run build` emits absolute `/assets/…` URLs and expects the domain root (`/`, `/lab`). `npm run build:draft` emits `/draft/assets/…` and expects `https://example.com/draft/` (`/draft/`, `/draft/lab`). `vite.config.ts` reads `VITE_BASE` and defaults to `/`; the router derives its base from `import.meta.env.BASE_URL`, so route matching and asset URLs always agree.
+2. **Absolute asset URLs are deliberate.** With relative URLs a refresh on `/draft/lab` resolves `./assets/…` against `/draft/lab/`, which is a 404 and a blank page. Never reintroduce `base: './'`.
+3. **Routing is history-based.** `/lab` and `/draft/lab` are real paths the browser asks the server for, so the server must answer a deep link with `index.html`. The shipped `.htaccess` does that, scoped to the app directory.
+
+---
+
+## 2. Build on your own computer
+
+Node.js 20+ and npm are required **locally only**.
+
+```bash
+npm ci
+npm run lint
+npm test
+npm run build:draft   # for https://example.com/draft/
+# npm run build       # instead, for a dedicated domain root
+```
+
+Both scripts run `tsc --noEmit` first, then Vite. Do not upload a `dist/` from a failed or interrupted build. The expected `/draft/` output is roughly:
+
+```text
+dist/index.html                          2.8 kB │ gzip   1.1 kB
+dist/assets/index-<hash>.js            394.61 kB │ gzip 121.49 kB
+dist/assets/LabPage-<hash>.js          314.09 kB │ gzip 100.52 kB
+dist/assets/index-<hash>.css            47.86 kB │ gzip  10.51 kB
+dist/assets/LabPage-<hash>.css          45.64 kB │ gzip   8.56 kB
+```
+
+The final `dist/` is the only thing you upload. Never upload `src/`, `scripts/`, `data/`, `node_modules/`, `docs/`, `.tmp/` or any `.env` file.
+
+**Social preview URLs.** `index.html` resolves the favicon, `og:image` and `twitter:image` through `%BASE_URL%`, so the shell requests `/draft/favicon.svg` and `/draft/og-cover.png` from any route — including a refresh on `/draft/lab`. Those are paths, not full URLs. Once the production origin is known, build with it:
+
+```bash
+VITE_SITE_URL=https://your-domain.com npm run build:draft
+```
+
+The two social image tags then become absolute (`https://your-domain.com/draft/og-cover.png`) while everything else stays the same. No origin is configured by default, and none is invented.
+
+> Note: the two builds overwrite the same `dist/`. If you switch between them, rebuild — do not upload a root build into `/draft/` or the reverse.
+
+---
+
+## 3. Upload the *contents* of `dist/`, not the folder
+
+This is the most common mistake.
+
+| Correct | Wrong |
+|---|---|
+| `public_html/draft/index.html` | `public_html/draft/dist/index.html` |
+
+If `index.html` ends up one level too deep, only `…/draft/dist/` would work and your intended URL serves a directory listing or 404.
+
+Ways to upload:
+
+- **cPanel File Manager:** open `dist/`, select *all files and folders inside it*, compress to a zip, upload the zip into the target folder, extract, then delete the zip.
+- **DirectAdmin File Manager:** same flow; the target is usually `domains/example.com/public_html/` (older accounts: `public_html/`).
+- **FTP/SFTP:** copy the contents in binary mode. Turn on *show hidden files* so `.htaccess` is transferred too. Many clients skip dotfiles silently, which is why the zip route is safer.
+
+Root of the upload must look exactly like this:
+
+```text
+.htaccess
+index.html
+favicon.svg
+og-cover.png
+assets/
+heroes/
+```
+
+Permissions on shared hosting: folders `755`, files `644`, `index.html` `644`.
+
+---
+
+## 4. Deploy to a domain root
+
+1. Build with `npm run build` (base `/`).
+2. Upload the contents of `dist/` to `public_html/`.
+3. Open `https://example.com/` and `https://example.com/lab`.
+
+Only use the domain root if the domain is dedicated to the app. If WordPress or another site already owns `public_html`, use a subdirectory instead — mixing the app into a live site root means every deploy risks overwriting someone else's `index.html`.
+
+The root build's `.htaccess` still contains `RewriteBase /draft/`. If you deploy to a domain root, change that line to `RewriteBase /` (or delete it) and keep the two `RewriteCond` lines plus `RewriteRule . index.html [L]`.
+
+---
+
+## 5. Deploy to a subdirectory such as `/draft/`
+
+1. Build with `npm run build:draft` (base `/draft/`).
+2. Upload the contents of `dist/` to `public_html/draft/`.
+3. Open `https://example.com/draft/` — **with the trailing slash**.
+
+Result:
+
+```text
+public_html/draft/index.html
+public_html/draft/.htaccess
+public_html/draft/assets/…
+public_html/draft/heroes/…
+```
+
+The build requests `/draft/assets/…`, and the router matches `/draft/` and `/draft/lab`. This is the intended deployment for NaaB Smurf and the one that was smoke-tested locally.
+
+Rules for subdirectories:
+
+- **Always link to the trailing-slash URL.** Apache's `mod_dir` normally redirects `/draft` → `/draft/` (verified locally: `301`, query string preserved). Publish `/draft/` everywhere: menu links, README, social posts.
+- **Link the lab as `/draft/lab`**, not `/draft/#/lab`. Old `#/lab` links still work — the app redirects them to `/draft/lab` and keeps the share payload — but new links should use the clean path.
+- **Keep the app in a sibling folder**, not inside `wp-admin`, `wp-includes` or a plugin directory. Avoid `wp-content/uploads/` if an upload cleaner is active.
+
+### Changing the base path
+
+Do not hand-edit `vite.config.ts`. Use the environment variable or the script:
+
+```bash
+npm run build:draft                 # --base=/draft/
+VITE_BASE=/some/folder/ npm run build   # any other subdirectory
+```
+
+The `.htaccess` in the build assumes `/draft/`; if you deploy elsewhere, update its `RewriteBase` to match.
+
+---
+
+## 6. `.htaccess` and clean routes
+
+**Required for deep links.** The app is a single page with history routing, so `/draft/lab` must return the shell. The build ships `public/.htaccess` (copied into `dist/`):
+
+```apache
+DirectoryIndex index.html
+
+<IfModule mod_negotiation.c>
+  Options -MultiViews
+</IfModule>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /draft/
+
+  # Real files and directories win: /assets/*.js, /heroes/*.png, /favicon.svg.
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Everything else is a client route; hand it to the app shell.
+  RewriteRule ^index\.html$ - [L]
+  RewriteRule . index.html [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  <FilesMatch "index\.html$">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
+</IfModule>
+```
+
+What each part is for:
+
+- **`RewriteBase /draft/`** keeps every rule inside the app directory. It is the reason the WordPress site above it is untouched: a rule here cannot rewrite `/`, `/about` or `/wp-admin`.
+- **File/directory passthrough** prevents the fallback from swallowing real assets. If this were missing, `index.html` would be returned with a JS MIME type and the app would not boot.
+- **`Options -MultiViews`** stops content negotiation from rewriting extensionless paths before mod_rewrite sees them, which breaks the fallback on some shared hosts.
+- **The shell header** stops browsers and CDNs caching `index.html`. Every deploy renames the hashed files, so a cached shell keeps requesting a deleted `index-OLD.js` and shows a blank page. Hashed files themselves can be cached forever.
+
+If the host ignores `.htaccess` (`AllowOverride None`, an Nginx-only stack, or a proxy in front of Apache), the app still loads at `/draft/` and in-app navigation works, but **a refresh on `/draft/lab` returns the host's 404**. Fix it with the panel's rewrite/fallback setting, by asking support to enable `.htaccess`, or by pointing the directory's error document at `index.html`.
+
+Uploading `.htaccess` through a File Manager: enable *Show Hidden Files*. Apache denies direct HTTP access to `.ht*` files by default, so it will not be downloadable.
+
+---
+
+## 7. Verify after uploading
+
+Open the site in a private/incognito window (so your local cache is not in play) and check:
+
+- [ ] `https://example.com/draft/` shows the dark homepage, the ember Dota emblem and the correct fonts (not a serif fallback).
+- [ ] `https://example.com/draft/lab` loads the Draft Lab directly, with **Quick Draft** selected.
+- [ ] **Refresh** on `https://example.com/draft/lab` — it must still render the lab, not a 404 and not the homepage.
+- [ ] DevTools → Network, filter `404`: nothing. Reload with cache disabled. Requests must start with `/draft/assets/…`.
+- [ ] Filter `LabPage`: `LabPage-<hash>.js` and `LabPage-<hash>.css` return **200** after opening the Draft Lab (they are lazy-loaded, so they appear only then).
+- [ ] A hero portrait loads (for example `/draft/heroes/antimage.png` → `200 image/png`) and icons appear in the picker.
+- [ ] **Share** a draft: the generated link is `https://example.com/draft/lab?d=…`; opening it in a private window restores the draft.
+- [ ] An old link such as `https://example.com/draft/#/lab` redirects to `/draft/lab` and still restores a payload if one was included.
+- [ ] Browser Back/Forward moves between `/draft/` and `/draft/lab` without a reload error.
+
+---
+
+## 8. Updating the live site without breaking it
+
+Hashed assets make updates safe if you upload in the right order:
+
+1. Upload the new `assets/` folder (new hashed filenames, no overwrite of anything a user is still loading).
+2. Upload `heroes/` if the data changed.
+3. Upload the new `index.html` **last**. Until it lands, visitors keep using the previous shell and previous assets, which are both still present.
+4. Upload `.htaccess` if it changed (rare).
+
+After a day or two, delete the previous generation's hashed files if you want a tidy folder. Keeping exactly one previous generation is a good default.
+
+**Rollback:** keep a zip of the previous `dist/`. Restoring it is instant — no database migration, no server restart. This is the main operational advantage of a static build; use it.
+
+---
+
+## 9. Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Blank page, console shows 404 for `/draft/lab/assets/…` | A relative-base build (`base: './'`) or a root build uploaded into `/draft/` | Rebuild with `npm run build:draft` and re-upload |
+| 404 for `/assets/…` under `/draft/` | The opposite: a `/draft/` build uploaded to the domain root | Rebuild with `npm run build`, or deploy under `/draft/` |
+| Studio-looking unstyled page | CSS 404, or the shell was served for a `.css` request (missing file passthrough) | Check the Network tab path; confirm `.htaccess` is present and mod_rewrite is on |
+| `/draft/lab` works in-app but 404s on refresh | No rewrite fallback (`.htaccess` missing, ignored, or Nginx) | Upload `.htaccess`, enable `AllowOverride`, or set the 404 handler to `index.html` |
+| `/draft/` shows the host's default page | Uploaded the `dist` folder itself, or a stray `index.php` in the directory | Move `index.html` to the folder root; remove the other index file |
+| Old shell after a deploy | `index.html` cached by the browser or a CDN | Purge the CDN cache; confirm the `no-cache` header block is active |
+| Share link opens but the draft is empty | Payload truncated by a chat client or link shortener | Send the full link; it is base64url and length-sensitive |
+| Lab opens in Captains Mode unexpectedly | The link itself encodes Captains Mode | That is intended: an explicit shared mode wins over the Quick Draft default |
+
+Diagnostic order: open DevTools → Network, reload with *Disable cache*, and read the **exact request URL** of the first failure. If it starts with the domain root but should start with `/draft/`, it is a base-path problem. If it 404s with the right path, the file was not uploaded. If the HTML is right but the page is blank, read the console for a module MIME error — that is the missing file passthrough.
+
+---
+
+## 10. Known deployment limitations
+
+- `.htaccess` is Apache-only. Nginx, Caddy or a managed static host needs the equivalent `try_files … /index.html` fallback.
+- No real DirectAdmin/cPanel host was used during development; the rewrite rules were verified against a local server that applies the same fallback logic, not against a live panel.
+- `og:image`, `og:url` and canonical links are relative or absent until the production domain is chosen; social crawlers generally need absolute URLs.
+- Social links and the NaaB Tech URL are empty in `src/config/site.ts` until real accounts exist, so the footer shows disabled "Soon" controls.

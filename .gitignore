@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Build output & release archives
+dist/
+release/
+
+# Local data cache & logs (generated JSON in src/data/generated/ IS tracked)
+data/cache/
+data/fetch.log
+
+# Scratch & tooling
+.tmp/
+.freebuff/
+
+# Environment & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db

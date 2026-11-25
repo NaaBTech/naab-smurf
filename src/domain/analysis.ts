@@ -1,0 +1,1232 @@
+import {
+  DATASET,
+  HEROES,
+  HERO_BY_ID,
+  TOTAL_PUB_PICKS,
+  heroMeta,
+  heroProfile,
+  matchupRecord,
+} from '../data';
+import {
+  CURATED_COMBOS,
+  FRICTION_INDEX,
+  MECHANICAL_COUNTERS,
+  SYNERGY_INDEX,
+  pairKey,
+} from '../data/mechanics';
+import {
+  getTeamPicks,
+  openPositions,
+  unavailableHeroIds,
+  type DraftState,
+} from './draft';
+import { POSITIONS, POSITION_LABELS } from './rules';
+import type {
+  AntiSynergyFinding,
+  BanRecommendation,
+  Capability,
+  CompositionScore,
+  Confidence,
+  CounterEvidence,
+  DraftAdvantage,
+  Hero,
+  HeroRecommendation,
+  LaneOutlook,
+  Position,
+  RecommendationReason,
+  Side,
+  SynergyEvidence,
+  TeamAnalysis,
+  TeamComposition,
+  Vulnerability,
+} from './types';
+
+export type RankBracket = 'all' | 'herald-guardian' | 'crusader-archon' | 'legend-ancient' | 'divine-immortal';
+
+export interface AnalysisContext {
+  rank: RankBracket;
+  patch: string;
+}
+
+export const DEFAULT_CONTEXT: AnalysisContext = { rank: 'all', patch: DATASET.gamePatch };
+
+export const RANK_OPTIONS: Array<{ id: RankBracket; label: string; note: string }> = [
+  { id: 'all', label: 'All ranks', note: 'The shipped dataset is an all-rank sample.' },
+  { id: 'herald-guardian', label: 'Herald–Guardian', note: 'Bracket-specific matchup data is not present in this dataset.' },
+  { id: 'crusader-archon', label: 'Crusader–Archon', note: 'Bracket-specific matchup data is not present in this dataset.' },
+  { id: 'legend-ancient', label: 'Legend–Ancient', note: 'Bracket-specific matchup data is not present in this dataset.' },
+  { id: 'divine-immortal', label: 'Divine–Immortal', note: 'Bracket-specific matchup data is not present in this dataset.' },
+];
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const round1 = (value: number) => Math.round(value * 10) / 10;
+
+export interface MatchupSample {
+  games: number;
+  wins: number;
+  rate: number;
+  smoothed: number;
+  delta: number;
+  low: number;
+  high: number;
+  confidence: Confidence;
+}
+
+function wilson(wins: number, games: number, z = 1.96): [number, number] {
+  if (games <= 0) return [0, 1];
+  const p = wins / games;
+  const denom = 1 + (z * z) / games;
+  const centre = (p + (z * z) / (2 * games)) / denom;
+  const margin = (z * Math.sqrt((p * (1 - p) + (z * z) / (4 * games)) / games)) / denom;
+  return [clamp(centre - margin, 0, 1), clamp(centre + margin, 0, 1)];
+}
+
+export function matchupSample(heroId: number, opponentId: number): MatchupSample | null {
+  const record = matchupRecord(heroId, opponentId);
+  if (!record || record.games < 5) return null;
+  // Empirical-Bayes style shrinkage toward an even matchup. This is a
+  // deliberately conservative prior because OpenDota's pairwise window is
+  // small and the provider does not publish its exact sampling window.
+  const priorGames = 80;
+  const smoothed = (record.wins + priorGames * 0.5) / (record.games + priorGames);
+  const [low, high] = wilson(record.wins, record.games);
+  const confidence: Confidence =
+    record.games >= 300 ? 'strong' : record.games >= 100 ? 'moderate' : record.games >= 30 ? 'limited' : 'insufficient';
+  return {
+    games: record.games,
+    wins: record.wins,
+    rate: record.wins / record.games,
+    smoothed,
+    delta: smoothed - 0.5,
+    low,
+    high,
+    confidence,
+  };
+}
+
+const CONFIDENCE_WEIGHT: Record<Confidence, number> = {
+  strong: 1,
+  moderate: 0.8,
+  limited: 0.5,
+  insufficient: 0.25,
+};
+
+const CONFIDENCE_ORDER: Confidence[] = ['insufficient', 'limited', 'moderate', 'strong'];
+
+export function downgradeConfidence(confidence: Confidence, steps = 1): Confidence {
+  const index = CONFIDENCE_ORDER.indexOf(confidence);
+  return CONFIDENCE_ORDER[clamp(index - steps, 0, CONFIDENCE_ORDER.length - 1)];
+}
+
+function traitFor(hero: Hero, key: Capability) {
+  const profile = heroProfile(hero);
+  return profile.traits
+    .filter((trait) => trait.key === key)
+    .sort((a, b) => b.strength - a.strength)[0];
+}
+
+function hasVulnerability(hero: Hero, vulnerability: Vulnerability): boolean {
+  return heroProfile(hero).vulnerabilities.includes(vulnerability);
+}
+
+const RULE_COUNTERS: Array<{
+  trait: Capability;
+  vulnerability: Vulnerability;
+  strength: 1 | 2 | 3;
+  verb: (ability: string, enemy: string) => string;
+}> = [
+  { trait: 'silence', vulnerability: 'spellReliant', strength: 2, verb: (ability, enemy) => `${ability} silences ${enemy}, whose plan depends on casting.` },
+  { trait: 'break', vulnerability: 'passiveReliant', strength: 3, verb: (ability, enemy) => `${ability} applies Break, disabling ${enemy}'s passive-dependent defense.` },
+  { trait: 'antiHeal', vulnerability: 'healReliant', strength: 3, verb: (ability, enemy) => `${ability} denies healing against ${enemy}'s sustain pattern.` },
+  { trait: 'manaBurn', vulnerability: 'manaReliant', strength: 2, verb: (ability, enemy) => `${ability} attacks the mana pool ${enemy} needs to function.` },
+  { trait: 'detection', vulnerability: 'invisReliant', strength: 3, verb: (ability, enemy) => `${ability} exposes ${enemy}'s invisibility-based plan.` },
+  { trait: 'reliableDisable', vulnerability: 'mobilityReliant', strength: 2, verb: (ability, enemy) => `${ability} gives a way to hold ${enemy} in place despite their mobility.` },
+  { trait: 'catch', vulnerability: 'mobilityReliant', strength: 2, verb: (ability, enemy) => `${ability} helps close the distance on ${enemy}'s mobile escape pattern.` },
+  { trait: 'reliableDisable', vulnerability: 'kitable', strength: 1, verb: (ability, enemy) => `${ability} can lock down ${enemy} before they can kite the fight.` },
+  { trait: 'catch', vulnerability: 'kitable', strength: 2, verb: (ability, enemy) => `${ability} gives the draft a way to reach ${enemy} at range.` },
+  { trait: 'waveClear', vulnerability: 'illusionReliant', strength: 2, verb: (ability, enemy) => `${ability} clears the illusion bodies ${enemy} relies on.` },
+  { trait: 'waveClear', vulnerability: 'summonReliant', strength: 2, verb: (ability, enemy) => `${ability} clears the summons that power ${enemy}'s game plan.` },
+  { trait: 'dispel', vulnerability: 'buffReliant', strength: 2, verb: (ability, enemy) => `${ability} can strip a key buff from ${enemy}.` },
+];
+
+export function mechanicalCountersFor(hero: Hero, enemies: Hero[]): CounterEvidence[] {
+  const out: CounterEvidence[] = [];
+  for (const enemy of enemies) {
+    const slugA = hero.slug;
+    const slugB = enemy.slug;
+    const curated = MECHANICAL_COUNTERS.find((edge) => edge.from === slugA && edge.to === slugB);
+    if (curated) {
+      out.push({
+        kind: 'mechanical',
+        label: curated.label,
+        detail: curated.detail,
+        edge: curated.strength * 2,
+        confidence: 'moderate',
+        ability: curated.ability,
+      });
+      continue;
+    }
+    let best: { strength: number; ability: string; text: string } | null = null;
+    for (const rule of RULE_COUNTERS) {
+      const trait = traitFor(hero, rule.trait);
+      if (!trait?.ability || !hasVulnerability(enemy, rule.vulnerability)) continue;
+      if (!best || trait.strength > best.strength) {
+        best = {
+          strength: trait.strength,
+          ability: trait.ability,
+          text: rule.verb(trait.ability, enemy.name),
+        };
+      }
+    }
+    if (best) {
+      out.push({
+        kind: 'mechanical',
+        label: `Mechanical answer to ${enemy.name}`,
+        detail: best.text,
+        edge: best.strength * 1.6,
+        confidence: 'limited',
+        ability: best.ability,
+      });
+    }
+  }
+  return out.sort((a, b) => b.edge - a.edge);
+}
+
+export function countersAgainst(hero: Hero, enemies: Hero[]): CounterEvidence[] {
+  const evidence: CounterEvidence[] = [];
+  for (const enemy of enemies) {
+    const sample = matchupSample(hero.id, enemy.id);
+    if (sample) {
+      const edge = sample.delta * 100;
+      if (Math.abs(edge) >= 1.2 || sample.games >= 30) {
+        evidence.push({
+          kind: 'statistical',
+          label: edge >= 0 ? `Favourable sample vs ${enemy.name}` : `Unfavourable sample vs ${enemy.name}`,
+          detail: `${round1(sample.rate * 100)}% over ${sample.games.toLocaleString()} games; 95% CI ${round1(sample.low * 100)}–${round1(sample.high * 100)}%. Shrunk estimate: ${round1(sample.smoothed * 100)}%.`,
+          edge,
+          confidence: sample.confidence,
+          games: sample.games,
+          winRate: sample.rate,
+          low: sample.low,
+          high: sample.high,
+        });
+      }
+    }
+  }
+  evidence.push(...mechanicalCountersFor(hero, enemies));
+  return evidence.sort((a, b) => Math.abs(b.edge) - Math.abs(a.edge)).slice(0, 5);
+}
+
+export function threatsAgainst(hero: Hero, targets: Hero[]): CounterEvidence[] {
+  const out: CounterEvidence[] = [];
+  for (const target of targets) {
+    const sample = matchupSample(hero.id, target.id);
+    if (sample) {
+      out.push({
+        kind: 'statistical',
+        label: `${hero.name} vs ${target.name}`,
+        detail: `${round1(sample.rate * 100)}% over ${sample.games.toLocaleString()} games.`,
+        edge: sample.delta * 100,
+        confidence: sample.confidence,
+        games: sample.games,
+        winRate: sample.rate,
+        low: sample.low,
+        high: sample.high,
+      });
+    }
+    const mechanical = mechanicalCountersFor(hero, [target]);
+    out.push(...mechanical);
+  }
+  return out.sort((a, b) => Math.abs(b.edge) - Math.abs(a.edge)).slice(0, 4);
+}
+
+const MODELED_SYNERGIES: Array<{
+  a: Capability;
+  b: Capability;
+  strength: 1 | 2 | 3;
+  label: string;
+  detail: (ability: string, b: Hero) => string;
+}> = [
+  { a: 'initiation', b: 'teamfight', strength: 3, label: 'Engage into teamfight damage', detail: (ability, b) => `${ability} starts the fight and ${b.name}'s teamfight kit converts the commitment.` },
+  { a: 'initiation', b: 'burstMagic', strength: 2, label: 'Engage into burst', detail: (ability, b) => `${ability} holds targets long enough for ${b.name}'s burst window.` },
+  { a: 'initiation', b: 'burstPhysical', strength: 2, label: 'Engage into physical burst', detail: (ability, b) => `${ability} creates a stationary target for ${b.name}'s physical damage.` },
+  { a: 'reliableDisable', b: 'burstMagic', strength: 2, label: 'Setup into magic burst', detail: (ability, b) => `${ability} sets a target for ${b.name}'s magic damage.` },
+  { a: 'reliableDisable', b: 'burstPhysical', strength: 2, label: 'Setup into physical burst', detail: (ability, b) => `${ability} creates a reliable hit window for ${b.name}.` },
+  { a: 'save', b: 'scaling', strength: 2, label: 'Protect the scaling core', detail: (ability, b) => `${ability} protects ${b.name}'s investment while the core reaches its timing.` },
+  { a: 'heal', b: 'frontline', strength: 2, label: 'Sustain the front line', detail: (ability, b) => `${ability} keeps ${b.name} healthy while the frontline absorbs pressure.` },
+  { a: 'aura', b: 'sustainedPhysical', strength: 2, label: 'Aura for sustained damage', detail: (ability, b) => `${ability} amplifies ${b.name}'s sustained damage pattern.` },
+  { a: 'buff', b: 'sustainedPhysical', strength: 2, label: 'Buff the damage core', detail: (ability, b) => `${ability} improves ${b.name}'s damage or survivability in extended fights.` },
+  { a: 'catch', b: 'burstMagic', strength: 2, label: 'Catch into magic burst', detail: (ability, b) => `${ability} finds the target ${b.name} needs to start their burst.` },
+  { a: 'catch', b: 'burstPhysical', strength: 2, label: 'Catch into physical burst', detail: (ability, b) => `${ability} starts the pickoff for ${b.name}.` },
+  { a: 'frontline', b: 'sustainedPhysical', strength: 2, label: 'Front line for a sustained carry', detail: (ability, b) => `${ability} creates space for ${b.name} to deal damage from behind the line.` },
+  { a: 'waveClear', b: 'splitPush', strength: 2, label: 'Wave clear enables split pressure', detail: (ability, b) => `${ability} controls waves so ${b.name} can pressure a side lane.` },
+];
+
+export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
+  const out: SynergyEvidence[] = [];
+  for (const ally of allies) {
+    const curated = SYNERGY_INDEX.get(pairKey(hero.slug, ally.slug));
+    if (curated) {
+      out.push({
+        kind: 'curated',
+        label: curated.label,
+        detail: curated.detail,
+        edge: curated.strength * 2,
+        ability: curated.ability,
+        execution: curated.execution,
+        risk: curated.risk,
+      });
+      continue;
+    }
+    let best: { strength: number; label: string; detail: string; ability: string } | null = null;
+    for (const rule of MODELED_SYNERGIES) {
+      const forwardOwn = traitFor(hero, rule.a);
+      const forwardPartner = traitFor(ally, rule.b);
+      if (forwardOwn?.ability && forwardPartner && (!best || forwardOwn.strength > best.strength)) {
+        best = {
+          strength: forwardOwn.strength,
+          label: rule.label,
+          detail: rule.detail(forwardOwn.ability, ally),
+          ability: forwardOwn.ability,
+        };
+      }
+      const reverseOwn = traitFor(ally, rule.a);
+      const reversePartner = traitFor(hero, rule.b);
+      if (reverseOwn?.ability && reversePartner && (!best || reverseOwn.strength > best.strength)) {
+        best = {
+          strength: reverseOwn.strength,
+          label: rule.label,
+          detail: rule.detail(reverseOwn.ability, hero),
+          ability: reverseOwn.ability,
+        };
+      }
+    }
+    // Saving a greedy or easily-kited ally is a real team-building concern,
+    // even when the save itself is not a damage combo.
+    const ownSave = traitFor(hero, 'save');
+    if (ownSave?.ability && (hasVulnerability(ally, 'greedyTiming') || hasVulnerability(ally, 'kitable'))) {
+      if (!best || ownSave.strength >= best.strength) {
+        best = {
+          strength: Math.max(ownSave.strength, 2),
+          label: 'Save for a vulnerable core',
+          detail: `${ownSave.ability} gives ${ally.name} a recovery window when the core is caught out.`,
+          ability: ownSave.ability,
+        };
+      }
+    }
+    const allySave = traitFor(ally, 'save');
+    if (allySave?.ability && (hasVulnerability(hero, 'greedyTiming') || hasVulnerability(hero, 'kitable'))) {
+      if (!best || allySave.strength >= best.strength) {
+        best = {
+          strength: Math.max(allySave.strength, 2),
+          label: 'Save for a vulnerable core',
+          detail: `${allySave.ability} gives ${hero.name} a recovery window when the core is caught out.`,
+          ability: allySave.ability,
+        };
+      }
+    }
+    if (best) {
+      out.push({
+        kind: 'mechanical',
+        label: best.label,
+        detail: best.detail,
+        edge: best.strength * 2,
+        ability: best.ability,
+      });
+    }
+  }
+  return out.sort((a, b) => b.edge - a.edge).slice(0, 4);
+}
+
+export function combosFor(heroes: Hero[]): SynergyEvidence[] {
+  const present = new Set(heroes.map((hero) => hero.slug));
+  const out: SynergyEvidence[] = [];
+  for (const combo of CURATED_COMBOS) {
+    if (combo.heroes.every((slug) => present.has(slug))) {
+      out.push({
+        kind: 'curated',
+        label: combo.name,
+        detail: combo.detail,
+        edge: 5,
+        ability: combo.abilities.join(' · '),
+        execution: combo.execution,
+        risk: combo.risk,
+        combo: combo.heroes.map((slug) => HEROES.find((hero) => hero.slug === slug)?.name ?? slug).join(' + '),
+      });
+    }
+  }
+  return out;
+}
+
+export function combosForCandidate(candidate: Hero, allies: Hero[]): SynergyEvidence[] {
+  // Any combo completed by the candidate is relevant; existing ally-only
+  // combos are also useful context, so no fragile name-substring filtering.
+  return combosFor([...allies, candidate]);
+}
+
+export interface DimensionDef {
+  key: string;
+  label: string;
+  weights: Partial<Record<Capability, number>>;
+  cap: number;
+  target: number;
+  note: string;
+}
+
+export const DIMENSIONS: DimensionDef[] = [
+  { key: 'initiation', label: 'Initiation', weights: { initiation: 3, catch: 2, mobility: 1 }, cap: 10, target: 55, note: 'Ways to start a fight on your terms.' },
+  { key: 'disable', label: 'Reliable disable', weights: { reliableDisable: 3, softDisable: 1 }, cap: 9, target: 55, note: 'Hard control that does not depend on the enemy walking into it.' },
+  { key: 'save', label: 'Save / protection', weights: { save: 3, heal: 2, dispel: 1 }, cap: 10, target: 45, note: 'Tools that answer a burst window or a key debuff.' },
+  { key: 'teamfight', label: 'Teamfight', weights: { teamfight: 3, counterInitiation: 2, initiation: 1 }, cap: 12, target: 55, note: 'Strength in a committed five-versus-five.' },
+  { key: 'burst', label: 'Burst damage', weights: { burstMagic: 2, burstPhysical: 2 }, cap: 10, target: 45, note: 'Ability to delete a target inside one control window.' },
+  { key: 'sustained', label: 'Sustained damage', weights: { sustainedPhysical: 3, scaling: 1 }, cap: 12, target: 45, note: 'Damage that keeps coming after the first spell rotation.' },
+  { key: 'waveClear', label: 'Wave clear', weights: { waveClear: 3 }, cap: 9, target: 45, note: 'Defends lanes and accelerates farm.' },
+  { key: 'tower', label: 'Tower pressure', weights: { towerPressure: 3, summons: 1 }, cap: 9, target: 40, note: 'Converts a won fight into buildings.' },
+  { key: 'roshan', label: 'Roshan', weights: { roshan: 3, sustain: 1 }, cap: 9, target: 30, note: 'Objective speed and sustain for the pit.' },
+  { key: 'catch', label: 'Catch', weights: { catch: 3, mobility: 1, softDisable: 1 }, cap: 10, target: 45, note: 'Ability to find and hold a target before a fight starts.' },
+  { key: 'frontline', label: 'Front line', weights: { frontline: 3, sustain: 1 }, cap: 9, target: 45, note: 'A body that absorbs pressure and creates space.' },
+  { key: 'sustain', label: 'Sustain', weights: { sustain: 3, heal: 2 }, cap: 9, target: 40, note: 'Recovery between and inside fights.' },
+  { key: 'scaling', label: 'Scaling', weights: { scaling: 3 }, cap: 9, target: 50, note: 'Value that increases with items and levels.' },
+  { key: 'lane', label: 'Lane pressure', weights: { lanePresence: 3 }, cap: 9, target: 40, note: 'Ability to win or stabilize the lane phase.' },
+  { key: 'mobility', label: 'Mobility', weights: { mobility: 3, global: 1 }, cap: 9, target: 35, note: 'Positioning and map-speed tools.' },
+  { key: 'objective', label: 'Objective control', weights: { towerPressure: 2, roshan: 2, summons: 1, waveClear: 1 }, cap: 12, target: 40, note: 'Buildings, Roshan and the map pressure around them.' },
+];
+
+function heroDimensionContribution(hero: Hero, def: DimensionDef): { raw: number; traits: string[] } {
+  const profile = heroProfile(hero);
+  let raw = 0;
+  const traits: string[] = [];
+  for (const trait of profile.traits) {
+    const weight = def.weights[trait.key];
+    if (!weight) continue;
+    raw += trait.strength * weight;
+    if (trait.ability) traits.push(`${hero.name}: ${trait.ability}`);
+  }
+  return { raw, traits };
+}
+
+/**
+ * Trait dimensions only. Split out from `compositionFor` so candidate
+ * evaluation can reuse the allies' dimensions once instead of rebuilding them
+ * for every hero in the pool.
+ */
+function dimensionsFor(heroes: Hero[]): CompositionScore[] {
+  return DIMENSIONS.map((def) => {
+    const contributions = heroes.map((hero) => ({ hero, ...heroDimensionContribution(hero, def) }));
+    const raw = contributions.reduce((sum, item) => sum + item.raw, 0);
+    // Saturating curve: five heroes should not all read 100 simply because
+    // several carry the same trait. This keeps the index comparative.
+    const normalized = 100 * (1 - Math.pow(0.5, raw / (def.cap * 0.55)));
+    return {
+      key: def.key,
+      label: def.label,
+      value: Math.round(clamp(normalized, 0, 100)),
+      contributors: contributions
+        .filter((item) => item.raw > 0)
+        .sort((a, b) => b.raw - a.raw)
+        .slice(0, 3)
+        .map((item) => item.hero.name),
+      note: def.note,
+    };
+  });
+}
+
+export function compositionFor(heroes: Hero[], side: Side, positioned: Array<{ hero: Hero; position: Position }> = []): TeamComposition {
+  const dimensions: CompositionScore[] = dimensionsFor(heroes);
+
+  let physical = 0;
+  let magical = 0;
+  let mixed = 0;
+  for (const hero of heroes) {
+    const damage = heroProfile(hero).damage;
+    if (damage === 'physical') physical += 1;
+    else if (damage === 'magical') magical += 1;
+    else mixed += 1;
+  }
+  const total = heroes.length || 1;
+  const physicalShare = (physical + mixed * 0.5) / total;
+  const magicalShare = (magical + mixed * 0.5) / total;
+  dimensions.push({
+    key: 'damageBalance',
+    label: 'Damage balance',
+    value: heroes.length === 0 ? 0 : Math.round(clamp(100 - Math.abs(physicalShare - magicalShare) * 100, 0, 100)),
+    contributors: [
+      ...heroes.filter((hero) => heroProfile(hero).damage === 'physical').map((hero) => hero.name),
+      ...heroes.filter((hero) => heroProfile(hero).damage === 'magical').map((hero) => hero.name),
+      ...heroes.filter((hero) => heroProfile(hero).damage === 'mixed').map((hero) => hero.name),
+    ].slice(0, 3),
+    note: 'A balanced mix is harder to answer with a single resistance item.',
+  });
+
+  const needs = dimensions
+    .filter((dimension) => {
+      const def = DIMENSIONS.find((entry) => entry.key === dimension.key);
+      return def && dimension.value < def.target;
+    })
+    .sort((a, b) => {
+      const ta = DIMENSIONS.find((entry) => entry.key === a.key)?.target ?? 0;
+      const tb = DIMENSIONS.find((entry) => entry.key === b.key)?.target ?? 0;
+      return a.value - ta - (b.value - tb);
+    })
+    .slice(0, 5)
+    .map((dimension) => {
+      if (dimension.value < 25) return `Critical ${dimension.label.toLowerCase()} gap`;
+      if (dimension.value < 45) return `Limited ${dimension.label.toLowerCase()}`;
+      return `Could add ${dimension.label.toLowerCase()}`;
+    });
+
+  const identities: string[] = [];
+  for (const dimension of dimensions) {
+    if (dimension.value >= 70) identities.push(`Strong ${dimension.label.toLowerCase()}`);
+    if (dimension.value <= 30) identities.push(`Weak ${dimension.label.toLowerCase()}`);
+  }
+  if (physicalShare >= 0.7 && heroes.length >= 3) identities.push('Physical-heavy damage profile');
+  if (magicalShare >= 0.7 && heroes.length >= 3) identities.push('Magical-heavy damage profile');
+
+  const antiSynergy = analyzeAntiSynergy(heroes, positioned);
+  return {
+    side,
+    heroes,
+    dimensions,
+    identities: Array.from(new Set(identities)).slice(0, 8),
+    needs,
+    antiSynergy,
+    damageMix: {
+      physical: Math.round(physicalShare * 100),
+      magical: Math.round(magicalShare * 100),
+      mixed: Math.round((mixed / total) * 100),
+    },
+  };
+}
+
+export function analyzeAntiSynergy(
+  heroes: Hero[],
+  positioned: Array<{ hero: Hero; position: Position }> = [],
+): AntiSynergyFinding[] {
+  const findings: AntiSynergyFinding[] = [];
+  const traits = new Map<Capability, number>();
+  for (const hero of heroes) {
+    for (const trait of heroProfile(hero).traits) {
+      traits.set(trait.key, (traits.get(trait.key) ?? 0) + trait.strength);
+    }
+  }
+  const greedy = heroes.filter((hero) => hasVulnerability(hero, 'greedyTiming'));
+  const singleTarget = heroes.filter((hero) => hasVulnerability(hero, 'singleTarget'));
+  const noDisable = (traits.get('reliableDisable') ?? 0) === 0;
+  const noSave = (traits.get('save') ?? 0) === 0;
+  const noFrontline = (traits.get('frontline') ?? 0) === 0;
+  const noInitiation = (traits.get('initiation') ?? 0) + (traits.get('catch') ?? 0) === 0;
+  const noWaveClear = (traits.get('waveClear') ?? 0) === 0;
+
+  for (let i = 0; i < heroes.length; i += 1) {
+    for (let j = i + 1; j < heroes.length; j += 1) {
+      const friction = FRICTION_INDEX.get(pairKey(heroes[i].slug, heroes[j].slug));
+      if (friction) {
+        findings.push({
+          label: friction.label,
+          detail: friction.detail,
+          severity: 'medium',
+          compensation: friction.compensation,
+        });
+      }
+    }
+  }
+
+  if (heroes.length >= 3 && greedy.length >= 2) {
+    findings.push({
+      label: 'Greedy timing overlap',
+      detail: `${greedy.map((hero) => hero.name).join(' and ')} ${greedy.length === 2 ? 'both want' : 'all want'} protected farm before their strong window. The draft can concede too much early map control.`,
+      severity: greedy.length >= 3 ? 'high' : 'medium',
+      compensation: 'Add an early-tempo core or a support who can create space; decide which core gets the protected lane.',
+    });
+  }
+  if (heroes.length >= 3 && singleTarget.length >= 2) {
+    findings.push({
+      label: 'Single-target concentration',
+      detail: `${singleTarget.map((hero) => hero.name).join(' and ')} prefer to remove one target at a time. Enemy saves and BKB can waste the team's main damage window.`,
+      severity: singleTarget.length >= 3 ? 'high' : 'low',
+      compensation: 'Add AoE damage or a second independent threat so the enemy cannot answer the whole draft with one save.',
+    });
+  }
+  if (heroes.length >= 3 && noDisable) {
+    findings.push({
+      label: 'No reliable disable',
+      detail: 'The lineup has no reliable hard control. Mobile cores can disengage from every fight the team starts.',
+      severity: 'high',
+      compensation: 'Add a targeted stun, root or instant area disable before adding more damage.',
+    });
+  }
+  if (heroes.length >= 3 && noInitiation) {
+    findings.push({
+      label: 'No reliable engage',
+      detail: 'The draft lacks a way to start a fight or catch a target. It may be forced to react to the enemy’s first move.',
+      severity: 'high',
+      compensation: 'Add an initiator or a long-range catch tool; otherwise draft for defense and counter-engage.',
+    });
+  }
+  if (heroes.length >= 3 && noSave) {
+    findings.push({
+      label: 'No defensive save',
+      detail: 'There is no save or strong defensive cooldown to answer a burst window. A single caught core can end the fight.',
+      severity: 'medium',
+      compensation: 'Add a save support or a hero that can pre-emptively protect the primary damage dealer.',
+    });
+  }
+  if (heroes.length >= 3 && noFrontline) {
+    findings.push({
+      label: 'No front line',
+      detail: 'The team lacks a durable body to absorb the first rotation. Ranged cores may be forced to fight from disadvantageous positions.',
+      severity: 'medium',
+      compensation: 'Add a durable offlaner or a hero that creates space without needing to be the primary damage dealer.',
+    });
+  }
+  if (heroes.length >= 3 && noWaveClear) {
+    findings.push({
+      label: 'No wave clear',
+      detail: 'The lineup cannot quickly reset a pushed lane, which makes enemy split pressure and tower sieges harder to answer.',
+      severity: 'low',
+      compensation: 'Add area damage or a summon that can hold a lane without committing a core.',
+    });
+  }
+  if (positioned.length >= 3) {
+    const counts = new Map<Position, number>();
+    for (const entry of positioned) counts.set(entry.position, (counts.get(entry.position) ?? 0) + 1);
+    const duplicate = [...counts.entries()].find(([, count]) => count > 1);
+    if (duplicate) {
+      const names = positioned.filter((entry) => entry.position === duplicate[0]).map((entry) => entry.hero.name);
+      findings.push({
+        label: `Two heroes assigned to ${POSITION_LABELS[duplicate[0]]}`,
+        detail: `${names.join(' and ')} are both assigned to position ${duplicate[0]}. Positions are flexible, but the lane and farm plan need a clear owner.`,
+        severity: 'low',
+        compensation: 'Move one hero to a different position or deliberately plan a lane swap.',
+      });
+    }
+    const missing = POSITIONS.filter((position) => !counts.has(position));
+    if (missing.length > 0 && positioned.length >= 4) {
+      findings.push({
+        label: 'Unassigned positions',
+        detail: `No hero is assigned to ${missing.map((position) => `P${position}`).join(', ')}. Lane analysis will be incomplete.`,
+        severity: 'low',
+        compensation: 'Assign the remaining positions so the lane model can compare both sides.',
+      });
+    }
+  }
+
+  const severityRank = { high: 3, medium: 2, low: 1 } as const;
+  return findings.sort((a, b) => severityRank[b.severity] - severityRank[a.severity]).slice(0, 7);
+}
+
+function teamWithPositions(picks: Array<{ heroId: number; position: Position }>): Array<{ hero: Hero; position: Position }> {
+  return picks
+    .map((pick) => ({ hero: HERO_BY_ID.get(pick.heroId), position: pick.position }))
+    .filter((entry): entry is { hero: Hero; position: Position } => Boolean(entry.hero));
+}
+
+export function teamHeroes(state: DraftState, side: Side): Hero[] {
+  return getTeamPicks(state, side)
+    .map((pick) => HERO_BY_ID.get(pick.heroId))
+    .filter((hero): hero is Hero => Boolean(hero));
+}
+
+export function teamPositions(state: DraftState, side: Side): Array<{ hero: Hero; position: Position }> {
+  return teamWithPositions(getTeamPicks(state, side));
+}
+
+export function teamComposition(state: DraftState, side: Side): TeamComposition {
+  return compositionFor(teamHeroes(state, side), side, teamPositions(state, side));
+}
+
+function roleFit(hero: Hero, position: Position) {
+  const weight = heroProfile(hero).positions[position] ?? 0;
+  const score = weight >= 1 ? 10 : weight >= 0.5 ? 7 : weight >= 0.25 ? 4 : 1;
+  const preferred = (Object.entries(heroProfile(hero).positions) as Array<[string, number]>)
+    .sort((a, b) => b[1] - a[1])
+    .map(([pos]) => Number(pos) as Position);
+  return { score, preferred, isNatural: weight >= 0.5 };
+}
+
+function metaEvidence(hero: Hero) {
+  const meta = heroMeta(hero.id);
+  if (!meta || meta.pubRate === null) {
+    return { rate: null, picks: meta?.pubPicks ?? 0, delta: 0, confidence: 'insufficient' as Confidence, pickShare: 0, proRate: meta?.proRate ?? null };
+  }
+  const confidence: Confidence =
+    meta.pubPicks >= 100_000 ? 'strong' : meta.pubPicks >= 20_000 ? 'moderate' : meta.pubPicks >= 2_000 ? 'limited' : 'insufficient';
+  return {
+    rate: meta.pubRate,
+    picks: meta.pubPicks,
+    delta: meta.pubRate - 0.5,
+    confidence,
+    pickShare: TOTAL_PUB_PICKS > 0 ? (meta.pubPicks / TOTAL_PUB_PICKS) * 100 : 0,
+    proRate: meta.proRate,
+  };
+}
+
+function dimensionGapFit(
+  candidate: Hero,
+  currentDimensions: CompositionScore[],
+): { points: number; reasons: RecommendationReason[] } {
+  let points = 0;
+  const reasons: RecommendationReason[] = [];
+  for (const def of DIMENSIONS) {
+    const currentValue = currentDimensions.find((dimension) => dimension.key === def.key)?.value ?? 0;
+    const gap = Math.max(0, def.target - currentValue);
+    if (gap <= 0) continue;
+    const contribution = heroDimensionContribution(candidate, def);
+    if (contribution.raw <= 0) continue;
+    const ratio = clamp(contribution.raw / def.cap, 0, 1);
+    const value = ratio * (gap / def.target) * 3.2;
+    points += value;
+    if (value >= 0.65) {
+      reasons.push({
+        kind: 'composition',
+        text: `Adds ${def.label.toLowerCase()}: ${contribution.traits[0] ?? candidate.name}.`,
+        weight: value,
+        evidence: 'modelled',
+      });
+    }
+  }
+  return { points: clamp(points, 0, 14), reasons: reasons.sort((a, b) => b.weight - a.weight).slice(0, 3) };
+}
+
+interface LaneResult {
+  score: number;
+  label: string;
+  notes: string[];
+  own: Hero[];
+  enemy: Hero[];
+}
+
+function laneScoreFor(own: Hero[], enemy: Hero[]): LaneResult | null {
+  if (!own.length || !enemy.length) return null;
+  let score = 50;
+  const notes: string[] = [];
+  const ownDisable = own.reduce((sum, hero) => sum + (traitFor(hero, 'reliableDisable')?.strength ?? 0), 0);
+  const ownSustain = own.reduce((sum, hero) => sum + (traitFor(hero, 'sustain')?.strength ?? 0) + (traitFor(hero, 'heal')?.strength ?? 0) * 0.5, 0);
+  const enemySustain = enemy.reduce((sum, hero) => sum + (traitFor(hero, 'sustain')?.strength ?? 0) + (traitFor(hero, 'heal')?.strength ?? 0) * 0.5, 0);
+  const ownPresence = own.reduce((sum, hero) => sum + (traitFor(hero, 'lanePresence')?.strength ?? 0), 0);
+  const enemyPresence = enemy.reduce((sum, hero) => sum + (traitFor(hero, 'lanePresence')?.strength ?? 0), 0);
+  score += (ownPresence - enemyPresence) * 2.4;
+  score += (ownSustain - enemySustain) * 2.2;
+  score += (ownDisable - enemy.reduce((sum, hero) => sum + (traitFor(hero, 'reliableDisable')?.strength ?? 0), 0)) * 1.6;
+  if (own.some((hero) => hero.attack === 'Ranged') && enemy.every((hero) => hero.attack === 'Melee')) {
+    score += 3;
+    notes.push('Ranged into a melee lane: easier harass and safer last hits.');
+  }
+  if (own.every((hero) => hero.attack === 'Melee') && enemy.some((hero) => hero.attack === 'Ranged')) {
+    score -= 3;
+    notes.push('Melee into ranged: expect more harass and contested pulls.');
+  }
+
+  let sampleCount = 0;
+  let sampleEdge = 0;
+  for (const ours of own) {
+    for (const theirs of enemy) {
+      const sample = matchupSample(ours.id, theirs.id);
+      if (sample) {
+        sampleCount += sample.games;
+        sampleEdge += sample.delta * CONFIDENCE_WEIGHT[sample.confidence];
+      }
+      // Curated mechanics are scored once, in the matchup component of the
+      // candidate evaluation. Adding them here too would double-count the same
+      // ability interaction (for example a lane silence and a matchup silence).
+    }
+  }
+  if (sampleCount > 0) {
+    score += clamp(sampleEdge * 7, -8, 8);
+    if (Math.abs(sampleEdge) >= 0.015) {
+      notes.push(`Pair samples ${sampleEdge > 0 ? 'favour' : 'pressure'} this lane (${sampleCount.toLocaleString()} games).`);
+    }
+  }
+  score = clamp(score, 5, 95);
+  const label = score >= 62 ? 'Favourable' : score >= 54 ? 'Slight edge' : score >= 46 ? 'Even' : score >= 38 ? 'Slight deficit' : 'Difficult';
+  const abilityNote = [...own, ...enemy]
+    .flatMap((hero) => heroProfile(hero).traits)
+    .find((trait) => trait.ability && (trait.key === 'lanePresence' || trait.key === 'sustain' || trait.key === 'reliableDisable'));
+  if (abilityNote?.ability) notes.push(`Lane tools include ${abilityNote.ability}.`);
+  return { score: Math.round(score), label, notes: notes.slice(0, 3), own, enemy };
+}
+
+function picksInLane(side: 'safe' | 'mid' | 'off', picks: Array<{ heroId: number; position: Position }>): Hero[] {
+  const positionMap: Record<'safe' | 'mid' | 'off', Position[]> = {
+    safe: [1, 5],
+    mid: [2],
+    off: [3, 4],
+  };
+  return picks
+    .filter((pick) => positionMap[side].includes(pick.position))
+    .map((pick) => HERO_BY_ID.get(pick.heroId))
+    .filter((hero): hero is Hero => Boolean(hero));
+}
+
+function lanesForSide(state: DraftState, side: Side): LaneOutlook[] {
+  const own = getTeamPicks(state, side);
+  const enemy = getTeamPicks(state, side === 'radiant' ? 'dire' : 'radiant');
+  const out: LaneOutlook[] = [];
+  const enemySide = (lane: 'safe' | 'mid' | 'off'): 'safe' | 'mid' | 'off' => (lane === 'safe' ? 'off' : lane === 'off' ? 'safe' : 'mid');
+  for (const lane of ['safe', 'mid', 'off'] as const) {
+    const ownHeroes = picksInLane(lane, own);
+    const enemyHeroes = picksInLane(enemySide(lane), enemy);
+    const result = laneScoreFor(ownHeroes, enemyHeroes);
+    if (result) {
+      out.push({ side, lane, own: result.own, enemy: result.enemy, score: result.score, label: result.label, notes: result.notes });
+    }
+  }
+  return out;
+}
+
+function laneFitForCandidate(
+  candidate: Hero,
+  position: Position,
+  allyPositions: Array<{ hero: Hero; position: Position }>,
+  enemyPicks: Array<{ heroId: number; position: Position }>,
+): LaneResult | null {
+  const lane = position === 2 ? 'mid' : position === 1 || position === 5 ? 'safe' : 'off';
+  const partnerPositions: Record<typeof lane, Position[]> = {
+    safe: [1, 5],
+    mid: [2],
+    off: [3, 4],
+  };
+  const partner = allyPositions.find(
+    (entry) => entry.hero.id !== candidate.id && partnerPositions[lane].includes(entry.position),
+  );
+  const own = partner ? [candidate, partner.hero] : [candidate];
+  const enemyLane = enemyPicks
+    .filter((pick) => {
+      if (lane === 'safe') return [3, 4].includes(pick.position);
+      if (lane === 'off') return [1, 5].includes(pick.position);
+      return pick.position === 2;
+    })
+    .map((pick) => HERO_BY_ID.get(pick.heroId))
+    .filter((hero): hero is Hero => Boolean(hero));
+  return laneScoreFor(own, enemyLane);
+}
+
+export interface RecommendationOptions {
+  position?: Position | null;
+  limit?: number;
+}
+
+export interface CandidateEvaluation {
+  recommendation: HeroRecommendation;
+  rawReasons: RecommendationReason[];
+}
+
+interface EvaluationPool {
+  dimensions: CompositionScore[];
+  antiLabels: Set<string>;
+}
+
+function evaluateCandidate(
+  candidate: Hero,
+  position: Position,
+  allies: Hero[],
+  enemies: Hero[],
+  enemyPicks: Array<{ heroId: number; position: Position }>,
+  allyPositions: Array<{ hero: Hero; position: Position }>,
+  context: AnalysisContext,
+  pool: EvaluationPool,
+): CandidateEvaluation {
+  const counters = countersAgainst(candidate, enemies);
+  const synergies = [...synergiesFor(candidate, allies), ...combosForCandidate(candidate, allies)].sort((a, b) => b.edge - a.edge);
+  const role = roleFit(candidate, position);
+  const composition = dimensionGapFit(candidate, pool.dimensions);
+  const lane = laneFitForCandidate(candidate, position, allyPositions, enemyPicks);
+  const meta = metaEvidence(candidate);
+  const reasons: RecommendationReason[] = [];
+
+  let counterPoints = 0;
+  for (const evidence of counters.slice(0, 4)) {
+    const weight =
+      evidence.kind === 'statistical'
+        ? clamp((evidence.edge ?? 0) * 1.1 * CONFIDENCE_WEIGHT[evidence.confidence], -8, 8)
+        : clamp(evidence.edge * 1.15, -8, 8);
+    counterPoints += weight;
+    reasons.push({
+      kind: evidence.kind === 'mechanical' ? 'mechanical' : 'matchup',
+      text:
+        evidence.kind === 'statistical'
+          ? `${evidence.label}: ${Math.round((evidence.winRate ?? 0) * 100)}% across ${evidence.games?.toLocaleString()} games (${evidence.confidence} sample).`
+          : `${evidence.ability ?? 'Mechanical answer'}: ${evidence.detail}`,
+      weight,
+      evidence: evidence.kind === 'statistical' ? 'statistical' : 'curated',
+      confidence: evidence.confidence,
+    });
+  }
+  counterPoints = clamp(counterPoints, -14, 14);
+
+  let synergyPoints = 0;
+  for (const evidence of synergies.slice(0, 3)) {
+    const weight = clamp(evidence.edge * 0.8, 0, 7);
+    synergyPoints += weight;
+    reasons.push({
+      kind: 'synergy',
+      text: `${evidence.label}: ${evidence.detail}`,
+      weight,
+      evidence: evidence.kind === 'curated' ? 'curated' : 'modelled',
+    });
+  }
+  synergyPoints = clamp(synergyPoints, 0, 14);
+
+  const rolePoints = role.score * 1.1;
+  reasons.push({
+    kind: 'role',
+    text: role.isNatural
+      ? `Natural ${POSITION_LABELS[position]} fit; the hero is comfortable in this role.`
+      : `Off-role ${POSITION_LABELS[position]} pick; primary positions are ${role.preferred.map((pos) => `P${pos}`).join(', ') || 'unlisted'}.`,
+    weight: role.isNatural ? rolePoints : rolePoints - 4,
+    evidence: 'modelled',
+  });
+
+  reasons.push(...composition.reasons);
+
+  let lanePoints = 0;
+  if (lane) {
+    lanePoints = clamp((lane.score - 50) * 0.22, -7, 7);
+    reasons.push({
+      kind: 'lane',
+      text: `Lane outlook vs ${lane.enemy.map((hero) => hero.name).join(' + ')}: ${lane.label} (${lane.score}/100, modelled).`,
+      weight: lanePoints,
+      evidence: 'modelled',
+    });
+  }
+
+  const metaPoints = meta.rate === null ? 0 : clamp(meta.delta * 100 * 0.7, -3, 3) * CONFIDENCE_WEIGHT[meta.confidence];
+  if (meta.rate !== null) {
+    reasons.push({
+      kind: 'meta',
+      text: `Rolling public win rate ${(meta.rate * 100).toFixed(1)}% across ${meta.picks.toLocaleString()} picks (${meta.confidence} sample; not patch-isolated).`,
+      weight: metaPoints,
+      evidence: 'statistical',
+      confidence: meta.confidence,
+    });
+  }
+
+  const nextAnti = analyzeAntiSynergy([...allies, candidate], [...allyPositions, { hero: candidate, position }]);
+  const antiDelta = nextAnti.length - pool.antiLabels.size;
+  const newFindings = nextAnti.filter((finding) => !pool.antiLabels.has(finding.label));
+  let antiPenalty = 0;
+  for (const finding of newFindings) {
+    const penalty = finding.severity === 'high' ? 5 : finding.severity === 'medium' ? 3 : 1.5;
+    antiPenalty += penalty;
+    reasons.push({
+      kind: 'antiSynergy',
+      text: `${finding.label}: ${finding.detail}`,
+      weight: -penalty,
+      evidence: 'modelled',
+    });
+  }
+  if (antiDelta > 0) antiPenalty += 1;
+  antiPenalty = clamp(antiPenalty, 0, 12);
+
+  const contextPenalty = context.rank !== 'all' ? 1.2 : 0;
+  if (context.rank !== 'all') {
+    reasons.push({
+      kind: 'data',
+      text: 'Bracket filter selected, but the shipped matchup sample is all-ranks; this recommendation is not bracket-specific.',
+      weight: 0,
+      evidence: 'statistical',
+      confidence: 'limited',
+    });
+  }
+  if (context.patch !== DATASET.gamePatch) {
+    reasons.push({
+      kind: 'data',
+      text: `Curated mechanics and draft rules are verified for ${DATASET.gamePatch}; you are analysing ${context.patch}. Treat patch-sensitive interactions as unverified. The matchup sample is rolling across patches, not patch-isolated.`,
+      weight: -2,
+      evidence: 'curated',
+      confidence: 'limited',
+    });
+  }
+
+  let score = 50 + counterPoints + synergyPoints + rolePoints + clamp(composition.points, 0, 14) + lanePoints + metaPoints - antiPenalty - contextPenalty;
+  if (enemies.length === 0) {
+    // Blind-phase recommendations should not look like matchup reads.
+    score = clamp(score, 35, 85);
+  }
+  score = clamp(Math.round(score), 1, 99);
+  const category = score >= 72 ? 'strong' : score >= 58 ? 'solid' : score >= 45 ? 'situational' : 'weak';
+
+  const statSamples = counters.filter((evidence) => evidence.kind === 'statistical' && (evidence.games ?? 0) >= 30).length;
+  const maxSample = Math.max(0, ...counters.filter((evidence) => evidence.kind === 'statistical').map((evidence) => evidence.games ?? 0));
+  const mechanical = counters.filter((evidence) => evidence.kind === 'mechanical').length;
+  let confidence: Confidence =
+    enemies.length === 0
+      ? 'insufficient'
+      : maxSample >= 200 && statSamples >= 3
+        ? 'strong'
+        : maxSample >= 80 && statSamples >= 1
+          ? 'moderate'
+          : statSamples >= 1 || mechanical >= 1 || synergies.length >= 1
+            ? 'limited'
+            : 'insufficient';
+  if (context.rank !== 'all') confidence = downgradeConfidence(confidence);
+  if (context.patch !== DATASET.gamePatch) confidence = downgradeConfidence(confidence);
+
+  const positive = reasons.filter((reason) => reason.weight > 0).sort((a, b) => b.weight - a.weight);
+  const negative = reasons.filter((reason) => reason.weight < 0).sort((a, b) => a.weight - b.weight);
+  const mainReason =
+    positive[0]?.text ??
+    (negative[0]?.text ? `Main concern: ${negative[0].text}` : 'No strong contextual signal yet; this is a role- and composition-based read.');
+
+  const evidenceSummary =
+    enemies.length === 0
+      ? 'Blind-phase read: no enemy picks, so no matchup evidence is claimed.'
+      : `${statSamples} matchup sample${statSamples === 1 ? '' : 's'} ≥30 games · ${mechanical} mechanical note${mechanical === 1 ? '' : 's'} · ${synergies.length} synergy link${synergies.length === 1 ? '' : 's'}`;
+
+  const suggestedPositions = role.preferred.length ? role.preferred.slice(0, 3) : [position];
+  return {
+    rawReasons: reasons.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)),
+    recommendation: {
+      hero: candidate,
+      score,
+      category,
+      suggestedPositions,
+      primaryPosition: position,
+      reasons: reasons.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 7),
+      mainReason,
+      counters: counters.slice(0, 4),
+      synergies: synergies.slice(0, 4),
+      confidence,
+      evidenceSummary,
+      sampleGames: counters.reduce((sum, evidence) => sum + (evidence.games ?? 0), 0),
+      partial: enemies.length === 0 || allies.length < 4,
+    },
+  };
+}
+
+export interface RankedCandidates {
+  /** Best contextual fits, highest Draft Fit first. */
+  picks: HeroRecommendation[];
+  /** Weakest contextual fits. Relative to this draft state, not global tiering. */
+  worst: HeroRecommendation[];
+}
+
+/**
+ * Evaluates the whole legal pool exactly once, then derives both the best and
+ * worst reads. The UI used to run two full evaluations (best + worst) on every
+ * draft change; the candidate work — matchup samples, synergy, composition,
+ * anti-synergy — is identical for both.
+ */
+export function rankCandidates(
+  state: DraftState,
+  side: Side,
+  context: AnalysisContext = DEFAULT_CONTEXT,
+  options: RecommendationOptions & { worstLimit?: number } = {},
+): RankedCandidates {
+  const allies = teamHeroes(state, side);
+  const enemyPicks = getTeamPicks(state, side === 'radiant' ? 'dire' : 'radiant');
+  const enemies = enemyPicks.map((pick) => HERO_BY_ID.get(pick.heroId)).filter((hero): hero is Hero => Boolean(hero));
+  const open = openPositions(state, side);
+  const requested = options.position ?? open[0] ?? 1;
+  const blocked = unavailableHeroIds(state);
+  const candidates = HEROES.filter(
+    (hero) => !blocked.has(hero.id) && (state.mode !== 'captains' || hero.cmEnabled),
+  );
+  const positions = teamPositions(state, side);
+  const pool: EvaluationPool = {
+    dimensions: dimensionsFor(allies),
+    antiLabels: new Set(analyzeAntiSynergy(allies, positions).map((finding) => finding.label)),
+  };
+  const evaluations = candidates.map(
+    (candidate) =>
+      evaluateCandidate(candidate, requested, allies, enemies, enemyPicks, positions, context, pool).recommendation,
+  );
+  evaluations.sort((a, b) => b.score - a.score || a.hero.name.localeCompare(b.hero.name));
+  const worst = [...evaluations]
+    .sort((a, b) => a.score - b.score || a.hero.name.localeCompare(b.hero.name))
+    .slice(0, options.worstLimit ?? 5);
+  return { picks: evaluations.slice(0, options.limit ?? 10), worst };
+}
+
+export function recommendPicks(
+  state: DraftState,
+  side: Side,
+  context: AnalysisContext = DEFAULT_CONTEXT,
+  options: RecommendationOptions = {},
+): HeroRecommendation[] {
+  return rankCandidates(state, side, context, options).picks;
+}
+
+export function worstPicks(
+  state: DraftState,
+  side: Side,
+  context: AnalysisContext = DEFAULT_CONTEXT,
+  options: RecommendationOptions = {},
+): HeroRecommendation[] {
+  return rankCandidates(state, side, context, { ...options, worstLimit: options.limit ?? 5 }).worst;
+}
+
+export function banRecommendations(
+  state: DraftState,
+  side: Side,
+  context: AnalysisContext = DEFAULT_CONTEXT,
+  limit = 6,
+): BanRecommendation[] {
+  const ourHeroes = teamHeroes(state, side);
+  const theirHeroes = teamHeroes(state, side === 'radiant' ? 'dire' : 'radiant');
+  const blocked = unavailableHeroIds(state);
+  const candidates = HEROES.filter((hero) => !blocked.has(hero.id) && (state.mode !== 'captains' || hero.cmEnabled));
+  const out: BanRecommendation[] = [];
+  for (const candidate of candidates) {
+    const reasons: RecommendationReason[] = [];
+    let score = 50;
+    let statSamples = 0;
+    let maxSample = 0;
+    const threatTo: Hero[] = [];
+    for (const ours of ourHeroes) {
+      const sample = matchupSample(candidate.id, ours.id);
+      if (sample) {
+        const points = clamp(sample.delta * 100 * 1.2 * CONFIDENCE_WEIGHT[sample.confidence], -8, 8);
+        score += points;
+        if (sample.delta > 0) {
+          if (sample.games >= 30) statSamples += 1;
+          maxSample = Math.max(maxSample, sample.games);
+          threatTo.push(ours);
+          reasons.push({
+            kind: 'matchup',
+            text: `Favourable head-to-head into ${ours.name}: ${Math.round(sample.rate * 100)}% over ${sample.games.toLocaleString()} games.`,
+            weight: points,
+            evidence: 'statistical',
+            confidence: sample.confidence,
+          });
+        }
+      }
+      const mechanical = mechanicalCountersFor(candidate, [ours]);
+      for (const evidence of mechanical) {
+        score += evidence.edge;
+        if (evidence.edge > 0 && !threatTo.includes(ours)) threatTo.push(ours);
+        reasons.push({
+          kind: 'mechanical',
+          text: `${evidence.ability ?? 'Mechanical answer'} threatens ${ours.name}: ${evidence.detail}`,
+          weight: evidence.edge,
+          evidence: 'curated',
+        });
+      }
+    }
+    if (theirHeroes.length > 0) {
+      const synergies = synergiesFor(candidate, theirHeroes);
+      for (const evidence of synergies.slice(0, 2)) {
+        score += evidence.edge * 0.7;
+        reasons.push({
+          kind: 'synergy',
+          text: `Fits their draft: ${evidence.detail}`,
+          weight: evidence.edge * 0.7,
+          evidence: evidence.kind === 'curated' ? 'curated' : 'modelled',
+        });
+      }
+    }
+    const meta = metaEvidence(candidate);
+    if (meta.rate !== null) {
+      const points = clamp(meta.delta * 100 * 0.8, -2, 4);
+      score += points;
+      reasons.push({
+        kind: 'meta',
+        text: `Rolling public win rate ${(meta.rate * 100).toFixed(1)}% across ${meta.picks.toLocaleString()} picks; not patch-isolated.`,
+        weight: points,
+        evidence: 'statistical',
+        confidence: meta.confidence,
+      });
+    }
+    score = clamp(Math.round(score), 1, 99);
+    const confidence: Confidence =
+      reasons.length === 0
+        ? 'insufficient'
+        : maxSample >= 200 && statSamples >= 3
+          ? 'strong'
+          : maxSample >= 80 && statSamples >= 1
+            ? 'moderate'
+            : 'limited';
+    out.push({
+      hero: candidate,
+      score,
+      reasons: reasons.sort((a, b) => b.weight - a.weight || Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 5),
+      threatTo: threatTo.slice(0, 3),
+      confidence: context.rank !== 'all' ? downgradeConfidence(confidence) : confidence,
+    });
+  }
+  return out.sort((a, b) => b.score - a.score || a.hero.name.localeCompare(b.hero.name)).slice(0, limit);
+}
+
+export function teamAnalysis(state: DraftState, side: Side): TeamAnalysis {
+  const heroes = teamHeroes(state, side);
+  const positions = teamPositions(state, side);
+  const enemies = teamHeroes(state, side === 'radiant' ? 'dire' : 'radiant');
+  const counters = heroes.map((hero) => ({ hero, evidence: countersAgainst(hero, enemies) }));
+  const synergies: Array<{ heroes: Hero[]; evidence: SynergyEvidence[] }> = [];
+  for (let i = 0; i < heroes.length; i += 1) {
+    for (let j = i + 1; j < heroes.length; j += 1) {
+      const evidence = synergiesFor(heroes[i], [heroes[j]]);
+      if (evidence.length) synergies.push({ heroes: [heroes[i], heroes[j]], evidence });
+    }
+  }
+  const combos = combosFor(heroes);
+  for (const combo of combos) {
+    const names = combo.combo?.split(' + ') ?? [];
+    synergies.push({
+      heroes: heroes.filter((hero) => names.includes(hero.name)),
+      evidence: [combo],
+    });
+  }
+  return {
+    composition: compositionFor(heroes, side, positions),
+    counters,
+    synergies,
+    lanes: lanesForSide(state, side),
+    openPositions: openPositions(state, side),
+  };
+}
+
+export function laneOutlooks(state: DraftState, side: Side): LaneOutlook[] {
+  return lanesForSide(state, side);
+}
+
+export function draftAdvantage(state: DraftState, _context: AnalysisContext = DEFAULT_CONTEXT): DraftAdvantage {
+  const radiantHeroes = teamHeroes(state, 'radiant');
+  const direHeroes = teamHeroes(state, 'dire');
+  const complete = radiantHeroes.length === 5 && direHeroes.length === 5;
+  const indexFor = (heroes: Hero[]): number => {
+    if (heroes.length === 0) return 50;
+    const comp = compositionFor(heroes, 'radiant').dimensions;
+    const keys = ['initiation', 'disable', 'save', 'teamfight', 'waveClear', 'frontline', 'sustain', 'scaling'];
+    const compAvg =
+      keys.reduce((sum, key) => sum + (comp.find((dimension) => dimension.key === key)?.value ?? 0), 0) / keys.length;
+    let matchupPoints = 0;
+    let matchupCount = 0;
+    for (const hero of heroes) {
+      for (const enemy of heroes === radiantHeroes ? direHeroes : radiantHeroes) {
+        const sample = matchupSample(hero.id, enemy.id);
+        if (sample) {
+          matchupPoints += sample.delta * 100 * CONFIDENCE_WEIGHT[sample.confidence];
+          matchupCount += 1;
+        }
+        matchupPoints += mechanicalCountersFor(hero, [enemy]).reduce((sum, evidence) => sum + evidence.edge * 0.5, 0);
+      }
+    }
+    const matchupIndex = clamp(50 + (matchupCount > 0 ? (matchupPoints / Math.max(1, matchupCount)) * 0.8 : matchupPoints * 0.15), 0, 100);
+    let synergyPoints = 0;
+    let synergyPairs = 0;
+    for (let i = 0; i < heroes.length; i += 1) {
+      for (let j = i + 1; j < heroes.length; j += 1) {
+        const evidence = synergiesFor(heroes[i], [heroes[j]]);
+        synergyPoints += evidence.reduce((sum, item) => sum + item.edge, 0);
+        synergyPairs += 1;
+      }
+    }
+    const synergyIndex = clamp(50 + (synergyPairs > 0 ? synergyPoints / synergyPairs : 0) * 1.8, 0, 100);
+    return Math.round(compAvg * 0.45 + matchupIndex * 0.35 + synergyIndex * 0.2);
+  };
+  const radiant = indexFor(radiantHeroes);
+  const dire = indexFor(direHeroes);
+  const diff = radiant - dire;
+  const leader = Math.abs(diff) < 3 ? 'even' : diff > 0 ? 'radiant' : 'dire';
+  return {
+    radiant,
+    dire,
+    leader,
+    label: leader === 'even' ? 'Even draft' : `${leader === 'radiant' ? 'Radiant' : 'Dire'} draft edge`,
+    complete,
+    note: 'Draft Advantage is a heuristic comparison of composition, matchups and synergy. It is not a win probability.',
+  };
+}
+

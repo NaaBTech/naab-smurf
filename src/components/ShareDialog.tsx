@@ -1,0 +1,84 @@
+import { useMemo, useRef, useState } from 'react';
+import { DATASET } from '../data/dataset';
+import { buildShareUrl } from '../domain/share';
+import { getTeamPicks, type DraftState } from '../domain/draft';
+import { Icon } from './Icon';
+import { Modal } from './Modal';
+
+export function ShareDialog({
+  state,
+  onClose,
+  notify,
+}: {
+  state: DraftState;
+  onClose: () => void;
+  notify: (message: string, tone?: 'info' | 'success' | 'warn' | 'error') => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [copied, setCopied] = useState(false);
+  const url = useMemo(() => buildShareUrl(state, window.location.href), [state]);
+  const picks = getTeamPicks(state, 'radiant').length + getTeamPicks(state, 'dire').length;
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      notify('Draft link copied.', 'success');
+    } catch {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+      try {
+        const ok = document.execCommand('copy');
+        if (ok) {
+          setCopied(true);
+          notify('Draft link copied.', 'success');
+        } else throw new Error('copy rejected');
+      } catch {
+        notify('Copy is blocked by this browser. The link is selected — press Ctrl/Cmd+C.', 'warn');
+      }
+    }
+  };
+
+  return (
+    <Modal
+      title="Share this draft"
+      subtitle="The full state travels in the URL. No account, upload or server involved."
+      onClose={onClose}
+      eyebrow="Copy draft link"
+    >
+      <div className="share-summary">
+        <span><Icon name="crosshair" size={14} />{picks} heroes placed</span>
+        <span><Icon name="layers" size={14} />{state.mode === 'captains' ? 'Captains Mode' : state.mode === 'quick' ? 'Quick Draft' : 'Ranked All Pick'}</span>
+        <span><Icon name="chart" size={14} />Patch {DATASET.gamePatch}</span>
+      </div>
+      <label className="field-label" htmlFor="share-url">Draft link</label>
+      <div className="share-field">
+        <input
+          id="share-url"
+          ref={inputRef}
+          data-autofocus
+          readOnly
+          value={url}
+          onFocus={(event) => event.currentTarget.select()}
+          spellCheck={false}
+        />
+        <button className={copied ? 'btn btn--success' : 'btn btn--primary'} onClick={copy}>
+          <Icon name={copied ? 'check' : 'copy'} size={15} />
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      <p className="share-note">
+        The link preserves mode, first-pick side, picks, bans and position assignments. It contains no
+        personal data. If the dataset patch changes, the recipient sees a clear mismatch warning rather
+        than a silent reinterpretation.
+      </p>
+      <div className="share-actions">
+        <button className="btn btn--ghost" onClick={onClose}>Close</button>
+        <a className="btn btn--secondary" href={url} target="_blank" rel="noreferrer">
+          <Icon name="external" size={15} />
+          Open link
+        </a>
+      </div>
+    </Modal>
+  );
+}

@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import { HEROES, HERO_BY_SLUG } from './heroes';
+import { HERO_PROFILES } from './heroProfiles';
+import {
+  CURATED_COMBOS,
+  CURATED_SYNERGIES,
+  FRICTIONS,
+  MECHANICAL_COUNTERS,
+  MECHANICS_META,
+} from './mechanics';
+import { DATASET } from './dataset';
+
+const normalize = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/[’']/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+/** Invoked spells are not listed as base abilities by the provider. */
+const INVOKED_SPELLS = new Set(['sun strike']);
+
+function kitHas(slug: string, ability: string): boolean {
+  const hero = HERO_BY_SLUG.get(slug);
+  if (!hero) return false;
+  const name = normalize(ability);
+  return hero.abilities.some((entry) => normalize(entry) === name) || INVOKED_SPELLS.has(name);
+}
+
+describe('dataset metadata', () => {
+  it('separates the statistical patch from the verified game version', () => {
+    expect(DATASET.id).toMatch(/^naab-/);
+    expect(DATASET.datasetVersion).toBe(DATASET.id);
+    expect(DATASET.patch).toBe('7.42');
+    expect(DATASET.patchReleased).toBe('2026-11-18');
+    expect(DATASET.gamePatch).toBe('7.42a');
+    // 7.42a shipped 2026-11-24 23:39 UTC; the curated review ran on the 25th.
+    expect(DATASET.gamePatchReleased).toBe('2026-11-24');
+    expect(DATASET.patchVerifiedAt).toBe('2026-11-25');
+    expect(new Date(DATASET.gamePatchReleased).getTime()).toBeLessThan(
+      new Date(DATASET.patchVerifiedAt).getTime(),
+    );
+    expect(DATASET.patchNotesUrl).toContain('/7.42a');
+    expect(DATASET.lastUpdated).toBe(DATASET.generatedAt);
+    expect(DATASET.patchAlignment).toMatch(/not patch-filtered/i);
+    expect(DATASET.attribution).toContain('NaaB Smurf');
+    expect(DATASET.attribution).not.toMatch(/\bSMURF\b/);
+    expect(DATASET.evidenceClasses.map((entry) => entry.id)).toEqual([
+      'statistical',
+      'curated',
+      'mechanical',
+    ]);
+    expect(DATASET.limitations.length).toBeGreaterThan(0);
+  });
+
+  it('ships the full current roster with a profile for every hero', () => {
+    expect(HEROES).toHaveLength(127);
+    expect(HEROES.filter((hero) => hero.cmEnabled)).toHaveLength(DATASET.cmHeroCount);
+    for (const hero of HEROES) {
+      const profile = HERO_PROFILES[hero.slug];
+      expect(profile, `missing profile for ${hero.slug}`).toBeDefined();
+      expect(new Set(profile.vulnerabilities).size, `duplicate vulnerability on ${hero.slug}`).toBe(
+        profile.vulnerabilities.length,
+      );
+      const unnamedTraitKeys = profile.traits.filter((tr) => !tr.ability).map((tr) => tr.key);
+      expect(new Set(unnamedTraitKeys).size, `duplicate unnamed trait on ${hero.slug}`).toBe(
+        unnamedTraitKeys.length,
+      );
+    }
+  });
+});
+
+describe('curated mechanical layer', () => {
+  it('is reviewed against 7.42a', () => {
+    expect(MECHANICS_META.patch).toBe('7.42a');
+    expect(MECHANICS_META.reviewedAt).toBe('2026-11-25');
+    expect(MECHANICS_META.patchNotesUrl).toContain('/7.42a');
+  });
+
+  it('only references heroes that exist in the shipped roster', () => {
+    const known = new Set(HEROES.map((hero) => hero.slug));
+    for (const edge of MECHANICAL_COUNTERS) {
+      expect(known.has(edge.from), edge.from).toBe(true);
+      expect(known.has(edge.to), edge.to).toBe(true);
+    }
+    for (const pair of CURATED_SYNERGIES) {
+      expect(known.has(pair.a), pair.a).toBe(true);
+      expect(known.has(pair.b), pair.b).toBe(true);
+    }
+    for (const friction of FRICTIONS) {
+      expect(known.has(friction.a), friction.a).toBe(true);
+      expect(known.has(friction.b), friction.b).toBe(true);
+    }
+    for (const combo of CURATED_COMBOS) {
+      for (const slug of combo.heroes) expect(known.has(slug), slug).toBe(true);
+    }
+  });
+
+  it('names abilities that exist in the 7.42a hero kits', () => {
+    for (const edge of MECHANICAL_COUNTERS) {
+      expect(kitHas(edge.from, edge.ability), `${edge.from} :: ${edge.ability}`).toBe(true);
+    }
+    for (const pair of CURATED_SYNERGIES) {
+      for (const ability of pair.ability.split(/\s*\+\s*/)) {
+        expect(
+          kitHas(pair.a, ability) || kitHas(pair.b, ability),
+          `${pair.a}/${pair.b} :: ${ability}`,
+        ).toBe(true);
+      }
+    }
+    for (const combo of CURATED_COMBOS) {
+      for (const ability of combo.abilities) {
+        expect(
+          combo.heroes.some((slug) => kitHas(slug, ability)),
+          `${combo.name} :: ${ability}`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('includes the 7.42a Reactive Armor interaction', () => {
+    const edge = MECHANICAL_COUNTERS.find(
+      (entry) => entry.from === 'shredder' && entry.to === 'phantom_assassin',
+    );
+    expect(edge?.ability).toBe('Reactive Armor');
+    expect(edge?.detail).toMatch(/7\.42a/);
+  });
+
+  it('resolves Clockwerk under the provider slug', () => {
+    expect(HERO_BY_SLUG.get('clockwerk')).toBeUndefined();
+    expect(HERO_BY_SLUG.get('rattletrap')?.name).toBe('Clockwerk');
+    expect(MECHANICAL_COUNTERS.filter((edge) => edge.from === 'rattletrap')).toHaveLength(2);
+  });
+});
