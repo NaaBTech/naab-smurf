@@ -623,6 +623,19 @@ export function exportDraftCore(state: DraftState): DraftCore {
   return snapshot(state);
 }
 
+/** True once the draft holds at least one pick, ban, turn, or log entry beyond a blank board. */
+export function hasDraftContent(state: DraftState): boolean {
+  return (
+    state.radiant.picks.some(Boolean) ||
+    state.dire.picks.some(Boolean) ||
+    state.radiant.bans.length > 0 ||
+    state.dire.bans.length > 0 ||
+    state.allPick.bans.length > 0 ||
+    state.cmTurn > 0 ||
+    state.log.length > 0
+  );
+}
+
 /** Validate untrusted share-link data without throwing. */
 export function restoreDraftCore(input: unknown): DraftState | null {
   if (!input || typeof input !== 'object') return null;

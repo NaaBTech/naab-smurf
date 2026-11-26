@@ -4,6 +4,7 @@ import {
   createDraftState,
   executeCommand,
   exportDraftCore,
+  hasDraftContent,
   restoreDraftCore,
   type DraftCommand,
   type DraftState,
@@ -48,6 +49,10 @@ function readLocalDraft(): RestoredDraft | null {
     const parsed = JSON.parse(raw) as { dataset?: unknown; core?: unknown };
     const state = restoreDraftCore(parsed.core ?? parsed);
     if (!state) return null;
+    if (!hasDraftContent(state)) {
+      localStorage.removeItem(STORAGE_KEY);
+      return null;
+    }
     return { state, datasetId: typeof parsed.dataset === 'string' ? parsed.dataset : null };
   } catch {
     return null;
@@ -56,6 +61,10 @@ function readLocalDraft(): RestoredDraft | null {
 
 function writeLocalDraft(state: DraftState) {
   try {
+    if (!hasDraftContent(state)) {
+      localStorage.removeItem(STORAGE_KEY);
+      return;
+    }
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({ dataset: DATASET.id, patch: DATASET.gamePatch, core: exportDraftCore(state) }),

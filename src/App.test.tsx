@@ -221,4 +221,43 @@ describe('App routing and restore', () => {
     expect(await screen.findByRole('heading', { name: /Turn 2 · Radiant ban/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Captains Mode' })).toHaveAttribute('aria-pressed', 'true');
   });
+
+  it('ignores and cleans up an empty saved Ranked All Pick draft instead of showing a stale banner', async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        dataset: DATASET.id,
+        patch: DATASET.gamePatch,
+        core: exportDraftCore(createDraftState('allpick', 'radiant')),
+      }),
+    );
+    window.history.replaceState(null, '', '/lab');
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/still on this device/i)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  it('does not persist a blank draft when switching to Ranked All Pick without acting', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/lab');
+    const first = render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: 'Ranked All Pick' }));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    first.unmount();
+
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+
+    window.history.replaceState(null, '', '/lab');
+    render(<App />);
+    expect(
+      await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/still on this device/i)).toBeNull();
+  });
 });
