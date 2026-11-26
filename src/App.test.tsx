@@ -181,4 +181,44 @@ describe('App routing and restore', () => {
     expect(screen.getByRole('heading', { name: /Read the draft/i })).toBeInTheDocument();
     expect(window.location.pathname).toBe('/');
   });
+
+  it('preserves an existing saved Quick Draft when previewing Captains Mode before acting', async () => {
+    const user = userEvent.setup();
+    const saved = {
+      dataset: DATASET.id,
+      patch: DATASET.gamePatch,
+      core: exportDraftCore(quickDraftWith('abaddon')),
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+
+    render(<App />);
+    const deck = document.querySelector('#draft-lab') as HTMLElement;
+    await user.click(deck.querySelector('button.mode-card')!);
+    expect(
+      await screen.findByRole('heading', { name: /Turn 1 · Radiant ban/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+
+    // Wait past the 280ms autosave debounce: the saved Quick Draft must still be intact.
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const after = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
+    expect(after.core?.mode).toBe('quick');
+    expect(after.core?.log).toHaveLength(1);
+  });
+
+  it('keeps Captains Mode and Ranked All Pick active across page refreshes via URL mode', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/lab');
+    const first = render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: 'Captains Mode' }));
+    expect(window.location.search).toBe('?mode=captains');
+    await user.click(screen.getByRole('button', { name: /Abaddon, Universal/i }));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    first.unmount();
+
+    // Simulated refresh at `/lab?mode=captains` must stay in Captains Mode and keep the turn.
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: /Turn 2 · Radiant ban/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Captains Mode' })).toHaveAttribute('aria-pressed', 'true');
+  });
 });

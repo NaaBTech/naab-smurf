@@ -23,6 +23,7 @@ const API = 'https://api.opendota.com/api';
 const CDN = 'https://cdn.cloudflare.steamstatic.com';
 const PATCH = process.env.DOTA_PATCH || '7.42';
 const CONCURRENCY = Number(process.env.FETCH_CONCURRENCY || 6);
+const REFRESH = process.env.REFRESH_CACHE === '1' || process.argv.includes('--refresh');
 
 await mkdir(CACHE, { recursive: true });
 await mkdir(ICON_DIR, { recursive: true });
@@ -44,6 +45,7 @@ async function getJson(url, { retries = 4 } = {}) {
     try {
       const response = await fetch(url, {
         headers: { 'User-Agent': 'NaaB-Smurf-Draft-Lab/1.0 (static dataset builder)' },
+        signal: AbortSignal.timeout(30_000),
       });
       if (response.status === 429 || response.status >= 500) {
         throw new Error(`HTTP ${response.status} for ${url}`);
@@ -62,7 +64,7 @@ async function getJson(url, { retries = 4 } = {}) {
 
 async function download(url, destination) {
   if (await exists(destination)) return false;
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error(`HTTP ${response.status} downloading ${url}`);
   const buffer = Buffer.from(await response.arrayBuffer());
   await writeFile(destination, buffer);
@@ -85,7 +87,7 @@ async function mapLimit(items, limit, worker) {
 
 async function cachedJson(name, url) {
   const file = path.join(CACHE, name);
-  if (await exists(file)) {
+  if (!REFRESH && (await exists(file))) {
     console.log(`  cache ${name}`);
     return JSON.parse(await readFile(file, 'utf8'));
   }
@@ -111,7 +113,7 @@ const matchups = {};
 for (const hero of heroes) {
   const cacheFile = path.join(CACHE, `matchups_${hero.id}.json`);
   let rows;
-  if (await exists(cacheFile)) {
+  if (!REFRESH && (await exists(cacheFile))) {
     rows = JSON.parse(await readFile(cacheFile, 'utf8'));
   } else {
     rows = await getJson(`${API}/heroes/${hero.id}/matchups`);

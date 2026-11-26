@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HEROES } from '../data';
+import { HEROES, HERO_BY_SLUG } from '../data';
 import {
   commandError,
   createDraftState,
@@ -9,6 +9,7 @@ import {
   getTeamBans,
   getTeamPicks,
   openPositions,
+  optimalPositionsForTeam,
   restoreDraftCore,
   type DraftState,
 } from './draft';
@@ -144,6 +145,10 @@ describe('Captains Mode sequence', () => {
     expect(state.firstPick).toBe('dire');
     expect(currentCmAction(state)?.side).toBe('dire');
     expect(state.cmTurn).toBe(0);
+    // Re-selecting the active side is a no-op and does not pollute undo history.
+    const pastCount = state.past.length;
+    state = expectOk(executeCommand(state, { type: 'setFirstPick', side: 'dire' }));
+    expect(state.past).toHaveLength(pastCount);
   });
 
   it('switches mode as a reversible, resetting command', () => {
@@ -189,6 +194,13 @@ describe('Quick Draft', () => {
     expect(after.find((pick) => pick.heroId === first.heroId)?.position).toBe(2);
     expect(after.find((pick) => pick.heroId === second.heroId)?.position).toBe(1);
     expect(openPositions(state, 'radiant')).toHaveLength(3);
+
+    // Position swaps must survive share encoding/decoding via log replay.
+    const roundTripped = decodeDraft(encodeDraft(state));
+    expect(roundTripped).not.toBeNull();
+    const rtPicks = getTeamPicks(roundTripped!.state, 'radiant');
+    expect(rtPicks.find((pick) => pick.heroId === first.heroId)?.position).toBe(2);
+    expect(rtPicks.find((pick) => pick.heroId === second.heroId)?.position).toBe(1);
   });
 
   it('normalises an occupied explicit position instead of duplicating it', () => {
@@ -214,6 +226,30 @@ describe('Quick Draft', () => {
     expect(getTeamPicks(state, 'radiant')[0].heroId).toBe(heroAt(8).id);
     state = expectOk(executeCommand(state, { type: 'undo' }));
     expect(getTeamPicks(state, 'radiant')[0].heroId).toBe(heroAt(7).id);
+  });
+
+  it('auto-fits off-role heroes to their natural Dota 2 positions with undo support', () => {
+    const am = HERO_BY_SLUG.get('antimage')!;
+    const axe = HERO_BY_SLUG.get('axe')!;
+    const cm = HERO_BY_SLUG.get('crystal_maiden')!;
+    let state = freshDraft('quick');
+    state = expectOk(executeCommand(state, { type: 'pick', side: 'dire', heroId: cm.id, slot: 0, position: 1 }));
+    state = expectOk(executeCommand(state, { type: 'pick', side: 'dire', heroId: axe.id, slot: 1, position: 5 }));
+    state = expectOk(executeCommand(state, { type: 'pick', side: 'dire', heroId: am.id, slot: 2, position: 3 }));
+
+    const optimal = optimalPositionsForTeam(getTeamPicks(state, 'dire'));
+    expect(optimal.get(am.id)).toBe(1);
+    expect(optimal.get(axe.id)).toBe(3);
+    expect(optimal.get(cm.id)).toBe(5);
+
+    state = expectOk(executeCommand(state, { type: 'fitPositions', side: 'dire' }));
+    const fitted = getTeamPicks(state, 'dire');
+    expect(fitted.find((p) => p.heroId === am.id)?.position).toBe(1);
+    expect(fitted.find((p) => p.heroId === axe.id)?.position).toBe(3);
+    expect(fitted.find((p) => p.heroId === cm.id)?.position).toBe(5);
+
+    state = expectOk(executeCommand(state, { type: 'undo' }));
+    expect(getTeamPicks(state, 'dire').find((p) => p.heroId === cm.id)?.position).toBe(1);
   });
 });
 

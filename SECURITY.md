@@ -1,0 +1,26 @@
+# Security Policy
+
+## Reporting a Vulnerability
+
+Please report security issues privately — **do not open a public issue or pull request**.
+
+- Preferred: use **GitHub Private Vulnerability Reporting** under the **Security** tab (`Report a vulnerability`).
+- Alternative: email **[info@naabtech.ir](mailto:info@naabtech.ir)** with the subject line `Security report — naab-smurf`.
+
+Include the affected route/component, reproduction steps, and expected security impact.
+
+## Scope
+
+**NaaB Smurf Draft Lab** is a 100% client-side static single-page application (no backend, database, authentication, or runtime API calls).
+
+### In scope
+
+- XSS, HTML injection, or unsafe handling of URL share payloads (`?d=`), `?mode=`, or legacy `#/lab` hashes.
+- Local storage validation bypasses (`naab-smurf.draft.v1`) or prototype pollution in share/state deserialization.
+- CSP, framing, or Apache routing misconfigurations in `public/.htaccess`.
+- Supply-chain issues in build/data-update GitHub Actions workflows or bundled dependencies.
+
+### Out of scope
+
+- Availability or accuracy of external upstream sources used offline during build-time dataset updates (OpenDota API, Steam CDN).
+- Denial of service against a visitor's own local browser session with forged local data.

@@ -499,6 +499,13 @@ export function compositionFor(heroes: Hero[], side: Side, positioned: Array<{ h
   };
 }
 
+function joinNames(heroes: Hero[]): string {
+  const names = heroes.map((hero) => hero.name);
+  if (names.length <= 1) return names[0] ?? '';
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 export function analyzeAntiSynergy(
   heroes: Hero[],
   positioned: Array<{ hero: Hero; position: Position }> = [],
@@ -535,7 +542,7 @@ export function analyzeAntiSynergy(
   if (heroes.length >= 3 && greedy.length >= 2) {
     findings.push({
       label: 'Greedy timing overlap',
-      detail: `${greedy.map((hero) => hero.name).join(' and ')} ${greedy.length === 2 ? 'both want' : 'all want'} protected farm before their strong window. The draft can concede too much early map control.`,
+      detail: `${joinNames(greedy)} ${greedy.length === 2 ? 'both want' : 'all want'} protected farm before their strong window. The draft can concede too much early map control.`,
       severity: greedy.length >= 3 ? 'high' : 'medium',
       compensation: 'Add an early-tempo core or a support who can create space; decide which core gets the protected lane.',
     });
@@ -543,7 +550,7 @@ export function analyzeAntiSynergy(
   if (heroes.length >= 3 && singleTarget.length >= 2) {
     findings.push({
       label: 'Single-target concentration',
-      detail: `${singleTarget.map((hero) => hero.name).join(' and ')} prefer to remove one target at a time. Enemy saves and BKB can waste the team's main damage window.`,
+      detail: `${joinNames(singleTarget)} prefer to remove one target at a time. Enemy saves and BKB can waste the team's main damage window.`,
       severity: singleTarget.length >= 3 ? 'high' : 'low',
       compensation: 'Add AoE damage or a second independent threat so the enemy cannot answer the whole draft with one save.',
     });
@@ -602,7 +609,9 @@ export function analyzeAntiSynergy(
       });
     }
     const missing = POSITIONS.filter((position) => !counts.has(position));
-    if (missing.length > 0 && positioned.length >= 4) {
+    // A partial 4-hero draft naturally still has one open position waiting for
+    // its fifth pick; flagging that as missing penalizes every 4th-pick option.
+    if (missing.length > 0 && positioned.length >= 5) {
       findings.push({
         label: 'Unassigned positions',
         detail: `No hero is assigned to ${missing.map((position) => `P${position}`).join(', ')}. Lane analysis will be incomplete.`,
@@ -874,7 +883,7 @@ function evaluateCandidate(
     text: role.isNatural
       ? `Natural ${POSITION_LABELS[position]} fit; the hero is comfortable in this role.`
       : `Off-role ${POSITION_LABELS[position]} pick; primary positions are ${role.preferred.map((pos) => `P${pos}`).join(', ') || 'unlisted'}.`,
-    weight: role.isNatural ? rolePoints : rolePoints - 4,
+    weight: role.isNatural ? rolePoints : rolePoints - 5,
     evidence: 'modelled',
   });
 
@@ -1002,6 +1011,22 @@ export interface RankedCandidates {
   worst: HeroRecommendation[];
 }
 
+function bestOpenPositionFor(hero: Hero, open: Position[]): Position {
+  if (open.length === 0) return 1;
+  const positions = heroProfile(hero).positions;
+  let best = open[0];
+  let bestWeight = positions[best] ?? 0;
+  for (let i = 1; i < open.length; i += 1) {
+    const pos = open[i];
+    const weight = positions[pos] ?? 0;
+    if (weight > bestWeight) {
+      bestWeight = weight;
+      best = pos;
+    }
+  }
+  return best;
+}
+
 /**
  * Evaluates the whole legal pool exactly once, then derives both the best and
  * worst reads. The UI used to run two full evaluations (best + worst) on every
@@ -1018,7 +1043,7 @@ export function rankCandidates(
   const enemyPicks = getTeamPicks(state, side === 'radiant' ? 'dire' : 'radiant');
   const enemies = enemyPicks.map((pick) => HERO_BY_ID.get(pick.heroId)).filter((hero): hero is Hero => Boolean(hero));
   const open = openPositions(state, side);
-  const requested = options.position ?? open[0] ?? 1;
+  const fixedPosition = options.position ?? null;
   const blocked = unavailableHeroIds(state);
   const candidates = HEROES.filter(
     (hero) => !blocked.has(hero.id) && (state.mode !== 'captains' || hero.cmEnabled),
@@ -1028,10 +1053,11 @@ export function rankCandidates(
     dimensions: dimensionsFor(allies),
     antiLabels: new Set(analyzeAntiSynergy(allies, positions).map((finding) => finding.label)),
   };
-  const evaluations = candidates.map(
-    (candidate) =>
-      evaluateCandidate(candidate, requested, allies, enemies, enemyPicks, positions, context, pool).recommendation,
-  );
+  const evaluations = candidates.map((candidate) => {
+    const targetPosition = fixedPosition ?? bestOpenPositionFor(candidate, open);
+    return evaluateCandidate(candidate, targetPosition, allies, enemies, enemyPicks, positions, context, pool)
+      .recommendation;
+  });
   evaluations.sort((a, b) => b.score - a.score || a.hero.name.localeCompare(b.hero.name));
   const worst = [...evaluations]
     .sort((a, b) => a.score - b.score || a.hero.name.localeCompare(b.hero.name))
@@ -1073,7 +1099,8 @@ export function banRecommendations(
     let score = 50;
     let statSamples = 0;
     let maxSample = 0;
-    const threatTo: Hero[] = [];
+    const threatScore = new Map<number, number>();
+    const threatByHero = new Map<number, Hero>();
     for (const ours of ourHeroes) {
       const sample = matchupSample(candidate.id, ours.id);
       if (sample) {
@@ -1082,7 +1109,8 @@ export function banRecommendations(
         if (sample.delta > 0) {
           if (sample.games >= 30) statSamples += 1;
           maxSample = Math.max(maxSample, sample.games);
-          threatTo.push(ours);
+          threatByHero.set(ours.id, ours);
+          threatScore.set(ours.id, (threatScore.get(ours.id) ?? 0) + points);
           reasons.push({
             kind: 'matchup',
             text: `Favourable head-to-head into ${ours.name}: ${Math.round(sample.rate * 100)}% over ${sample.games.toLocaleString()} games.`,
@@ -1095,7 +1123,10 @@ export function banRecommendations(
       const mechanical = mechanicalCountersFor(candidate, [ours]);
       for (const evidence of mechanical) {
         score += evidence.edge;
-        if (evidence.edge > 0 && !threatTo.includes(ours)) threatTo.push(ours);
+        if (evidence.edge > 0) {
+          threatByHero.set(ours.id, ours);
+          threatScore.set(ours.id, (threatScore.get(ours.id) ?? 0) + evidence.edge);
+        }
         reasons.push({
           kind: 'mechanical',
           text: `${evidence.ability ?? 'Mechanical answer'} threatens ${ours.name}: ${evidence.detail}`,
@@ -1104,6 +1135,9 @@ export function banRecommendations(
         });
       }
     }
+    const threatTo = [...threatByHero.entries()]
+      .sort((a, b) => (threatScore.get(b[0]) ?? 0) - (threatScore.get(a[0]) ?? 0))
+      .map(([, hero]) => hero);
     if (theirHeroes.length > 0) {
       const synergies = synergiesFor(candidate, theirHeroes);
       for (const evidence of synergies.slice(0, 2)) {
@@ -1129,7 +1163,7 @@ export function banRecommendations(
       });
     }
     score = clamp(Math.round(score), 1, 99);
-    const confidence: Confidence =
+    let confidence: Confidence =
       reasons.length === 0
         ? 'insufficient'
         : maxSample >= 200 && statSamples >= 3
@@ -1137,12 +1171,14 @@ export function banRecommendations(
           : maxSample >= 80 && statSamples >= 1
             ? 'moderate'
             : 'limited';
+    if (context.rank !== 'all') confidence = downgradeConfidence(confidence);
+    if (context.patch !== DATASET.gamePatch) confidence = downgradeConfidence(confidence);
     out.push({
       hero: candidate,
       score,
       reasons: reasons.sort((a, b) => b.weight - a.weight || Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 5),
       threatTo: threatTo.slice(0, 3),
-      confidence: context.rank !== 'all' ? downgradeConfidence(confidence) : confidence,
+      confidence,
     });
   }
   return out.sort((a, b) => b.score - a.score || a.hero.name.localeCompare(b.hero.name)).slice(0, limit);
@@ -1187,7 +1223,7 @@ export function draftAdvantage(state: DraftState, _context: AnalysisContext = DE
   const complete = radiantHeroes.length === 5 && direHeroes.length === 5;
   const indexFor = (heroes: Hero[]): number => {
     if (heroes.length === 0) return 50;
-    const comp = compositionFor(heroes, 'radiant').dimensions;
+    const comp = dimensionsFor(heroes);
     const keys = ['initiation', 'disable', 'save', 'teamfight', 'waveClear', 'frontline', 'sustain', 'scaling'];
     const compAvg =
       keys.reduce((sum, key) => sum + (comp.find((dimension) => dimension.key === key)?.value ?? 0), 0) / keys.length;

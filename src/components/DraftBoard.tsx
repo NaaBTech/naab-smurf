@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { HERO_BY_ID, heroProfile } from '../data';
 import {
   buildCmSequence,
@@ -8,9 +8,14 @@ import {
   POSITION_SHORT,
   type RapRound,
 } from '../domain/rules';
-import { currentCmAction, getTeamBans, getTeamPicks, type DraftState } from '../domain/draft';
-import type { AnalysisContext } from '../domain/analysis';
-import { draftAdvantage } from '../domain/analysis';
+import {
+  currentCmAction,
+  getTeamBans,
+  getTeamPicks,
+  optimalPositionsForTeam,
+  type DraftPick,
+  type DraftState,
+} from '../domain/draft';
 import type { Hero, Position, Side } from '../domain/types';
 import { AttributeBadge, FitLabel, SideBadge } from './Bits';
 import { Icon } from './Icon';
@@ -28,34 +33,78 @@ function heroOf(id: number | null | undefined): Hero | null {
   return id ? HERO_BY_ID.get(id) ?? null : null;
 }
 
+function formatClock(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+function cmTurnSeconds(phaseShort: string): number {
+  if (phaseShort === 'Ban 1') return CM_TIMERS.firstPhaseBanSeconds;
+  if (phaseShort.startsWith('Ban')) return CM_TIMERS.otherBanSeconds;
+  return CM_TIMERS.pickSeconds;
+}
+
 export function DraftBoard({
   state,
-  context,
   activeTarget,
   onFocusSlot,
   onOpenPicker,
   onRemove,
   onPosition,
+  onFitPositions,
   onFirstPick,
   onRapPhase,
-  onOpenData,
 }: {
   state: DraftState;
-  context: AnalysisContext;
   activeTarget: Target | null;
   onFocusSlot: (side: Side, slot: number, position?: Position) => void;
   onOpenPicker: () => void;
   onRemove: (side: Side, heroId: number) => void;
   onPosition: (side: Side, heroId: number, position: Position) => void;
+  onFitPositions?: (side: Side) => void;
   onFirstPick: (side: Side) => void;
   onRapPhase: (phase: RapRound) => void;
-  onOpenData: () => void;
 }) {
   const action = currentCmAction(state);
-  const advantage = useMemo(() => draftAdvantage(state, context), [state, context]);
-  const advantageTotal = Math.max(1, advantage.radiant + advantage.dire);
-  const radiantShare = (advantage.radiant / advantageTotal) * 100;
-  const direShare = (advantage.dire / advantageTotal) * 100;
+  const [timerOn, setTimerOn] = useState(false);
+  const [clock, setClock] = useState<{ turn: number; radiant: number; dire: number }>({
+    turn: CM_TIMERS.firstPhaseBanSeconds,
+    radiant: CM_TIMERS.reserveSeconds,
+    dire: CM_TIMERS.reserveSeconds,
+  });
+
+  const actionPhase = action?.phaseShort ?? '';
+  const actionSide = action?.side ?? null;
+
+  useEffect(() => {
+    if (state.mode !== 'captains' || !actionSide) {
+      setTimerOn(false);
+      if (state.mode !== 'captains') return;
+    }
+    const freshTurn = actionPhase ? cmTurnSeconds(actionPhase) : 0;
+    const isFreshDraft = state.cmTurn === 0 && state.log.length === 0;
+    setClock((curr) => ({
+      turn: freshTurn,
+      radiant: isFreshDraft ? CM_TIMERS.reserveSeconds : curr.radiant,
+      dire: isFreshDraft ? CM_TIMERS.reserveSeconds : curr.dire,
+    }));
+  }, [state.mode, state.cmTurn, state.log.length, actionPhase, actionSide]);
+
+  useEffect(() => {
+    if (!timerOn || state.mode !== 'captains' || !actionSide) return;
+    const interval = window.setInterval(() => {
+      setClock((curr) => {
+        if (curr.turn > 0) return { ...curr, turn: curr.turn - 1 };
+        return {
+          ...curr,
+          [actionSide]: Math.max(0, curr[actionSide] - 1),
+        };
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [timerOn, state.mode, actionSide]);
   const sequence = useMemo(() => buildCmSequence(state.firstPick), [state.firstPick]);
   const totalPicks = getTeamPicks(state, 'radiant').length + getTeamPicks(state, 'dire').length;
 
@@ -73,33 +122,13 @@ export function DraftBoard({
           : 'Build both sides.'
         : `Phase ${state.allPick.phase} · Revealed picks`;
 
-  const detail =
-    state.mode === 'captains'
-      ? action
-        ? `${action.kind === 'pick' ? 'Pick' : 'Ban'} window · ${action.side === 'radiant' ? 'Radiant' : 'Dire'} owns the turn · First pick ${state.firstPick}.`
-        : 'All 24 actions are recorded. Review the full read on the right.'
-      : state.mode === 'quick'
-        ? 'Choose a slot, then a hero. Positions are flexible and can be swapped at any time.'
-        : 'Enter only picks that are visible to you. Hidden selections and random system bans are never simulated.';
-
   return (
     <section className="board" aria-label="Draft board">
       <header className="board__head">
         <div className="board__head-copy">
-          <span className="eyebrow">{modeName}</span>
           <h1>{title}</h1>
-          <p>{detail}</p>
         </div>
-        <div className="board__turn">
-          <span>{state.mode === 'captains' ? 'Turn' : state.mode === 'quick' ? 'Heroes' : 'Phase'}</span>
-          <strong>
-            {state.mode === 'captains'
-              ? `${String(Math.min(state.cmTurn + (action ? 1 : 0), 24)).padStart(2, '0')} / 24`
-              : state.mode === 'quick'
-                ? `${totalPicks} / 10`
-                : `${state.allPick.phase} / 3`}
-          </strong>
-        </div>
+        <span className="board__mode-tag">{modeName}</span>
       </header>
 
       {state.mode === 'captains' ? (
@@ -154,14 +183,18 @@ export function DraftBoard({
           <div className="side-switch" role="group" aria-label="First pick side">
             <button
               className={state.firstPick === 'radiant' ? 'is-active is-radiant' : ''}
-              onClick={() => onFirstPick('radiant')}
+              onClick={() => {
+                if (state.firstPick !== 'radiant') onFirstPick('radiant');
+              }}
               aria-pressed={state.firstPick === 'radiant'}
             >
               Radiant
             </button>
             <button
               className={state.firstPick === 'dire' ? 'is-active is-dire' : ''}
-              onClick={() => onFirstPick('dire')}
+              onClick={() => {
+                if (state.firstPick !== 'dire') onFirstPick('dire');
+              }}
               aria-pressed={state.firstPick === 'dire'}
             >
               Dire
@@ -176,7 +209,23 @@ export function DraftBoard({
             First pick
           </span>
           <SideBadge side={state.firstPick} />
-          <small>{CM_TIMERS.pickSeconds}s pick · {CM_TIMERS.otherBanSeconds}s ban · undo available</small>
+          {action ? (
+            <div className="cm-timer">
+              <button
+                type="button"
+                className={timerOn ? 'status-chip status-chip--button is-active' : 'status-chip status-chip--button'}
+                onClick={() => setTimerOn((v) => !v)}
+                aria-pressed={timerOn}
+              >
+                <Icon name="clock" size={12} />
+                {timerOn
+                  ? `${formatClock(clock.turn)} · Res ${formatClock(clock[action.side])}`
+                  : 'Practice timer'}
+              </button>
+            </div>
+          ) : (
+            <small>{CM_TIMERS.pickSeconds}s pick · {CM_TIMERS.otherBanSeconds}s ban · undo available</small>
+          )}
         </div>
       ) : null}
 
@@ -189,6 +238,7 @@ export function DraftBoard({
           onOpenPicker={onOpenPicker}
           onRemove={onRemove}
           onPosition={onPosition}
+          onFitPositions={onFitPositions}
         />
         <TeamPanel
           side="dire"
@@ -198,6 +248,7 @@ export function DraftBoard({
           onOpenPicker={onOpenPicker}
           onRemove={onRemove}
           onPosition={onPosition}
+          onFitPositions={onFitPositions}
         />
       </div>
 
@@ -224,31 +275,6 @@ export function DraftBoard({
           </div>
         </div>
       ) : null}
-
-      <div className="advantage-card">
-        <div className="advantage-card__head">
-          <div>
-            <span className="eyebrow">Draft Advantage</span>
-            <strong>{advantage.complete ? advantage.label : 'Partial draft read'}</strong>
-          </div>
-          <button className="text-button" onClick={onOpenData}>
-            How it works
-          </button>
-        </div>
-        <div className="advantage-bar" role="img" aria-label={`Radiant ${advantage.radiant}, Dire ${advantage.dire}. ${advantage.note}`}>
-          <span className="advantage-bar__radiant" style={{ width: `${radiantShare}%` }}>
-            <b>{advantage.radiant}</b>
-          </span>
-          <span className="advantage-bar__dire" style={{ width: `${direShare}%` }}>
-            <b>{advantage.dire}</b>
-          </span>
-        </div>
-        <div className="advantage-card__labels">
-          <span><i className="dot dot--radiant" />Radiant</span>
-          <span>Dire<i className="dot dot--dire" /></span>
-        </div>
-        <p>{advantage.note}</p>
-      </div>
 
       <details className="draft-log">
         <summary>
@@ -293,6 +319,7 @@ function TeamPanel({
   onOpenPicker,
   onRemove,
   onPosition,
+  onFitPositions,
 }: {
   side: Side;
   state: DraftState;
@@ -301,15 +328,27 @@ function TeamPanel({
   onOpenPicker: () => void;
   onRemove: (side: Side, heroId: number) => void;
   onPosition: (side: Side, heroId: number, position: Position) => void;
+  onFitPositions?: (side: Side) => void;
 }) {
   const team = state[side];
   const picks = getTeamPicks(state, side);
+  const optimalPositions = useMemo(
+    () => optimalPositionsForTeam(team.picks.filter((pick): pick is DraftPick => pick !== null)),
+    [team.picks],
+  );
+  const canFitRoles =
+    Boolean(onFitPositions) &&
+    picks.some((pick) => optimalPositions.get(pick.heroId) !== pick.position);
   const bans = getTeamBans(state, side).map((id) => heroOf(id)).filter((hero): hero is Hero => Boolean(hero));
   const byPosition = new Map<Position, { heroId: number; position: Position; slot: number }>();
   team.picks.forEach((pick, slot) => {
     if (pick) byPosition.set(pick.position, { ...pick, slot });
   });
   const isActive = (slot: number) => activeTarget?.side === side && activeTarget.slot === slot;
+  const targetIsEmpty =
+    activeTarget?.side === side &&
+    activeTarget.slot !== undefined &&
+    !team.picks[activeTarget.slot];
 
   return (
     <div className={`team team--${side}`}>
@@ -318,10 +357,28 @@ function TeamPanel({
           <SideBadge side={side} />
           <span className="team__count">{picks.length}/5</span>
         </div>
-        <button className="text-button" onClick={onOpenPicker}>
-          <Icon name="plus" size={14} />
-          {state.mode === 'quick' ? 'Add hero' : 'Hero pool'}
-        </button>
+        <div className="team__head-actions">
+          {canFitRoles ? (
+            <button
+              type="button"
+              className="text-button text-button--fit"
+              onClick={() => onFitPositions?.(side)}
+              title="Match placed heroes on this side to their natural Dota 2 roles"
+              aria-label={`Auto-fit ${side} roles`}
+            >
+              <Icon name="spark" size={13} />
+              Fit roles
+            </button>
+          ) : null}
+          <button
+            className="text-button"
+            onClick={onOpenPicker}
+            aria-label={state.mode === 'quick' ? `Add hero to ${side}` : `Open hero pool for ${side}`}
+          >
+            <Icon name="plus" size={14} />
+            {state.mode === 'quick' ? 'Add hero' : 'Hero pool'}
+          </button>
+        </div>
       </header>
 
       <div className="pick-list">
@@ -332,12 +389,16 @@ function TeamPanel({
             return (
               <button
                 key={position}
-                className={`pick-row pick-row--empty${isActive(position - 1) ? ' is-target' : ''}`}
+                className={`pick-row pick-row--empty${targetIsEmpty && activeTarget?.position === position ? ' is-target' : ''}`}
                 onClick={() => {
                   if (state.mode === 'quick') {
                     const empty = team.picks.findIndex((pick) => pick === null);
                     if (empty >= 0) onFocusSlot(side, empty, position);
-                  } else onOpenPicker();
+                  } else if (state.mode === 'allpick') {
+                    onFocusSlot(side, 0, position);
+                  } else {
+                    onOpenPicker();
+                  }
                 }}
               >
                 <span className="pick-pos">
@@ -383,11 +444,16 @@ function TeamPanel({
                     value={position}
                     onChange={(event) => onPosition(side, hero.id, Number(event.target.value) as Position)}
                   >
-                    {POSITIONS.map((pos) => (
-                      <option key={pos} value={pos}>
-                        P{pos} {profile.positions[pos] ? '·' : ''}
-                      </option>
-                    ))}
+                    {POSITIONS.map((pos) => {
+                      const weight = profile.positions[pos] ?? 0;
+                      const mark = weight >= 0.9 ? ' ★' : weight >= 0.35 ? ' ·' : '';
+                      return (
+                        <option key={pos} value={pos}>
+                          P{pos}
+                          {mark}
+                        </option>
+                      );
+                    })}
                   </select>
                 </label>
                 {state.mode !== 'captains' ? (

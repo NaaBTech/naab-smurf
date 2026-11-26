@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assetHref, legacyRedirect, normalizeBase, readRoute, routeHref } from './router';
+import { assetHref, labHrefWithMode, legacyRedirect, normalizeBase, readLabMode, readRoute, routeHref } from './router';
 
 const at = (pathname: string, search = '', hash = '') => ({ pathname, search, hash });
 
@@ -68,5 +68,15 @@ describe('router', () => {
     expect(assetHref('heroes/abaddon.png', '/')).toBe('/heroes/abaddon.png');
     expect(assetHref('heroes/abaddon.png', '/draft/')).toBe('/draft/heroes/abaddon.png');
     expect(assetHref('/heroes/abaddon.png', '/draft/')).toBe('/heroes/abaddon.png');
+  });
+
+  it('reads and builds explicit Lab mode URLs cleanly', () => {
+    expect(readLabMode({ search: '' })).toBeNull();
+    expect(readLabMode({ search: '?mode=captains' })).toBe('captains');
+    expect(readLabMode({ search: '?mode=allpick' })).toBe('allpick');
+    expect(readLabMode({ search: '?mode=bogus' })).toBeNull();
+    expect(labHrefWithMode('quick', '/')).toBe('/lab');
+    expect(labHrefWithMode('captains', '/')).toBe('/lab?mode=captains');
+    expect(labHrefWithMode('allpick', '/draft/')).toBe('/draft/lab?mode=allpick');
   });
 });

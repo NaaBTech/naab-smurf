@@ -152,9 +152,8 @@ export function DataNotes({ onClose }: { onClose: () => void }) {
             ))}
           </ul>
           <p>
-            The rank selector does not fabricate bracket-specific evidence. Selecting a bracket lowers
-            confidence and says so. Shared drafts carry their dataset and patch IDs so a mismatch is
-            visible when they are reopened.
+            The dataset is all-ranks only and does not fabricate bracket-specific evidence. Shared
+            drafts carry their dataset and patch IDs so a mismatch is visible when they are reopened.
           </p>
         </section>
 

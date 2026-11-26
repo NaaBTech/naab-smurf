@@ -36,7 +36,7 @@ const displayAbilities = (heroKey) => {
     seen.add(name);
     out.push(name);
   }
-  return out.slice(0, 8);
+  return out;
 };
 
 const heroes = raw.heroes

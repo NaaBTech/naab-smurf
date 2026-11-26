@@ -8,6 +8,8 @@
  * against `/draft/lab/`.
  */
 
+import type { DraftMode } from '../domain/types';
+
 export type Route = 'home' | 'lab';
 
 const LAB_SEGMENT = 'lab';
@@ -35,6 +37,18 @@ export function routeHref(route: Route, base: string = basePath()): string {
   return route === 'lab' ? `${root}${LAB_SEGMENT}` : root;
 }
 
+/** Read an explicit Draft Lab mode query parameter (`?mode=captains|allpick|quick`). */
+export function readLabMode(location: Pick<Location, 'search'>): DraftMode | null {
+  const mode = new URLSearchParams(location.search).get('mode');
+  return mode === 'captains' || mode === 'quick' || mode === 'allpick' ? mode : null;
+}
+
+/** Lab route URL that preserves Captains Mode or Ranked All Pick across refreshes. */
+export function labHrefWithMode(mode: DraftMode, base: string = basePath()): string {
+  const href = routeHref('lab', base);
+  return mode === 'quick' ? href : `${href}?mode=${mode}`;
+}
+
 function normalizedPath(pathname: string): string {
   return pathname.endsWith('/') ? pathname : `${pathname}/`;
 }
@@ -47,7 +61,7 @@ export function readRoute(
   if (location.hash.startsWith('#/lab')) return 'lab';
   const root = normalizeBase(base);
   const path = normalizedPath(location.pathname || '/');
-  if (path === root) return 'home';
+  if (path === root || !path.startsWith(root)) return 'home';
   const tail = path.slice(root.length).replace(/\/+$/, '');
   return tail === LAB_SEGMENT ? 'lab' : 'home';
 }
@@ -72,6 +86,8 @@ export function legacyRedirect(
   const route = readRoute(location, root);
   const path = normalizedPath(location.pathname || '/');
   const atRoot = path === root;
+
+  if (!path.startsWith(root)) return `${root}${search}`;
 
   if (route === 'home' && new URLSearchParams(search).has('d') && atRoot) {
     return `${routeHref('lab', root)}${search}`;

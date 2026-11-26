@@ -28,7 +28,7 @@ export function Modal({
     document.body.style.overflow = 'hidden';
     const panel = panelRef.current;
     const target = panel?.querySelector<HTMLElement>('[data-autofocus]') ?? panel;
-    window.setTimeout(() => target?.focus(), 20);
+    const focusTimer = window.setTimeout(() => target?.focus(), 20);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeRef.current();
       if (event.key !== 'Tab' || !panel) return;
@@ -38,7 +38,7 @@ export function Modal({
       if (focusable.length === 0) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -48,6 +48,7 @@ export function Modal({
     };
     window.addEventListener('keydown', onKey);
     return () => {
+      window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = bodyOverflow;
       previous?.focus?.();

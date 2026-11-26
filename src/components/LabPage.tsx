@@ -1,13 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import '../styles/lab.css';
-import { DATASET } from '../data/dataset';
-import {
-  RANK_OPTIONS,
-  type AnalysisContext,
-  type RankBracket,
-} from '../domain/analysis';
+import { SITE, copyrightLine, isConfiguredUrl } from '../config/site';
+import { DATASET, HERO_BY_ID } from '../data';
+import { DEFAULT_CONTEXT, type AnalysisContext } from '../domain/analysis';
 import {
   currentCmAction,
+  defaultPositionFor,
   getTeamPicks,
   openPositions,
   type DraftCommand,
@@ -21,13 +19,16 @@ import { DraftBoard } from './DraftBoard';
 import { HeroPicker } from './HeroPicker';
 import { Icon } from './Icon';
 import { ShareDialog } from './ShareDialog';
+import { SocialButtons } from './SiteFooter';
 import type { ToastTone } from './Toast';
 import { formatDate } from '../lib/format';
+import { assetHref } from '../lib/router';
 
 interface Target {
   side: Side;
   slot: number;
   position: Position;
+  locked?: boolean;
 }
 
 const MODES: Array<{ id: DraftMode; label: string; short: string; icon: 'crosshair' | 'users' | 'layers' }> = [
@@ -40,14 +41,17 @@ function firstTarget(state: DraftState, side: Side): Target | null {
   const slot = state[side].picks.findIndex((pick) => pick === null);
   if (slot < 0) return null;
   const position = openPositions(state, side)[0] ?? ((slot + 1) as Position);
-  return { side, slot, position };
+  return { side, slot, position, locked: false };
 }
 
 function nextTarget(state: DraftState, side: Side, usedSlot: number, usedPosition: Position): Target | null {
   const slot = state[side].picks.findIndex((pick, index) => pick === null && index !== usedSlot);
-  if (slot < 0) return null;
-  const position = openPositions(state, side).find((pos) => pos !== usedPosition) ?? ((slot + 1) as Position);
-  return { side, slot, position };
+  if (slot >= 0) {
+    const position = openPositions(state, side).find((pos) => pos !== usedPosition) ?? ((slot + 1) as Position);
+    return { side, slot, position, locked: false };
+  }
+  const other: Side = side === 'radiant' ? 'dire' : 'radiant';
+  return firstTarget(state, other);
 }
 
 export function LabPage({
@@ -75,7 +79,6 @@ export function LabPage({
   onDismissSaved?: () => void;
 }) {
   const [analysisSide, setAnalysisSide] = useState<Side>('radiant');
-  const [rank, setRank] = useState<RankBracket>('all');
   const [position, setPosition] = useState<Position | 0>(0);
   const [mobileTab, setMobileTab] = useState<'board' | 'heroes' | 'analysis'>('board');
   const [target, setTarget] = useState<Target | null>(null);
@@ -87,52 +90,89 @@ export function LabPage({
   const [shareOpen, setShareOpen] = useState(false);
   const [banEntry, setBanEntry] = useState(false);
   const action = currentCmAction(state);
-  // Game mechanics are always analysed at the verified version. The rolling
-  // statistical sample is a different axis and is never selectable as a patch.
-  const context = useMemo<AnalysisContext>(() => ({ rank, patch: DATASET.gamePatch }), [rank]);
+  // Game mechanics are always analysed at the verified version and all-rank
+  // statistics, matching the data actually shipped in the build.
+  const context: AnalysisContext = DEFAULT_CONTEXT;
 
   useEffect(() => {
-    if (state.mode === 'captains') {
-      const current = currentCmAction(state);
-      if (current) setAnalysisSide(current.side);
-    } else if (state.mode === 'allpick') {
-      setAnalysisSide(state.allPick.userSide);
-    } else if (state.mode === 'quick') {
+    if (state.mode === 'quick') {
       setAnalysisSide('radiant');
     }
-    // Turn-level changes only.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.mode, state.cmTurn, state.firstPick, state.allPick.userSide]);
+  }, [state.mode]);
 
   useEffect(() => {
+    if (state.mode !== 'captains') return;
+    const current = currentCmAction(state);
+    if (current) setAnalysisSide(current.side);
+    // Track CM turns/first-pick only; state object changes every turn.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.mode, state.cmTurn, state.firstPick]);
+
+  useEffect(() => {
+    if (state.mode !== 'allpick') return;
+    setAnalysisSide(state.allPick.userSide);
     setRapTarget(state.allPick.userSide);
-  }, [state.allPick.userSide]);
+  }, [state.mode, state.allPick.userSide]);
 
   const nextOpenRole = openPositions(state, analysisSide)[0] ?? 0;
 
   useEffect(() => {
+    if (state.mode === 'quick') {
+      setPosition(target?.locked ? target.position : 0);
+      return;
+    }
     const userRole =
       state.mode === 'allpick' && analysisSide === state.allPick.userSide
         ? state.allPick.userPosition
         : nextOpenRole;
     setPosition(userRole);
-  }, [analysisSide, state.mode, state.cmTurn, state.allPick.userSide, state.allPick.userPosition, nextOpenRole]);
+  }, [analysisSide, state.mode, state.cmTurn, state.allPick.userSide, state.allPick.userPosition, nextOpenRole, target]);
 
   useEffect(() => {
-    if (state.mode === 'quick') {
-      setTarget((current) => current ?? firstTarget(state, 'radiant'));
-    } else {
+    if (state.mode !== 'quick') {
       setTarget(null);
+      setBanEntry(false);
+      return;
     }
-    if (state.mode !== 'allpick') setBanEntry(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.mode]);
+    setTarget((current) => {
+      if (!current) return firstTarget(state, analysisSide);
+      const occupant = state[current.side].picks[current.slot];
+      if (occupant) {
+        return occupant.position === current.position
+          ? { ...current, locked: true }
+          : { ...current, position: occupant.position, locked: true };
+      }
+      const open = openPositions(state, current.side);
+      if (open.length === 0) return firstTarget(state, current.side === 'radiant' ? 'dire' : 'radiant');
+      if (!open.includes(current.position)) return { ...current, position: open[0], locked: false };
+      return current;
+    });
+  }, [state.mode, state.radiant, state.dire, analysisSide]);
+
+  useEffect(() => {
+    if (state.mode === 'quick' && target && target.side !== analysisSide) {
+      setAnalysisSide(target.side);
+    }
+  }, [state.mode, target, analysisSide]);
 
   const activeSide: Side =
     state.mode === 'allpick' ? rapTarget : state.mode === 'quick' ? target?.side ?? analysisSide : analysisSide;
 
   const targetPick = state.mode === 'quick' && target ? state[target.side].picks[target.slot] : null;
   const targetPosition = target?.position ?? (targetPick?.position as Position | undefined) ?? 1;
+  const pickerTargetPosition: Position | undefined =
+    state.mode === 'quick'
+      ? target?.locked
+        ? target.position
+        : targetPick?.position
+      : state.mode === 'allpick' &&
+          activeSide === state.allPick.userSide &&
+          openPositions(state, activeSide).includes(state.allPick.userPosition)
+        ? state.allPick.userPosition
+        : undefined;
+
+  const totalPicks = getTeamPicks(state, 'radiant').length + getTeamPicks(state, 'dire').length;
+  const activeSideOpen = openPositions(state, activeSide).length;
 
   const targetLabel =
     state.mode === 'captains'
@@ -142,9 +182,13 @@ export function LabPage({
       : state.mode === 'quick'
         ? targetPick
           ? `Replace on ${target?.side === 'radiant' ? 'Radiant' : 'Dire'} · ${POSITION_LABELS[targetPosition]}`
-          : target
+          : target?.locked
             ? `Add to ${activeSide === 'radiant' ? 'Radiant' : 'Dire'} · ${POSITION_LABELS[targetPosition]}`
-            : 'Lineup full'
+            : target
+              ? `Auto role · Add to ${activeSide === 'radiant' ? 'Radiant' : 'Dire'}`
+              : totalPicks >= 10
+                ? 'Both lineups full'
+                : `${activeSide === 'radiant' ? 'Radiant' : 'Dire'} lineup full`
         : banEntry
           ? 'Record a known system ban'
           : `Add revealed pick · ${rapTarget === 'radiant' ? 'Radiant' : 'Dire'}`;
@@ -152,17 +196,22 @@ export function LabPage({
   const targetDetail =
     state.mode === 'captains'
       ? action
-        ? `Turn ${state.cmTurn + 1} of 24. Used and illegal heroes are disabled. ${action.kind === 'ban' ? 'This click commits a ban.' : 'This click commits a pick.'}`
-        : 'All 24 actions are complete. Review the board, or reset to practise another draft.'
+        ? `Turn ${state.cmTurn + 1} of 24 · click commits a ${action.kind}.`
+        : 'All 24 actions recorded. Undo or reset to draft again.'
       : state.mode === 'quick'
-        ? `${openPositions(state, activeSide).length} slot${openPositions(state, activeSide).length === 1 ? '' : 's'} open on this side. Click any board slot to retarget.`
+        ? activeSideOpen > 0
+          ? target?.locked
+            ? `${activeSideOpen} open · slot locked; pick a hero or switch slot.`
+            : `${activeSideOpen} open · auto-assigns best free role; tap a slot to lock.`
+          : 'Lineup full · switch sides or click a slot to replace.'
         : banEntry
-          ? `${state.allPick.bans.length} of ${RAP_BAN_TOTAL} known bans recorded. These are system bans you can see, never a random simulation.`
-          : `Phase ${state.allPick.phase} · up to ${rapRoundInfo(state.allPick.phase).perTeam} picks per team this round. Switch sides to record the enemy's revealed picks; hidden selections are never guessed.`;
+          ? `${state.allPick.bans.length} of ${RAP_BAN_TOTAL} visible system bans.`
+          : `Phase ${state.allPick.phase} · up to ${rapRoundInfo(state.allPick.phase).perTeam}/team · enemy picks auto-fit.`;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       event.preventDefault();
@@ -210,7 +259,11 @@ export function LabPage({
     }
 
     if (state.mode === 'quick') {
-      const spot = target ?? firstTarget(state, activeSide);
+      const preferredSide = requestedSide ?? activeSide;
+      const spot =
+        target && (!requestedSide || target.side === requestedSide)
+          ? target
+          : firstTarget(state, preferredSide);
       if (!spot) {
         notify('That lineup is full. Remove a hero or switch sides.', 'warn');
         return;
@@ -220,22 +273,31 @@ export function LabPage({
         notify(`${hero.name} already occupies that slot.`, 'info');
         return;
       }
+      const team = state[spot.side];
+      const assignedPosition = existing
+        ? existing.position
+        : spot.locked
+          ? team.picks.some((pick) => pick?.position === spot.position)
+            ? defaultPositionFor(hero.id, team)
+            : spot.position
+          : defaultPositionFor(hero.id, team);
       const ok = existing
         ? apply({ type: 'replace', side: spot.side, heroId: existing.heroId, newHeroId: hero.id })
-        : apply({ type: 'pick', side: spot.side, heroId: hero.id, slot: spot.slot, position: spot.position });
+        : apply({ type: 'pick', side: spot.side, heroId: hero.id, slot: spot.slot, position: assignedPosition });
       if (ok) {
         notify(
-          `${hero.name} ${existing ? 'replaces' : 'joins'} ${spot.side === 'radiant' ? 'Radiant' : 'Dire'} at ${POSITION_LABELS[spot.position]}.`,
+          `${hero.name} ${existing ? 'replaces' : 'joins'} ${spot.side === 'radiant' ? 'Radiant' : 'Dire'} at ${POSITION_LABELS[assignedPosition]}.`,
           'success',
         );
-        setTarget(nextTarget(state, spot.side, spot.slot, spot.position));
-        setAnalysisSide(spot.side);
+        const upcoming = nextTarget(state, spot.side, spot.slot, assignedPosition);
+        setTarget(upcoming);
+        setAnalysisSide(upcoming?.side ?? spot.side);
         setMobileTab('board');
       }
       return;
     }
 
-    if (banEntry) {
+    if (banEntry && !requestedSide) {
       if (apply({ type: 'rapBan', heroId: hero.id })) {
         notify(`${hero.name} recorded as a known ban.`, 'info');
       }
@@ -283,7 +345,13 @@ export function LabPage({
     if (state.mode === 'quick') {
       const pick = state[side].picks[slot];
       const nextPos = pick?.position ?? slotPosition ?? ((slot + 1) as Position);
-      setTarget({ side, slot, position: nextPos });
+      setTarget({ side, slot, position: nextPos, locked: Boolean(pick || slotPosition) });
+      setAnalysisSide(side);
+      openPicker();
+      return;
+    }
+    if (state.mode === 'allpick') {
+      setRapTarget(side);
       setAnalysisSide(side);
       openPicker();
       return;
@@ -291,7 +359,6 @@ export function LabPage({
     setAnalysisSide(side);
   };
 
-  const totalPicks = getTeamPicks(state, 'radiant').length + getTeamPicks(state, 'dire').length;
   const turnText =
     state.mode === 'captains'
       ? action
@@ -371,24 +438,16 @@ export function LabPage({
           <button
             className="icon-button"
             onClick={() => {
-              if (state.mode !== 'quick') {
-                // Reset returns to the product's default entry mode; Undo still
-                // restores the mode and board that were just replaced.
-                if (apply({ type: 'setMode', mode: 'quick' })) {
-                  setTarget(null);
-                  setAnalysisSide('radiant');
-                  setMobileTab('board');
-                  notify('Reset to Quick Draft. Undo restores the previous draft.', 'info');
-                }
-                return;
-              }
               if (apply({ type: 'reset' })) {
                 setTarget(null);
+                setAnalysisSide(state.mode === 'captains' ? state.firstPick : 'radiant');
+                setRapTarget('radiant');
+                setBanEntry(false);
                 setMobileTab('board');
                 notify('Draft reset. Undo restores the previous state.', 'info');
               }
             }}
-            title={state.mode === 'quick' ? 'Reset draft' : 'Reset to Quick Draft'}
+            title="Reset draft"
             aria-label="Reset draft"
           >
             <Icon name="reset" size={17} />
@@ -459,8 +518,9 @@ export function LabPage({
               className="btn btn--ghost btn--sm"
               onClick={() => {
                 if (apply({ type: 'swapSides' })) {
-                  setAnalysisSide((current) => (current === 'radiant' ? 'dire' : 'radiant'));
-                  setTarget(null);
+                  const nextSide: Side = activeSide === 'radiant' ? 'dire' : 'radiant';
+                  setAnalysisSide(nextSide);
+                  setTarget((current) => (current ? { ...current, side: nextSide } : null));
                   notify('Radiant and Dire lineups swapped.', 'info');
                 }
               }}
@@ -469,23 +529,6 @@ export function LabPage({
               Swap sides
             </button>
           ) : null}
-          <label className="mini-select">
-            <span>Rank</span>
-            <select
-              value={rank}
-              onChange={(event) => {
-                const next = event.target.value as RankBracket;
-                setRank(next);
-                if (next !== 'all') {
-                  notify('Bracket selected: all-rank evidence will be used with lower confidence.', 'warn');
-                }
-              }}
-            >
-              {RANK_OPTIONS.map((option) => (
-                <option key={option.id} value={option.id}>{option.label}</option>
-              ))}
-            </select>
-          </label>
           <span
             className="status-chip status-chip--verified"
             title={`Rules and curated ability interactions are reviewed for ${DATASET.gamePatch} (${formatDate(DATASET.patchVerifiedAt)}).`}
@@ -509,16 +552,51 @@ export function LabPage({
         </div>
       </div>
 
-      {rank !== 'all' ? (
-        <div className="context-warning">
-          <Icon name="alert" size={14} />
-          <span>
-            No bracket-specific matchup split is shipped; the all-rank sample is used and confidence
-            is lowered. Game mechanics stay at {DATASET.gamePatch}.
-          </span>
-          <button onClick={() => setRank('all')}>Use all ranks</button>
-        </div>
-      ) : null}
+      <section
+        className="mobile-strip"
+        aria-label="Draft teams overview"
+        data-visible={mobileTab === 'board' ? 'false' : 'true'}
+      >
+        {(['radiant', 'dire'] as const).map((side) => {
+          const teamPicks = state[side].picks;
+          const count = getTeamPicks(state, side).length;
+          const focusedSide = mobileTab === 'analysis' ? analysisSide : activeSide;
+          const isSelected = state.mode !== 'captains' ? focusedSide === side && !banEntry : analysisSide === side;
+          return (
+            <button
+              key={side}
+              type="button"
+              className={`mobile-strip__team mobile-strip__team--${side}${isSelected ? ' is-active' : ''}`}
+              aria-label={`Select ${side === 'radiant' ? 'Radiant' : 'Dire'} (${count} of 5)`}
+              aria-pressed={isSelected}
+              onClick={() => {
+                if (state.mode === 'captains') {
+                  setAnalysisSide(side);
+                  return;
+                }
+                if (banEntry) setBanEntry(false);
+                handleTargetSide(side);
+              }}
+            >
+              <span className="mobile-strip__label">
+                <Icon name={side} size={11} />
+                <span>{side === 'radiant' ? 'Rad' : 'Dire'}</span>
+                <b>{count}/5</b>
+              </span>
+              <span className="mobile-strip__pips" aria-hidden="true">
+                {teamPicks.map((pick, slot) => {
+                  const hero = pick ? HERO_BY_ID.get(pick.heroId) : null;
+                  return hero ? (
+                    <img key={slot} src={assetHref(hero.icon)} alt="" width="18" height="18" />
+                  ) : (
+                    <i key={slot} />
+                  );
+                })}
+              </span>
+            </button>
+          );
+        })}
+      </section>
 
       {savedDraft ? (
         <div className="share-notice share-notice--saved" role="status">
@@ -560,6 +638,8 @@ export function LabPage({
           <HeroPicker
             state={state}
             activeSide={activeSide}
+            context={context}
+            targetPosition={pickerTargetPosition}
             targetLabel={targetLabel}
             targetDetail={targetDetail}
             focusSignal={focusSignal}
@@ -571,15 +651,27 @@ export function LabPage({
         <div className="lab-col lab-col--board" data-active={mobileTab === 'board'}>
           <DraftBoard
             state={state}
-            context={context}
             activeTarget={target}
             onFocusSlot={handleFocusSlot}
             onOpenPicker={openPicker}
             onRemove={(side, heroId) => {
-              if (apply({ type: 'remove', side, heroId })) notify('Hero removed from the lineup.', 'info');
+              const removed = state[side].picks.find((pick) => pick?.heroId === heroId);
+              if (apply({ type: 'remove', side, heroId })) {
+                if (target && target.side === side && state[side].picks[target.slot]?.heroId === heroId) {
+                  setTarget(null);
+                } else if (removed && target?.side === side && target.locked && target.position === removed.position) {
+                  setTarget((curr) => (curr ? { ...curr, locked: false } : null));
+                }
+                notify('Hero removed from the lineup.', 'info');
+              }
             }}
             onPosition={(side, heroId, nextPosition) => {
               apply({ type: 'assignPosition', side, heroId, position: nextPosition });
+            }}
+            onFitPositions={(side) => {
+              if (apply({ type: 'fitPositions', side })) {
+                notify(`${side === 'radiant' ? 'Radiant' : 'Dire'} roles matched to hero strengths.`, 'info');
+              }
             }}
             onFirstPick={(side) => {
               if (apply({ type: 'setFirstPick', side })) notify(`First pick set to ${side === 'radiant' ? 'Radiant' : 'Dire'}.`, 'info');
@@ -587,7 +679,6 @@ export function LabPage({
             onRapPhase={(phase) => {
               apply({ type: 'rapConfig', phase });
             }}
-            onOpenData={onOpenData}
           />
         </div>
 
@@ -598,6 +689,7 @@ export function LabPage({
             onSideChange={(nextSide) => {
               setAnalysisSide(nextSide);
               if (state.mode === 'quick') setTarget(firstTarget(state, nextSide));
+              else if (state.mode === 'allpick') setRapTarget(nextSide);
             }}
             context={context}
             position={position}
@@ -609,15 +701,38 @@ export function LabPage({
         </aside>
       </main>
 
-      <footer className="lab-footnote">
-        <span>
-          <Icon name="lock" size={13} />
-          Runs in your browser. The draft is saved locally; share links carry the state in the URL.
-        </span>
-        <span>
-          Mechanics {DATASET.gamePatch} verified · stats {DATASET.patch} rolling and not
-          patch-isolated · dataset {DATASET.id} · not a win-probability model
-        </span>
+      <footer className="lab-footnote" aria-label="Draft Lab footer">
+        <div className="lab-footnote__meta">
+          <span>
+            <Icon name="lock" size={13} />
+            Runs in your browser; saved locally and shared via URL.
+          </span>
+          <span>
+            Not affiliated with Valve · Data: OpenDota · Portraits: Valve · Mechanics {DATASET.gamePatch} · Stats {DATASET.patch} rolling ({DATASET.id}) · Not a win-probability model
+          </span>
+        </div>
+        <div className="lab-footnote__bar">
+          <div className="lab-footnote__links">
+            <button type="button" onClick={onHome}>
+              NaaB Smurf Home
+            </button>
+            <button type="button" onClick={onOpenData}>
+              Data &amp; limits
+            </button>
+            <span>{copyrightLine()}</span>
+            <span className="lab-footnote__powered">
+              <span>Powered by</span>
+              {isConfiguredUrl(SITE.parent.url) ? (
+                <a href={SITE.parent.url.trim()} target="_blank" rel="noopener noreferrer">
+                  {SITE.parent.name}
+                </a>
+              ) : (
+                <strong>{SITE.parent.name}</strong>
+              )}
+            </span>
+          </div>
+          <SocialButtons links={SITE.socials} />
+        </div>
       </footer>
 
       <nav className="mobile-tabs" aria-label="Draft Lab sections">

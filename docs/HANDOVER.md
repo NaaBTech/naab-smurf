@@ -53,7 +53,7 @@ Runtime dependencies are only `react` and `react-dom`. Everything else is a dev 
 | Share encoding/decoding, patch/dataset warnings | `src/domain/share.ts` |
 | Matchups, confidence, synergy, composition, lanes, recommendations, bans | `src/domain/analysis.ts` |
 | Curated counters, synergy, combos, frictions | `src/data/mechanics.ts` |
-| Editorial hero capabilities (all 127 heroes) | `src/domain/heroProfiles.ts` |
+| Editorial hero capabilities (all 127 heroes) | `src/data/heroProfiles.ts` |
 | Hero roster and profile lookup | `src/data/heroes.ts` |
 | Dataset access (matchups, meta) | `src/data/index.ts` |
 | Homepage-safe dataset slice | `src/data/dataset.ts` |

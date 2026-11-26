@@ -70,6 +70,7 @@ export type DraftCommand =
   | { type: 'remove'; side: Side; heroId: number }
   | { type: 'replace'; side: Side; heroId: number; newHeroId: number }
   | { type: 'assignPosition'; side: Side; heroId: number; position: Position }
+  | { type: 'fitPositions'; side: Side }
   | { type: 'swapSides' }
   | { type: 'setFirstPick'; side: Side }
   | { type: 'reset' }
@@ -161,14 +162,59 @@ export function nextEmptySlot(team: TeamState): number | null {
   return index === -1 ? null : index;
 }
 
-export function defaultPositionFor(heroId: number, team: TeamState): Position {
+export function preferredPositionsFor(heroId: number): Position[] {
   const hero = HERO_BY_ID.get(heroId);
-  const used = new Set(team.picks.filter(Boolean).map((pick) => pick!.position));
-  if (!hero) return POSITIONS.find((position) => !used.has(position)) ?? 1;
+  if (!hero) return [];
   const profile = heroProfile(hero);
-  const preferences = (Object.entries(profile.positions) as Array<[string, number]>)
-    .sort((a, b) => b[1] - a[1])
+  return (Object.entries(profile.positions) as Array<[string, number]>)
+    .filter(([, weight]) => weight > 0)
+    .sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]))
     .map(([position]) => Number(position) as Position);
+}
+
+/**
+ * Exhaustively matches 1–5 picked heroes onto distinct P1–P5 positions to
+ * maximize editorial role affinity, gently preferring existing assignments on ties.
+ */
+export function optimalPositionsForTeam(picks: DraftPick[]): Map<number, Position> {
+  const out = new Map<number, Position>();
+  if (picks.length === 0) return out;
+  let bestScore = -1;
+  let bestAssign: Position[] = picks.map((pick) => pick.position);
+  const current: Position[] = [];
+  const used = new Set<Position>();
+
+  const search = (index: number, score: number) => {
+    if (index === picks.length) {
+      if (score > bestScore + 1e-6) {
+        bestScore = score;
+        bestAssign = [...current];
+      }
+      return;
+    }
+    const pick = picks[index];
+    const hero = HERO_BY_ID.get(pick.heroId);
+    const weights = hero ? heroProfile(hero).positions : {};
+    for (const pos of POSITIONS) {
+      if (used.has(pos)) continue;
+      const affinity = weights[pos] ?? 0;
+      const stabilityBonus = pos === pick.position ? 0.02 : 0;
+      used.add(pos);
+      current.push(pos);
+      search(index + 1, score + affinity + stabilityBonus);
+      current.pop();
+      used.delete(pos);
+    }
+  };
+
+  search(0, 0);
+  picks.forEach((pick, idx) => out.set(pick.heroId, bestAssign[idx]));
+  return out;
+}
+
+export function defaultPositionFor(heroId: number, team: TeamState): Position {
+  const used = new Set(team.picks.filter(Boolean).map((pick) => pick!.position));
+  const preferences = preferredPositionsFor(heroId);
   return (
     preferences.find((position) => !used.has(position)) ??
     POSITIONS.find((position) => !used.has(position)) ??
@@ -242,6 +288,10 @@ export function commandError(state: DraftState, command: DraftCommand): string |
       if (!isPosition(command.position)) return 'Invalid position.';
       const team = getTeam(state, command.side);
       if (!team.picks.some((pick) => pick?.heroId === command.heroId)) return 'That hero is not on this side.';
+      return null;
+    }
+    case 'fitPositions': {
+      if (!getTeamPicks(state, command.side).length) return 'No heroes picked on this side yet.';
       return null;
     }
     case 'swapSides': {
@@ -438,6 +488,7 @@ export function executeCommand(state: DraftState, command: DraftCommand): Comman
       const oldPosition = team.picks[oldIndex]!.position;
       if (oldPosition === command.position) return { state, ok: true };
       const occupiedIndex = team.picks.findIndex((pick) => pick && pick.position === command.position);
+      const swappedHeroId = occupiedIndex !== -1 ? team.picks[occupiedIndex]!.heroId : null;
       if (occupiedIndex !== -1) {
         // Swap positions so the lineup remains a legal five-position board.
         team.picks[occupiedIndex] = { ...team.picks[occupiedIndex]!, position: oldPosition };
@@ -448,8 +499,36 @@ export function executeCommand(state: DraftState, command: DraftCommand): Comman
           ...state,
           radiant: command.side === 'radiant' ? team : cloneTeam(state.radiant),
           dire: command.side === 'dire' ? team : cloneTeam(state.dire),
+          log: state.log.map((entry) => {
+            if (entry.side !== command.side || entry.kind !== 'pick') return entry;
+            if (entry.heroId === command.heroId) return { ...entry, position: command.position };
+            if (swappedHeroId !== null && entry.heroId === swappedHeroId) {
+              return { ...entry, position: oldPosition };
+            }
+            return entry;
+          }),
+        }),
+        ok: true,
+      };
+    }
+    case 'fitPositions': {
+      const team = cloneTeam(getTeam(state, command.side));
+      const currentPicks = team.picks.filter((pick): pick is DraftPick => pick !== null);
+      const optimal = optimalPositionsForTeam(currentPicks);
+      const changed = currentPicks.some((pick) => optimal.get(pick.heroId) !== pick.position);
+      if (!changed) return { state, ok: true };
+      team.picks = team.picks.map((pick) =>
+        pick ? { ...pick, position: optimal.get(pick.heroId) ?? pick.position } : null,
+      );
+      return {
+        state: commit(state, {
+          ...state,
+          radiant: command.side === 'radiant' ? team : cloneTeam(state.radiant),
+          dire: command.side === 'dire' ? team : cloneTeam(state.dire),
           log: state.log.map((entry) =>
-            entry.side === command.side && entry.heroId === command.heroId ? { ...entry, position: command.position } : entry,
+            entry.side === command.side && entry.kind === 'pick'
+              ? { ...entry, position: optimal.get(entry.heroId) ?? entry.position }
+              : entry,
           ),
         }),
         ok: true,
@@ -470,6 +549,7 @@ export function executeCommand(state: DraftState, command: DraftCommand): Comman
       };
     }
     case 'setFirstPick':
+      if (state.firstPick === command.side) return { state, ok: true };
       return {
         state: commit(state, { ...state, firstPick: command.side }),
         ok: true,

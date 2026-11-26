@@ -1,128 +1,57 @@
 import { useId } from 'react';
 
+const NAAB_LOGO_PATH =
+  'M718.00,831.00C810.85,827.02 872.65,811.82 918.19,781.77C927.91,775.36 933.45,770.69 944.51,759.58C961.06,742.95 969.66,731.28 978.45,713.50C990.79,688.56 995.98,666.11 995.99,637.68C996.00,610.56 991.01,587.94 980.07,565.50C961.38,527.19 927.23,498.67 881.21,482.94C874.45,480.63 869.06,478.33 869.22,477.83C869.39,477.33 874.14,474.93 879.77,472.50C932.52,449.78 965.19,410.58 973.13,360.50C974.88,349.46 974.62,327.59 972.59,315.50C966.24,277.56 943.17,242.90 910.00,221.45C872.07,196.93 834.19,185.25 775.00,179.83C759.69,178.43 643.81,177.85 642.49,179.17C641.92,179.75 627.76,232.08 605.46,316.00C598.26,343.10 595.80,352.34 583.44,398.62C577.70,420.14 573.00,438.03 573.00,438.37C573.00,438.72 540.61,439.00 501.03,439.00L429.05,439.00L427.38,435.75C426.46,433.96 420.22,422.82 413.51,411.00C406.80,399.18 380.91,353.50 355.97,309.50C331.03,265.50 305.63,220.72 299.53,210.00L288.42,190.50L227.46,190.24C159.67,189.95 155.62,190.24 143.21,196.29C139.46,198.12 133.70,202.27 129.57,206.13C118.04,216.90 113.75,226.71 109.01,253.10C107.29,262.67 98.06,314.60 88.50,368.50C46.24,606.61 40.55,638.66 33.94,675.67L26.94,714.84L28.45,722.08C31.03,734.48 37.29,745.95 46.64,755.42C57.32,766.24 68.89,773.06 91.69,781.97C120.62,793.27 137.05,806.84 141.40,823.03C142.21,826.04 142.90,827.91 142.93,827.19C142.97,826.47 150.00,786.42 158.55,738.19C178.26,627.08 177.86,629.32 185.05,586.50C188.38,566.70 191.33,549.71 191.62,548.75C192.10,547.10 196.52,547.00 266.02,547.00L339.90,547.00L343.33,553.25C349.77,565.01 383.75,626.47 408.71,671.50C422.42,696.25 444.85,736.75 458.55,761.50C478.54,797.61 484.46,807.51 488.52,811.60C498.17,821.34 511.28,827.98 527.50,831.35C531.70,832.22 696.57,831.92 718.00,831.00ZM665.50,722.51C646.19,720.95 623.00,715.29 623.00,712.12C623.00,711.67 623.41,709.99 623.90,708.40C624.40,706.80 625.57,702.12 626.49,698.00C628.12,690.76 630.50,680.67 636.95,653.75C644.19,623.51 646.33,614.61 649.99,599.50C652.12,590.70 654.81,579.45 655.96,574.50C657.12,569.55 659.40,560.23 661.03,553.78C662.66,547.33 664.00,541.82 664.00,541.53C664.00,541.24 678.29,541.00 695.75,541.01C748.01,541.03 771.59,544.80 796.60,557.13C815.54,566.47 828.24,578.83 836.05,595.50C841.53,607.18 843.45,616.92 843.36,632.50C843.06,684.95 807.79,716.48 742.14,722.98C728.62,724.31 684.56,724.05 665.50,722.51ZM520.88,629.87C520.06,628.57 515.22,617.72 510.14,605.76C505.06,593.81 497.32,576.14 492.95,566.51C488.58,556.88 485.00,548.55 485.00,548.00C485.00,547.36 495.32,547.00 514.00,547.00C540.85,547.00 543.00,547.13 543.00,548.73C543.00,549.69 539.80,562.40 535.88,576.98C531.97,591.57 527.33,609.97 525.57,617.87C522.54,631.55 522.32,632.13 520.88,629.87ZM208.86,438.52C208.60,438.26 210.07,426.22 212.13,411.77C214.19,397.32 217.49,373.80 219.46,359.50C221.43,345.20 223.49,330.57 224.04,327.00C224.59,323.43 225.41,317.80 225.86,314.50L226.69,308.50L232.39,320.35C235.52,326.87 243.41,344.65 249.92,359.85C262.12,388.34 271.06,408.46 279.91,427.35C282.71,433.32 285.00,438.39 285.00,438.60C285.00,439.17 209.43,439.09 208.86,438.52ZM687.00,436.24C687.00,435.66 690.63,421.76 695.06,405.34C699.49,388.93 708.08,357.05 714.15,334.50C720.22,311.95 725.76,291.48 726.46,289.00L727.73,284.50L740.12,284.64C754.61,284.80 768.99,287.45 782.15,292.40C794.51,297.04 801.39,301.39 810.15,310.11C818.53,318.46 823.43,327.09 826.56,339.00C828.92,347.96 828.92,367.24 826.57,375.98C818.28,406.78 791.76,426.39 748.00,434.10C734.62,436.46 687.00,438.13 687.00,436.24Z';
+
 /**
- * NaaB Smurf site brand sigil.
+ * NaaB Smurf site brand mark.
  *
- * Used in the header, footer and favicon. The hero uses the separate Dota 2
- * particle emblem sampled from `dotaLogo.ts`; this crest is the NaaB Smurf
- * identity, not a substitute for the game logo. It remains an original drawing.
+ * Uses the NaaB monogram adapted to the site's crimson and warm-gold palette
+ * for the header and footer. The hero retains the separate Dota 2 ember emblem
+ * sampled from `dotaLogo.ts`.
  */
 export function BrandMark({
   className,
   size,
-  detailed = false,
+  detailed: _detailed = false,
 }: {
   className?: string;
   size?: number;
   detailed?: boolean;
 }) {
   const id = useId().replace(/:/g, '');
-  const edge = `edge-${id}`;
-  const blade = `blade-${id}`;
-  const core = `core-${id}`;
-  const glow = `glow-${id}`;
+  const grad = `naab-grad-${id}`;
+  const sheen = `naab-sheen-${id}`;
   return (
     <svg
       className={className}
       width={size}
       height={size}
-      viewBox="0 0 240 248"
+      viewBox="18 170 988 672"
       fill="none"
       aria-hidden="true"
-      focusable="false"
     >
       <defs>
-        <linearGradient id={edge} x1="34" y1="24" x2="208" y2="226" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#f4d2a1" />
-          <stop offset="0.28" stopColor="#c98d51" />
-          <stop offset="0.52" stopColor="#9a3a3f" />
-          <stop offset="0.78" stopColor="#d2354a" />
-          <stop offset="1" stopColor="#5f1520" />
+        <linearGradient id={grad} x1="40" y1="160" x2="980" y2="850" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#f4d2a1" />
+          <stop offset="0.28" stopColor="#ff6373" />
+          <stop offset="0.65" stopColor="#e2394c" />
+          <stop offset="1" stopColor="#8c1a27" />
         </linearGradient>
-        <linearGradient id={blade} x1="64" y1="188" x2="178" y2="52" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#4d5564" />
-          <stop offset="0.32" stopColor="#b9c4d4" />
-          <stop offset="0.58" stopColor="#f5f7fb" />
-          <stop offset="0.8" stopColor="#8c98aa" />
-          <stop offset="1" stopColor="#414957" />
+        <linearGradient id={sheen} x1="40" y1="160" x2="820" y2="760" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#fff1dc" stopOpacity="0.48" />
+          <stop offset="0.45" stopColor="#ff8a96" stopOpacity="0.18" />
+          <stop offset="1" stopColor="#8c1a27" stopOpacity="0.08" />
         </linearGradient>
-        <radialGradient id={core} cx="0.36" cy="0.3" r="0.8">
-          <stop stopColor="#fff2dc" />
-          <stop offset="0.34" stopColor="#f3c281" />
-          <stop offset="1" stopColor="#8b5222" />
-        </radialGradient>
-        <filter id={glow} x="-70%" y="-70%" width="240%" height="240%">
-          <feGaussianBlur stdDeviation="7" />
-        </filter>
       </defs>
-
-      {/* Draft ring: ticks, arcs and Radiant/Dire anchors. */}
-      <circle cx="120" cy="118" r="114" stroke="rgba(255,255,255,.10)" strokeWidth="1" strokeDasharray="1 10" />
-      <path d="M35 81a92 92 0 0 1 62-55" stroke="rgba(229,181,116,.42)" strokeWidth="1.3" />
-      <path d="M205 155a92 92 0 0 1-62 55" stroke="rgba(226,57,76,.42)" strokeWidth="1.3" />
       <path
-        d="M120 2v12M120 222v12M8 118h10M232 118h10M38 34l8 8M202 202l8 8M210 34l-8 8M46 202l-8 8"
-        stroke="rgba(255,255,255,.18)"
-        strokeWidth="1"
+        d={NAAB_LOGO_PATH}
+        fill={`url(#${grad})`}
+        fillRule="evenodd"
+        stroke={`url(#${sheen})`}
+        strokeWidth="12"
+        strokeLinejoin="round"
       />
-
-      {/* Crossed blades behind the seal. */}
-      <g opacity="0.92">
-        <path d="M64 190 176 58" stroke="#05070a" strokeWidth="12" strokeLinecap="round" />
-        <path d="M64 190 176 58" stroke={`url(#${blade})`} strokeWidth="6.5" strokeLinecap="round" />
-        <path d="M176 190 64 58" stroke="#05070a" strokeWidth="12" strokeLinecap="round" />
-        <path d="M176 190 64 58" stroke={`url(#${blade})`} strokeWidth="6.5" strokeLinecap="round" />
-        <path d="M58 196 72 182M182 196 168 182" stroke="rgba(229,181,116,.65)" strokeWidth="3" strokeLinecap="round" />
-      </g>
-
-      {/* Pointed crest. */}
-      <path
-        d="M120 20 206 66v84c0 42-36 68-86 90-50-22-86-48-86-90V66Z"
-        fill="#080a0e"
-        fillOpacity="0.9"
-        stroke={`url(#${edge})`}
-        strokeWidth="2.6"
-      />
-      <path
-        d="M120 34 194 74v74c0 34-30 56-74 78-44-22-74-44-74-78V74Z"
-        stroke="rgba(255,255,255,.10)"
-        strokeWidth="1"
-      />
-      <path d="M120 34v192" stroke="rgba(255,255,255,.07)" strokeWidth="1" />
-      <path d="M48 78 192 158" stroke="rgba(255,255,255,.055)" strokeWidth="1" />
-      <path d="M192 78 48 158" stroke="rgba(255,255,255,.045)" strokeWidth="1" />
-
-      {/* Central rune seal. */}
-      <circle cx="120" cy="124" r="56" fill="#07090d" stroke="rgba(255,255,255,.13)" strokeWidth="1" />
-      <circle cx="120" cy="124" r="48" stroke={`url(#${edge})`} strokeWidth="1.4" strokeDasharray="2 6" />
-      <g filter={`url(#${glow})`} opacity="0.5">
-        <path d="M102 158V102L138 158V102" stroke="#d83046" strokeWidth="12" fill="none" />
-      </g>
-      <path
-        d="M102 158V102L138 158V102"
-        stroke={`url(#${blade})`}
-        strokeWidth="9"
-        strokeLinecap="round"
-        strokeLinejoin="miter"
-        fill="none"
-      />
-      <path
-        d="M102 158V102L138 158V102"
-        stroke="rgba(255,255,255,.32)"
-        strokeWidth="1"
-        strokeLinecap="round"
-        fill="none"
-      />
-      <path d="M120 172l7 10-7 10-7-10Z" fill={`url(#${core})`} />
-      <circle cx="120" cy="124" r="2.6" fill="#fff4e2" />
-
-      {detailed ? (
-        <>
-          <circle cx="120" cy="118" r="104" stroke="rgba(255,255,255,.045)" strokeWidth="1" />
-          <path d="M86 212h68M96 219h48" stroke="rgba(255,255,255,.12)" strokeWidth="1" />
-          <path d="M120 10v8M120 218v8M16 118h8M216 118h8" stroke="rgba(229,181,116,.5)" strokeWidth="1" />
-        </>
-      ) : null}
     </svg>
   );
 }

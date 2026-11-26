@@ -17,8 +17,8 @@ const normalize = (value: string) =>
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 
-/** Invoked spells are not listed as base abilities by the provider. */
-const INVOKED_SPELLS = new Set(['sun strike']);
+/** Invoked or stance-switched spells not listed in the 8-ability provider slice. */
+const INVOKED_SPELLS = new Set(['sun strike', 'ravens veil']);
 
 function kitHas(slug: string, ability: string): boolean {
   const hero = HERO_BY_SLUG.get(slug);
@@ -66,6 +66,11 @@ describe('dataset metadata', () => {
       expect(new Set(unnamedTraitKeys).size, `duplicate unnamed trait on ${hero.slug}`).toBe(
         unnamedTraitKeys.length,
       );
+      for (const trait of profile.traits) {
+        if (trait.ability) {
+          expect(kitHas(hero.slug, trait.ability), `${hero.slug} :: ${trait.ability}`).toBe(true);
+        }
+      }
     }
   });
 });

@@ -2,6 +2,14 @@
   overflow: clip;
 }
 
+#main,
+#dota2,
+#draft-lab,
+#method,
+#data {
+  scroll-margin-top: calc(var(--header-h) + 10px);
+}
+
 .site-header {
   position: sticky;
   top: 0;
@@ -1153,9 +1161,16 @@
   font-weight: 600;
 }
 .site-footer__powered a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding-inline: 2px;
+  margin-inline: -2px;
   color: var(--gold);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration: none;
+}
+.site-footer__powered a:hover {
+  color: var(--text);
 }
 .site-footer__build {
   margin-left: auto;
@@ -1343,21 +1358,22 @@
     align-items: flex-start;
   }
   .data-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .data-stat {
-    flex-direction: row;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    padding: 13px 12px;
   }
   .data-stat strong {
-    margin: 0;
-    font-size: 24px;
+    margin-top: 7px;
+    font-size: clamp(18px, 5vw, 24px);
   }
   .data-stat small {
-    margin: 0;
-    margin-left: auto;
+    margin-top: 5px;
+    margin-left: 0;
+    line-height: 1.35;
   }
   .sample-read {
     padding: 15px;
@@ -1389,6 +1405,25 @@
   }
   .site-footer__build {
     margin-left: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .sample-read__heroes {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
+  }
+  .sample-read__vs {
+    align-self: flex-start;
+  }
+  .sample-read__target {
+    padding-top: 0;
+    padding-left: 0;
+  }
+  .sample-hero strong,
+  .sample-read__target strong {
+    white-space: normal;
   }
 }
 
@@ -1692,22 +1727,48 @@
   .dota-map {
     padding: 12px;
   }
+  .dota-map__head {
+    gap: 6px 10px;
+    font-size: 8.5px;
+    letter-spacing: 0.12em;
+  }
   .dota-map__body {
-    grid-template-columns: minmax(0, 1fr) 70px minmax(0, 1fr);
-    gap: 6px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 8px;
+  }
+  .dota-map__center {
+    grid-column: 1 / -1;
+    order: -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+    padding: 0 0 10px;
+    border: 0;
+    border-bottom: 1px dashed var(--line-2);
   }
   .dota-map__lane {
     display: none;
   }
   .dota-map__slot {
-    min-height: 34px;
-    padding: 5px 6px;
+    min-height: 36px;
+    padding: 6px 7px;
+    gap: 5px;
+  }
+  .dota-map__slot i {
+    width: 16px;
+    height: 16px;
+  }
+  .dota-map__side.is-radiant .dota-map__slot i {
+    margin-left: auto;
   }
   .dota-map__role {
-    font-size: 7.4px;
+    font-size: clamp(8.5px, 2.7vw, 9.5px);
+    line-height: 1.25;
   }
   .dota-map__bans {
-    gap: 2px;
+    gap: 3px;
   }
   .dota-map__foot {
     flex-wrap: wrap;
@@ -1773,8 +1834,8 @@
     gap: 8px;
   }
   .brand-lockup__mark {
-    width: 30px;
-    height: 34px;
+    width: 32px;
+    height: 22px;
   }
   .brand-lockup__text strong {
     font-size: 11px;

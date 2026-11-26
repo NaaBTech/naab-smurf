@@ -1,39 +1,96 @@
-# NaaB Smurf Draft Lab — Apache configuration.
+# NaaB Smurf Draft Lab — Apache / DirectAdmin configuration.
 #
 # Upload this file together with the build *inside* /draft/. It must never be
 # copied to the WordPress document root: every rule below is scoped to this
 # directory, so the site root keeps its own routing.
 #
-# Only the extensionless history routes (/lab) need the fallback. Hashed assets
-# under /assets/, hero portraits and fonts exist as files and are served
-# directly by the first two conditions.
+# vite.config.ts rewrites `RewriteBase` dynamically to `/` for root builds
+# (`npm run build`) and `/draft/` for subdirectory builds (`npm run build:draft`).
 
 DirectoryIndex index.html
+AddDefaultCharset UTF-8
+Options -Indexes
 
-# Content negotiation can rewrite extensionless paths before mod_rewrite sees
-# them, which breaks the fallback on some shared hosts.
 <IfModule mod_negotiation.c>
+  # Content negotiation can rewrite extensionless paths like /lab before mod_rewrite sees them.
   Options -MultiViews
 </IfModule>
+
+<IfModule mod_mime.c>
+  AddType text/javascript js mjs
+  AddType image/svg+xml svg svgz
+  AddType application/json json
+  AddType application/manifest+json webmanifest
+  AddType text/css css
+  AddType font/woff2 woff2
+</IfModule>
+
+# Block direct probing of configuration or sensitive artifacts while keeping normal routes open.
+<FilesMatch "^\.ht">
+  Require all denied
+</FilesMatch>
+RedirectMatch 404 /\.git
+RedirectMatch 404 /\.env(\.|$)
+RedirectMatch 404 /\.DS_Store$
+RedirectMatch 404 /(\.bak|~|\.swp)$
+RedirectMatch 404 /\.log$
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /draft/
 
-  # Real files and directories win: /assets/*.js, /heroes/*.png, /favicon.svg.
+  # Refuse non-read HTTP methods on a purely static site.
+  RewriteCond %{REQUEST_METHOD} !^(GET|HEAD|OPTIONS)$ [NC]
+  RewriteRule ^ - [F]
+
+  # Real files and directories win: /assets/*.js, /heroes/*.png, /favicon.svg, /site.webmanifest.
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
 
-  # Everything else is a client route; hand it to the app shell.
+  # Everything else is a client route (/lab, ?mode=..., ?d=...); hand it to the app shell.
   RewriteRule ^index\.html$ - [L]
   RewriteRule . index.html [L]
 </IfModule>
 
-# The shell must revalidate so a new deployment is picked up immediately. The
-# hashed files it references are new URLs, so they need no special headers.
 <IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()"
+  Header always set X-Permitted-Cross-Domain-Policies "none"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self';"
+  Header always set Strict-Transport-Security "max-age=31536000" env=HTTPS
+  Header always unset X-Powered-By
+
+  # The HTML shell must revalidate immediately so new deployments take effect at once.
   <FilesMatch "index\.html$">
-    Header set Cache-Control "no-cache, must-revalidate"
+    Header always set Cache-Control "no-cache, must-revalidate"
   </FilesMatch>
+  # Unhashed manifests/metadata propagate quickly.
+  <FilesMatch "\.(webmanifest|txt|xml)$">
+    Header always set Cache-Control "public, max-age=3600, must-revalidate"
+  </FilesMatch>
+</IfModule>
+
+# Enable gzip / brotli compression where supported by the host.
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml
+</IfModule>
+<IfModule mod_brotli.c>
+  AddOutputFilterByType BROTLI_COMPRESS text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml
+</IfModule>
+
+# Cache hashed bundles aggressively and unhashed hero/brand assets moderately.
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/html "access plus 0 seconds"
+  ExpiresByType application/manifest+json "access plus 1 hour"
+  ExpiresByType font/woff2 "access plus 1 year"
+  ExpiresByType text/css "access plus 1 year"
+  ExpiresByType text/javascript "access plus 1 year"
+  ExpiresByType application/javascript "access plus 1 year"
+  ExpiresByType image/png "access plus 1 week"
+  ExpiresByType image/svg+xml "access plus 1 week"
 </IfModule>

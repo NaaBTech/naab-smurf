@@ -13,7 +13,7 @@ import { BrandLockup } from './BrandMark';
 import { Icon } from './Icon';
 import { SocialIcon } from './SocialIcon';
 
-function SocialButtons({ links }: { links: SocialLink[] }) {
+export function SocialButtons({ links }: { links: SocialLink[] }) {
   return (
     <ul className="social-row" aria-label="NaaB Smurf social channels">
       {links.map((link) => {
@@ -64,6 +64,7 @@ export function SiteFooter({
   socials?: SocialLink[];
   parent?: SiteConfig['parent'];
 }) {
+  const hasPendingSocials = socials.some((link) => !socialHref(link));
   return (
     <footer className="site-footer">
       <div className="site-footer__top">
@@ -74,8 +75,9 @@ export function SiteFooter({
             <h2 className="footer-title">Follow NaaB Smurf</h2>
             <SocialButtons links={socials} />
             <p className="social-block__note">
-              Channels go live one at a time. Unlinked buttons stay disabled — nothing here points at
-              a placeholder account.
+              {hasPendingSocials
+                ? 'Channels go live one at a time. Unlinked buttons stay disabled — nothing here points at a placeholder account.'
+                : 'Official NaaB Tech community, release and source channels.'}
             </p>
           </div>
         </div>

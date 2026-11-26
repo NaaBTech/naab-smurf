@@ -1,9 +1,9 @@
 /**
- * Single source of truth for brand copy, outbound links and footer navigation.
+ * Single source of truth for brand copy, outbound links and navigation.
  *
- * Social and parent-brand URLs are intentionally empty until the real accounts
- * and site exist. Nothing in the UI may invent a destination: an empty `url`
- * renders as a clearly disabled "Soon" control instead of a dead link.
+ * Outbound URLs belong to NaaB Tech; nothing in the UI may invent a
+ * destination, and any entry with an empty `url` renders as a disabled "Soon"
+ * control instead of a dead link.
  */
 
 export type SocialId = 'telegram' | 'instagram' | 'linkedin' | 'x' | 'github';
@@ -40,14 +40,13 @@ export const SITE: SiteConfig = {
   description:
     'Dota 2 draft intelligence: simulate Captains Mode, build both lineups and see the matchup, mechanic and trade-off behind every recommendation.',
   socials: [
-    { id: 'telegram', label: 'Telegram', url: '' },
-    { id: 'instagram', label: 'Instagram', url: '' },
-    { id: 'linkedin', label: 'LinkedIn', url: '' },
-    { id: 'x', label: 'X', url: '' },
-    { id: 'github', label: 'GitHub', url: '' },
+    { id: 'telegram', label: 'Telegram', url: 'https://t.me/NaaBTech' },
+    { id: 'instagram', label: 'Instagram', url: 'https://instagram.com/naabtech.ir' },
+    { id: 'linkedin', label: 'LinkedIn', url: 'https://linkedin.com/company/naabtech' },
+    { id: 'x', label: 'X', url: 'https://x.com/naabtech' },
+    { id: 'github', label: 'GitHub', url: 'https://github.com/NaaBTech' },
   ],
-  // Attribution only. Add a URL once NaaB Tech has a public home.
-  parent: { name: 'NaaB Tech', url: '' },
+  parent: { name: 'NaaB Tech', url: 'https://naabtech.ir' },
   /** Rendered by SiteFooter; every href must exist as a section id on the home page. */
   footerNav: [
     { label: 'Dota 2', href: '#dota2' },

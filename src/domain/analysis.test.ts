@@ -249,4 +249,33 @@ describe('Draft Advantage', () => {
       }
     }
   });
+
+  it('does not penalize 4th-pick candidates with a false unassigned-positions warning', () => {
+    const state = quickDraft(['antimage', 'storm_spirit', 'mars'], ['medusa', 'puck', 'axe']);
+    const picks = recommendPicks(state, 'radiant', context, { position: 4, limit: 20 });
+    expect(picks.length).toBeGreaterThan(0);
+    for (const pick of picks) {
+      expect(pick.reasons.some((r) => r.text.includes('Unassigned positions'))).toBe(false);
+    }
+  });
+
+  it('evaluates candidates in their best open position when position is null (Any)', () => {
+    const state = quickDraft([], ['storm_spirit']);
+    const picks = recommendPicks(state, 'radiant', context, { position: null, limit: 127 });
+    const silencer = picks.find((pick) => pick.hero.slug === 'silencer');
+    expect(silencer).toBeDefined();
+    expect([4, 5]).toContain(silencer!.primaryPosition);
+    expect(silencer!.reasons.find((r) => r.kind === 'role')?.weight).toBeGreaterThan(5);
+  });
+
+  it('keeps off-role reason weights negative even for tertiary flex positions', () => {
+    // Magnus is primary P3 with P4 secondary and P2 tertiary (weight 0.3, Off-role for Mid).
+    const state = quickDraft([], []);
+    const picks = recommendPicks(state, 'radiant', context, { position: 2, limit: 127 });
+    const mag = picks.find((pick) => pick.hero.slug === 'magnataur');
+    expect(mag).toBeDefined();
+    const roleReason = mag!.reasons.find((r) => r.kind === 'role');
+    expect(roleReason?.text).toMatch(/Off-role Mid/i);
+    expect(roleReason!.weight).toBeLessThan(0);
+  });
 });

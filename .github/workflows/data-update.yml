@@ -1,0 +1,172 @@
+name: Daily Data Check
+
+on:
+  schedule:
+    # Run daily at 05:15 UTC (off the :00 cron spike).
+    - cron: '15 5 * * *'
+  workflow_dispatch:
+    inputs:
+      force_update:
+        description: 'Force a full OpenDota refresh even if thresholds are not met'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: data-update
+  cancel-in-progress: false
+
+jobs:
+  check-and-update:
+    name: Check and Update Dataset
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-fund --no-audit
+
+      - name: Check OpenDota for patch, roster, or stats updates
+        id: check
+        env:
+          FORCE_UPDATE: ${{ inputs.force_update }}
+        run: |
+          mkdir -p .tmp
+          node scripts/check-data-update.mjs --github-output "$GITHUB_OUTPUT" --report .tmp/data-check-report.md
+
+      - name: Fetch and rebuild dataset
+        id: refresh
+        if: steps.check.outputs.needs_update == 'true'
+        env:
+          REFRESH_CACHE: '1'
+        run: |
+          npm run data:update
+          if [ -n "$(git status --porcelain -- src/data/generated public/heroes)" ]; then
+            echo "dirty=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "dirty=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate lint, tests, and production builds
+        id: verify
+        if: steps.check.outputs.needs_update == 'true' && steps.refresh.outputs.dirty == 'true'
+        run: |
+          set +e
+          npm run lint > .tmp/verify-lint.log 2>&1
+          lint_ec=$?
+          npm test > .tmp/verify-test.log 2>&1
+          test_ec=$?
+          npm run build > .tmp/verify-build.log 2>&1
+          build_ec=$?
+          npm run build:draft > .tmp/verify-build-draft.log 2>&1
+          draft_ec=$?
+          set -e
+
+          cat .tmp/verify-lint.log
+          cat .tmp/verify-test.log
+          cat .tmp/verify-build.log
+          cat .tmp/verify-build-draft.log
+
+          if [ "$lint_ec" -eq 0 ] && [ "$test_ec" -eq 0 ] && [ "$build_ec" -eq 0 ] && [ "$draft_ec" -eq 0 ]; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "passed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update Pull Request when checks pass
+        if: >-
+          steps.check.outputs.needs_update == 'true' &&
+          steps.refresh.outputs.dirty == 'true' &&
+          steps.check.outputs.breaking_review_needed != 'true' &&
+          steps.verify.outputs.passed == 'true'
+        env:
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+          LATEST_PATCH: ${{ steps.check.outputs.latest_patch }}
+        run: |
+          BRANCH="automated/data-update"
+          TITLE="chore(data): refresh OpenDota dataset (${LATEST_PATCH})"
+
+          gh auth setup-git
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$BRANCH"
+          git add -A -- src/data/generated public/heroes
+          git commit -m "$TITLE"
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+
+          {
+            echo "## Automated OpenDota Dataset Refresh"
+            echo ""
+            cat .tmp/data-check-report.md
+            echo ""
+            echo "### Verification"
+            echo "- \`npm run lint\` passed"
+            echo "- \`npm test\` passed"
+            echo "- \`npm run build\` and \`npm run build:draft\` passed"
+            echo ""
+            echo "> After merging, build and upload \`dist/\` (\`npm run build\` or \`npm run build:draft\`) to publish updated static data."
+          } > .tmp/pr-body.md
+
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --base "$BASE_BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file .tmp/pr-body.md
+          else
+            gh pr create --base "$BASE_BRANCH" --head "$BRANCH" --title "$TITLE" --body-file .tmp/pr-body.md
+          fi
+
+      - name: Open or update GitHub Issue when manual review or test fix is required
+        if: >-
+          steps.check.outputs.needs_update == 'true' &&
+          (steps.check.outputs.breaking_review_needed == 'true' ||
+           (steps.refresh.outputs.dirty == 'true' && steps.verify.outputs.passed != 'true'))
+        run: |
+          TITLE="[Data Update] Manual review required (patch / roster / test failure)"
+          {
+            echo "## Automated Dataset Review Required"
+            echo ""
+            echo "The daily OpenDota check detected a patch, hero roster, ability, or verification change that requires manual review before updating shipped data."
+            echo ""
+            cat .tmp/data-check-report.md
+            echo ""
+            echo "### Review Checklist"
+            echo "- [ ] Review new/changed heroes in \`src/data/heroProfiles.ts\`"
+            echo "- [ ] Review ability interactions in \`src/data/mechanics.ts\`"
+            echo "- [ ] Update patch metadata in \`scripts/build-dataset.mjs\`, \`src/data/mechanics.test.ts\`, and \`docs/HANDOVER.md\`"
+            echo "- [ ] Run \`npm run data:update && npm run lint && npm test && npm run build && npm run build:draft\`"
+            if [ -f .tmp/verify-test.log ]; then
+              echo ""
+              echo "<details>"
+              echo "<summary>Test output (last 60 lines)</summary>"
+              echo ""
+              echo '```text'
+              tail -n 60 .tmp/verify-test.log || true
+              echo '```'
+              echo "</details>"
+            fi
+          } > .tmp/issue-body.md
+
+          EXISTING_ISSUE=$(gh issue list --state open --search '"[Data Update] Manual review required" in:title' --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_ISSUE" ]; then
+            gh issue comment "$EXISTING_ISSUE" --body-file .tmp/issue-body.md
+          else
+            gh issue create --title "$TITLE" --body-file .tmp/issue-body.md
+          fi

@@ -163,9 +163,8 @@ export function AnalysisPanel({
       <div className="analysis__meta">
         <span><SideBadge side={side} short /></span>
         <span>{sidePicks.length}/5 placed</span>
-        <span>Patch {DATASET.gamePatch}</span>
         <span>{context.rank === 'all' ? 'All ranks' : 'Bracket filter'}</span>
-        <button onClick={onOpenData}>Data &amp; method</button>
+        <button onClick={onOpenData}>Data &amp; limits</button>
       </div>
 
       <div className="advantage-mini">
@@ -184,7 +183,26 @@ export function AnalysisPanel({
         <p>{advantage.label}. Index, not win probability.</p>
       </div>
 
-      <div className="analysis-tabs" role="tablist" aria-label="Analysis sections">
+      <div
+        className="analysis-tabs"
+        role="tablist"
+        aria-label="Analysis sections"
+        onKeyDown={(event) => {
+          const index = TABS.findIndex((item) => item.id === tab);
+          if (index < 0) return;
+          let nextIndex = -1;
+          if (event.key === 'ArrowRight') nextIndex = (index + 1) % TABS.length;
+          else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + TABS.length) % TABS.length;
+          else if (event.key === 'Home') nextIndex = 0;
+          else if (event.key === 'End') nextIndex = TABS.length - 1;
+          if (nextIndex >= 0) {
+            event.preventDefault();
+            const nextTab = TABS[nextIndex].id;
+            setTab(nextTab);
+            document.getElementById(`analysis-tab-${nextTab}`)?.focus();
+          }
+        }}
+      >
         {TABS.map((item) => (
           <button
             key={item.id}
@@ -192,6 +210,7 @@ export function AnalysisPanel({
             role="tab"
             aria-selected={tab === item.id}
             aria-controls="analysis-body"
+            tabIndex={tab === item.id ? 0 : -1}
             className={tab === item.id ? 'is-active' : ''}
             onClick={() => setTab(item.id)}
           >
@@ -224,7 +243,11 @@ export function AnalysisPanel({
                 <strong>{side === 'radiant' ? 'Radiant' : 'Dire'}</strong>
               </div>
               <div className="position-pills" role="group" aria-label="Target position">
-                <button className={position === 0 ? 'is-active' : ''} onClick={() => onPositionChange(0)}>
+                <button
+                  className={position === 0 ? 'is-active' : ''}
+                  onClick={() => onPositionChange(0)}
+                  aria-pressed={position === 0}
+                >
                   Any
                 </button>
                 {([1, 2, 3, 4, 5] as Position[]).map((pos) => (
@@ -232,6 +255,7 @@ export function AnalysisPanel({
                     key={pos}
                     className={position === pos ? 'is-active' : ''}
                     onClick={() => onPositionChange(pos)}
+                    aria-pressed={position === pos}
                     title={POSITION_LABELS[pos]}
                   >
                     P{pos}
@@ -260,7 +284,15 @@ export function AnalysisPanel({
                     actionLabel={state.mode === 'captains' ? `Pick for ${side}` : side === 'radiant' ? 'Add to Radiant' : 'Add to Dire'}
                     onAction={() => onPick(pick.hero, side)}
                     disabledReason={
-                      teamFull ? 'Lineup full — adjust a slot on the board.' : undefined
+                      teamFull
+                        ? 'Lineup full — adjust a slot on the board.'
+                        : state.mode === 'captains'
+                          ? action
+                            ? 'Pick window closed — wait for this side’s pick turn.'
+                            : 'Draft complete — reset or undo to keep drafting.'
+                          : state.mode === 'allpick'
+                            ? 'Your side only — switch hero pool target to record enemy picks.'
+                            : undefined
                     }
                   />
                 ))}
@@ -454,18 +486,6 @@ export function AnalysisPanel({
           </div>
         ) : null}
       </div>
-
-      <footer className="analysis__footer">
-        <div>
-          <Icon name="info" size={14} />
-          <span>
-            {DATASET.gamePatch} · stats {DATASET.patch} rolling ·{' '}
-            {DATASET.totalMatchupGames.toLocaleString('en-US')} matchup games ·{' '}
-            {context.rank === 'all' ? 'all ranks' : 'bracket intent, all-rank evidence'}
-          </span>
-        </div>
-        <button onClick={onOpenData}>Read the limits</button>
-      </footer>
     </section>
   );
 }
@@ -558,25 +578,28 @@ function RecommendationCard({
         <div className="rec-details">
           <div className="rec-details__reasons">
             <h4>Reason chain</h4>
-            {recommendation.reasons.map((reason, index) => (
-              <div key={`${reason.kind}-${index}`} className="reason-row">
-                <span className={`reason-row__icon reason-row__icon--${reason.kind}`}>
-                  <Icon name={REASON_ICON[reason.kind]} size={13} />
-                </span>
-                <div>
-                  <span className="reason-row__kind">
-                    {REASON_LABEL[reason.kind]}
-                    {reason.evidence ? <EvidenceBadge evidence={reason.evidence} /> : null}
-                    {reason.confidence ? <ConfidenceBadge confidence={reason.confidence} compact /> : null}
+            {recommendation.reasons.map((reason, index) => {
+              const weight = Math.round(reason.weight * 10) / 10 || 0;
+              return (
+                <div key={`${reason.kind}-${index}`} className="reason-row">
+                  <span className={`reason-row__icon reason-row__icon--${reason.kind}`}>
+                    <Icon name={REASON_ICON[reason.kind]} size={13} />
                   </span>
-                  <p>{reason.text}</p>
+                  <div>
+                    <span className="reason-row__kind">
+                      {REASON_LABEL[reason.kind]}
+                      {reason.evidence ? <EvidenceBadge evidence={reason.evidence} /> : null}
+                      {reason.confidence ? <ConfidenceBadge confidence={reason.confidence} compact /> : null}
+                    </span>
+                    <p>{reason.text}</p>
+                  </div>
+                  <span className={`reason-row__weight ${weight >= 0 ? 'is-pos' : 'is-neg'}`}>
+                    {weight > 0 ? '+' : ''}
+                    {weight}
+                  </span>
                 </div>
-                <span className={`reason-row__weight ${reason.weight >= 0 ? 'is-pos' : 'is-neg'}`}>
-                  {reason.weight > 0 ? '+' : ''}
-                  {Math.round(reason.weight * 10) / 10}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {recommendation.counters.length ? (
@@ -718,7 +741,7 @@ function CompositionView({
   const composition = analysis.composition;
   const enemyComposition = enemyAnalysis.composition;
   const dimensions = composition.dimensions.filter((dimension) =>
-    ['initiation', 'disable', 'save', 'teamfight', 'burst', 'catch', 'frontline', 'sustain', 'scaling', 'lane', 'waveClear', 'objective', 'damageBalance'].includes(dimension.key),
+    ['initiation', 'disable', 'save', 'teamfight', 'burst', 'sustained', 'catch', 'frontline', 'sustain', 'scaling', 'lane', 'waveClear', 'objective', 'damageBalance'].includes(dimension.key),
   );
   const compare = (key: string) => enemyComposition.dimensions.find((dimension) => dimension.key === key)?.value ?? 0;
   return (

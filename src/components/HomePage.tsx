@@ -446,7 +446,7 @@ export function HomePage({
             <div>
               <Icon name="info" size={16} />
               <strong>All ranks only</strong>
-              <p>The bracket selector is honest about it: it lowers confidence instead of inventing splits.</p>
+              <p>No bracket split is shipped or simulated; every matchup read discloses its all-rank sample.</p>
             </div>
             <div>
               <Icon name="clock" size={16} />

@@ -1,0 +1,19 @@
+{
+  "name": "NaaB Smurf — Dota 2 Draft Lab",
+  "short_name": "NaaB Smurf",
+  "description": "Simulate Captains Mode, build both lineups, and inspect the matchup, mechanic, and composition evidence behind every pick.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#08090c",
+  "background_color": "#08090c",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

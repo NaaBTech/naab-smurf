@@ -158,11 +158,27 @@ export function PositionChip({ position, short = false }: { position: 1 | 2 | 3 
 }
 
 export function FitLabel({ hero, position }: { hero: Hero; position: 1 | 2 | 3 | 4 | 5 }) {
-  const affinity = heroProfile(hero).positions[position] ?? 0;
+  const positions = heroProfile(hero).positions;
+  const affinity = positions[position] ?? 0;
   const tone = affinity >= 0.7 ? 'natural' : affinity >= 0.4 ? 'viable' : 'off';
-  const label = tone === 'natural' ? 'Natural role' : tone === 'viable' ? 'Viable role' : 'Off-role';
+  const naturalRoles = (Object.entries(positions) as Array<[string, number]>)
+    .filter(([, weight]) => weight >= 0.5)
+    .sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]))
+    .slice(0, 2)
+    .map(([pos]) => `P${pos}`);
+  const roleHint =
+    tone === 'natural' || !naturalRoles.length
+      ? ''
+      : tone === 'off'
+        ? ` · usually ${naturalRoles.join('/')}`
+        : ` · best ${naturalRoles[0]}`;
+  const label =
+    tone === 'natural' ? 'Natural role' : tone === 'viable' ? `Viable role${roleHint}` : `Off-role${roleHint}`;
   return (
-    <span className={`fit-label fit-label--${tone}`} title={`Editorial position affinity: ${Math.round(affinity * 100)}%`}>
+    <span
+      className={`fit-label fit-label--${tone}`}
+      title={`Editorial position affinity: ${Math.round(affinity * 100)}%${naturalRoles.length ? ` (main: ${naturalRoles.join(', ')})` : ''}`}
+    >
       {label}
     </span>
   );

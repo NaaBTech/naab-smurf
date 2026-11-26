@@ -8,63 +8,69 @@ import { SiteFooter } from './SiteFooter';
 const LABELS = ['Telegram', 'Instagram', 'LinkedIn', 'X', 'GitHub'];
 
 describe('SiteFooter', () => {
-  it('shows all five platforms as clearly disabled controls while unconfigured', () => {
+  it('renders all five configured NaaB Tech social channels as secure external links', () => {
     const { container } = render(<SiteFooter onOpenLab={vi.fn()} onOpenData={vi.fn()} />);
     const row = screen.getByRole('list', { name: /NaaB Smurf social channels/i });
     expect(within(row).getAllByRole('listitem')).toHaveLength(5);
 
     for (const label of LABELS) {
-      const control = within(row).getByRole('button', { name: new RegExp(`${label} — coming soon`) });
-      expect(control).toBeDisabled();
-      expect(within(control).getByText('Soon')).toBeInTheDocument();
+      const link = within(row).getByRole('link', {
+        name: new RegExp(`^${label} — opens in a new tab$`, 'i'),
+      });
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link.getAttribute('rel')).toContain('noopener');
+      expect(link.getAttribute('rel')).toContain('noreferrer');
     }
-    // No anchor in the social row: an unconfigured channel never becomes a link.
-    expect(within(row).queryAllByRole('link')).toHaveLength(0);
-    expect(container.querySelectorAll('.social-link[href]')).toHaveLength(0);
+    expect(container.querySelectorAll('.social-link[href]')).toHaveLength(5);
+    expect(screen.getByText(/Official NaaB Tech/i)).toBeInTheDocument();
   });
 
-  it('renders a configured destination as a secure external link', () => {
-    render(
+  it('shows unconfigured channels as disabled controls instead of fake links', () => {
+    const { container } = render(
       <SiteFooter
         onOpenLab={vi.fn()}
         onOpenData={vi.fn()}
         socials={SITE.socials.map((link) =>
-          link.id === 'telegram' ? { ...link, url: 'https://t.me/example' } : link,
+          link.id === 'telegram' ? link : { ...link, url: '' },
         )}
       />,
     );
     const row = screen.getByRole('list', { name: /NaaB Smurf social channels/i });
     const link = within(row).getByRole('link', { name: /Telegram/i });
-    expect(link).toHaveAttribute('href', 'https://t.me/example');
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link.getAttribute('rel')).toContain('noopener');
-    expect(link.getAttribute('rel')).toContain('noreferrer');
-    // The other four stay disabled.
-    expect(within(row).getAllByRole('button')).toHaveLength(4);
+    expect(link).toHaveAttribute('href', 'https://t.me/NaaBTech');
+    const buttons = within(row).getAllByRole('button');
+    expect(buttons).toHaveLength(4);
+    for (const button of buttons) {
+      expect(button).toBeDisabled();
+      expect(within(button).getByText('Soon')).toBeInTheDocument();
+    }
+    expect(container.querySelectorAll('.social-link[href]')).toHaveLength(1);
+    expect(screen.getByText(/Unlinked buttons stay disabled/i)).toBeInTheDocument();
   });
 
-  it('prints a computed copyright and attributes NaaB Tech without a fake URL', () => {
+  it('prints a computed copyright and links NaaB Tech to its configured destination', () => {
     render(<SiteFooter onOpenLab={vi.fn()} onOpenData={vi.fn()} />);
     const year = new Date().getFullYear();
     expect(
       screen.getByText(`© ${year} NaaB Smurf. All rights reserved.`),
     ).toBeInTheDocument();
-    const powered = screen.getByText(/Powered by/i);
-    expect(powered).toHaveTextContent('NaaB Tech');
-    expect(powered.querySelector('a')).toBeNull();
+    const link = screen.getByRole('link', { name: 'NaaB Tech' });
+    expect(link).toHaveAttribute('href', 'https://naabtech.ir');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
   });
 
-  it('links NaaB Tech only when a destination is configured', () => {
+  it('attributes NaaB Tech as plain text when its URL is unset', () => {
     render(
       <SiteFooter
         onOpenLab={vi.fn()}
         onOpenData={vi.fn()}
-        parent={{ name: 'NaaB Tech', url: 'https://naab.example' }}
+        parent={{ name: 'NaaB Tech', url: '' }}
       />,
     );
-    const link = screen.getByRole('link', { name: 'NaaB Tech' });
-    expect(link).toHaveAttribute('href', 'https://naab.example');
-    expect(link.getAttribute('rel')).toContain('noopener');
+    const powered = screen.getByText(/Powered by/i);
+    expect(powered).toHaveTextContent('NaaB Tech');
+    expect(powered.querySelector('a')).toBeNull();
   });
 
   it('separates verified mechanics from the rolling statistical sample', () => {

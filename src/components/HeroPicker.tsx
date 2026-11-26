@@ -1,7 +1,8 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { HEROES, heroProfile } from '../data';
+import { rankCandidates, type AnalysisContext } from '../domain/analysis';
 import type { Attribute, Hero, Position, Side } from '../domain/types';
-import type { DraftState } from '../domain/draft';
+import { preferredPositionsFor, type DraftState } from '../domain/draft';
 import { ATTRIBUTE_META, InlineNote } from './Bits';
 import { Icon } from './Icon';
 import { assetHref } from '../lib/router';
@@ -14,6 +15,8 @@ type UsedState = 'picked' | 'banned';
 export function HeroPicker({
   state,
   activeSide,
+  context,
+  targetPosition,
   targetLabel,
   targetDetail,
   focusSignal,
@@ -22,6 +25,8 @@ export function HeroPicker({
 }: {
   state: DraftState;
   activeSide: Side;
+  context?: AnalysisContext;
+  targetPosition?: Position;
   targetLabel: string;
   targetDetail: string;
   focusSignal: number;
@@ -30,17 +35,20 @@ export function HeroPicker({
 }) {
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
-  const [attr, setAttr] = useState<'all' | Attribute>('all');
+  const [attr, setAttr] = useState<'any' | Attribute>('any');
   const [position, setPosition] = useState<0 | Position>(0);
   const [attack, setAttack] = useState<'all' | 'Melee' | 'Ranged'>('all');
   const [role, setRole] = useState('all');
   const [cmOnly, setCmOnly] = useState(false);
+  const [sortByFit, setSortByFit] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const lastFocus = useRef(0);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       event.preventDefault();
@@ -67,6 +75,15 @@ export function HeroPicker({
     return map;
   }, [state]);
 
+  const fitById = useMemo(() => {
+    if (!sortByFit) return null;
+    const ranked = rankCandidates(state, activeSide, context, {
+      position: position || targetPosition || null,
+      limit: HEROES.length,
+    });
+    return new Map(ranked.picks.map((item) => [item.hero.id, item.score]));
+  }, [sortByFit, state, activeSide, context, position, targetPosition]);
+
   const filtered = useMemo(() => {
     const needle = deferredQuery.trim().toLowerCase();
     return HEROES.filter((hero) => {
@@ -74,31 +91,42 @@ export function HeroPicker({
         const haystack = `${hero.name} ${hero.aliases.join(' ')}`.toLowerCase();
         if (!haystack.includes(needle)) return false;
       }
-      if (attr !== 'all' && hero.attr !== attr) return false;
+      if (attr !== 'any' && hero.attr !== attr) return false;
       if (attack !== 'all' && hero.attack !== attack) return false;
       if (role !== 'all' && !hero.roles.includes(role)) return false;
       if (position !== 0 && !heroProfile(hero).positions[position]) return false;
       if (cmOnly && !hero.cmEnabled) return false;
       return true;
-    }).sort((a, b) => a.name.localeCompare(b.name));
-  }, [deferredQuery, attr, attack, role, position, cmOnly]);
+    }).sort((a, b) => {
+      if (fitById) {
+        const scoreA = fitById.get(a.id) ?? -1;
+        const scoreB = fitById.get(b.id) ?? -1;
+        if (scoreB !== scoreA) return scoreB - scoreA;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [deferredQuery, attr, attack, role, position, cmOnly, fitById]);
 
   const hasFilters =
-    query.trim().length > 0 || attr !== 'all' || position !== 0 || attack !== 'all' || role !== 'all' || cmOnly;
+    query.trim().length > 0 || attr !== 'any' || position !== 0 || attack !== 'all' || role !== 'all' || cmOnly;
+  const advancedFilterCount =
+    (position !== 0 ? 1 : 0) + (attack !== 'all' ? 1 : 0) + (role !== 'all' ? 1 : 0) + (cmOnly ? 1 : 0);
   const clearFilters = () => {
     setQuery('');
-    setAttr('all');
+    setAttr('any');
     setPosition(0);
     setAttack('all');
     setRole('all');
     setCmOnly(false);
   };
 
-  const available = filtered.filter((hero) => !used.has(hero.id)).length;
+  const available = filtered.filter(
+    (hero) => !used.has(hero.id) && (state.mode !== 'captains' || hero.cmEnabled),
+  ).length;
   const cmCount = useMemo(() => HEROES.filter((hero) => hero.cmEnabled).length, []);
 
   return (
-    <section className="picker" aria-label="Hero picker">
+    <section className="picker" aria-label="Hero picker" data-filters-open={filtersOpen ? 'true' : 'false'}>
       <header className="picker__head">
         <div>
           <span className="eyebrow">Hero pool</span>
@@ -159,14 +187,21 @@ export function HeroPicker({
       </div>
 
       <div className="filter-attr" role="group" aria-label="Primary attribute">
-        <button className={attr === 'all' ? 'is-active' : ''} onClick={() => setAttr('all')}>
+        <button
+          className={attr === 'any' ? 'is-active' : ''}
+          onClick={() => setAttr('any')}
+          aria-pressed={attr === 'any'}
+        >
           All
         </button>
         {ATTRIBUTES.map((attribute) => (
           <button
             key={attribute}
-            className={`${attr === attribute ? 'is-active' : ''} attr-filter attr-filter--${attribute}`}
+            className={[attr === attribute ? 'is-active' : '', 'attr-filter', `attr-filter--${attribute}`]
+              .filter(Boolean)
+              .join(' ')}
             onClick={() => setAttr(attribute)}
+            aria-pressed={attr === attribute}
             title={ATTRIBUTE_META[attribute].label}
           >
             <i aria-hidden="true" />
@@ -207,11 +242,35 @@ export function HeroPicker({
       </div>
 
       <div className="filter-foot">
+        <button
+          type="button"
+          className={
+            filtersOpen || advancedFilterCount > 0
+              ? 'picker-filters-toggle text-button is-active'
+              : 'picker-filters-toggle text-button'
+          }
+          onClick={() => setFiltersOpen((v) => !v)}
+          aria-expanded={filtersOpen}
+        >
+          <Icon name="filter" size={12} />
+          Filters
+          {advancedFilterCount > 0 ? <b>{advancedFilterCount}</b> : null}
+        </button>
         <label className="switch">
           <input type="checkbox" checked={cmOnly} onChange={(event) => setCmOnly(event.target.checked)} />
           <span aria-hidden="true" />
           Captains Mode pool
         </label>
+        <button
+          type="button"
+          className={sortByFit ? 'text-button is-active' : 'text-button'}
+          onClick={() => setSortByFit((v) => !v)}
+          aria-pressed={sortByFit}
+          title="Sort hero grid by contextual Draft Fit for the current side"
+        >
+          <Icon name="spark" size={12} />
+          {sortByFit ? 'Fit order' : 'A–Z'}
+        </button>
         {hasFilters ? (
           <button className="text-button" onClick={clearFilters}>
             Clear filters
@@ -231,20 +290,34 @@ export function HeroPicker({
       <div className="hero-grid">
         {filtered.map((hero) => {
           const usedState = used.get(hero.id);
+          const cmBlocked = !usedState && state.mode === 'captains' && !hero.cmEnabled;
+          const naturalRoles = preferredPositionsFor(hero.id).slice(0, 2);
           return (
             <button
               key={hero.id}
               className={`hero-card${usedState ? ` is-${usedState}` : ''}`}
-              disabled={Boolean(usedState)}
-              onClick={() => onSelect(hero)}
-              title={`${hero.name} · ${hero.roles.join(', ')} · ${ATTRIBUTE_META[hero.attr].label} · ${hero.attack}`}
-              aria-label={`${hero.name}, ${ATTRIBUTE_META[hero.attr].label}, ${hero.attack}, ${hero.roles.join(', ')}${usedState ? `, already ${usedState}` : ''}`}
+              disabled={Boolean(usedState) || cmBlocked}
+              onClick={() => {
+                onSelect(hero);
+                if (query) setQuery('');
+              }}
+              title={`${hero.name} · Main ${naturalRoles.map((p) => `P${p}`).join('/')} · ${hero.roles.join(', ')} · ${ATTRIBUTE_META[hero.attr].label} · ${hero.attack}${cmBlocked ? ' (outside Captains Mode pool)' : ''}`}
+              aria-label={`${hero.name}, ${ATTRIBUTE_META[hero.attr].label}, ${hero.attack}, main ${naturalRoles.map((p) => `P${p}`).join('/')}, ${hero.roles.join(', ')}${usedState ? `, already ${usedState}` : cmBlocked ? ', outside Captains Mode pool' : ''}`}
             >
               <span className="hero-card__art">
                 <img src={assetHref(hero.portrait)} alt="" width="256" height="144" loading="lazy" decoding="async" />
                 <span className={`hero-card__attr hero-card__attr--${hero.attr}`} title={ATTRIBUTE_META[hero.attr].label}>
                   {ATTRIBUTE_META[hero.attr].short}
                 </span>
+                {fitById && !usedState && fitById.has(hero.id) ? (
+                  <span className="hero-card__fit" title={`Draft Fit ${fitById.get(hero.id)}`}>
+                    {fitById.get(hero.id)}
+                  </span>
+                ) : !usedState && naturalRoles.length ? (
+                  <span className="hero-card__roles" title={`Typical roles: ${naturalRoles.map((p) => `P${p}`).join(', ')}`}>
+                    {naturalRoles.map((p) => `P${p}`).join('/')}
+                  </span>
+                ) : null}
                 {usedState ? (
                   <span className="hero-card__state">
                     <Icon name={usedState === 'banned' ? 'ban' : 'check'} size={12} />
@@ -267,12 +340,11 @@ export function HeroPicker({
         </div>
       ) : null}
 
-      <p className="picker__footer">
-        Portraits: Valve. Hero data and aliases from OpenDota.{' '}
-        {cmCount === HEROES.length
-          ? `All ${HEROES.length} heroes are Captains Mode enabled in this patch.`
-          : `${cmCount} of ${HEROES.length} heroes are Captains Mode enabled in this patch.`}
-      </p>
+      {cmCount < HEROES.length ? (
+        <p className="picker__footer">
+          {cmCount} of {HEROES.length} heroes are enabled in Captains Mode in this patch.
+        </p>
+      ) : null}
     </section>
   );
 }
