@@ -2849,11 +2849,11 @@
 .rec-card .confidence { font-size: 7.5px; }
 
 @media (max-width: 720px) {
-  .mode-tabs button { font-size: 9.5px; }
-  .cselect--mini .cselect__trigger { height: 25px; min-height: 25px; font-size: 9px; }
-  .status-chip { height: 25px; font-size: 7.5px; }
+  .mode-tabs button { font-size: 9.5px; padding: 0 4px; }
+  .cselect--mini .cselect__trigger { height: 26px; min-height: 26px; font-size: 9px; }
+  .status-chip { height: 26px; font-size: 7.5px; }
   .lab-status__turn strong { font-size: 10.5px; }
-  .lab-status__turn span { font-size: 8.5px; }
+  .lab-status__turn span { display: none; }
   .pick-hero img { width: 60px; height: 34px; }
   .pick-hero strong { font-size: 11px; }
   .rec-name strong { font-size: 11.5px; }

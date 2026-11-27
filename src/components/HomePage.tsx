@@ -154,6 +154,22 @@ export function HomePage({
                 Explore Dota 2
               </a>
             </div>
+            {onOpenMeta || onOpenBlitz ? (
+              <div className="hero-tools" role="group" aria-label="Additional tools">
+                {onOpenMeta ? (
+                  <button type="button" className="btn btn--secondary btn--sm hero-tool" onClick={onOpenMeta}>
+                    <Icon name="chart" size={14} />
+                    Meta Snapshot
+                  </button>
+                ) : null}
+                {onOpenBlitz ? (
+                  <button type="button" className="btn btn--secondary btn--sm hero-tool" onClick={onOpenBlitz}>
+                    <Icon name="bolt" size={14} />
+                    Draft Blitz
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             <div className="hero-stats" aria-label="Dataset summary">
               <div>
                 <strong>{DATASET.heroCount}</strong>

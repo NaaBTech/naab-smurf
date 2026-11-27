@@ -62,6 +62,26 @@ describe('HomePage', () => {
     expect(screen.getByText(/All rights reserved/i)).toBeInTheDocument();
   });
 
+  it('routes Meta Snapshot and Draft Blitz directly from the homepage hero', async () => {
+    const user = userEvent.setup();
+    const onOpenMeta = vi.fn();
+    const onOpenBlitz = vi.fn();
+    const { container } = render(
+      <HomePage
+        onOpenLab={vi.fn()}
+        onOpenMeta={onOpenMeta}
+        onOpenBlitz={onOpenBlitz}
+        onOpenData={vi.fn()}
+      />,
+    );
+    const hero = container.querySelector('.home-hero') as HTMLElement;
+    expect(hero).not.toBeNull();
+    await user.click(within(hero).getByRole('button', { name: /Meta Snapshot/i }));
+    expect(onOpenMeta).toHaveBeenCalledTimes(1);
+    await user.click(within(hero).getByRole('button', { name: /Draft Blitz/i }));
+    expect(onOpenBlitz).toHaveBeenCalledTimes(1);
+  });
+
   it('renders a reduced-motion-safe static scene with the hero copy intact', () => {
     const { container } = render(<HomePage onOpenLab={vi.fn()} onOpenData={vi.fn()} />);
     const scene = container.querySelector('.hero-scene');

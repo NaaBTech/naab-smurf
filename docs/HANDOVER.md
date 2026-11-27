@@ -178,7 +178,7 @@ npm run data:update    # both
 
 `npm run data:build` writes a **new dataset ID from today's date**. If you regenerate, update the patch metadata block in `scripts/build-dataset.mjs` and the docs table above, then re-run tests.
 
-Verification conventions used in this repo: exact test count from the run (currently **145 tests in 19 files**, plus 0 lint warnings/errors across 64 files), real command exit codes, and browser checks against the *production build*, not the dev server.
+Verification conventions used in this repo: exact test count from the run (currently **146 tests in 19 files**, plus 0 lint warnings/errors across 64 files), real command exit codes, and browser checks against the *production build*, not the dev server.
 
 ---
 

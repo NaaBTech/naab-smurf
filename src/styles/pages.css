@@ -812,6 +812,10 @@
     grid-template-columns: 1fr;
   }
 
+  .blitz-modes .mode-card {
+    min-height: 0;
+  }
+
   .meta-row {
     grid-template-columns: 1fr;
     gap: 10px;
@@ -831,9 +835,85 @@
 }
 
 @media (max-width: 680px) {
+  .meta-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .meta-toolbar .side-switch {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .meta-search {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .meta-search kbd {
+    display: none;
+  }
+
+  .meta-positions {
+    display: flex;
+    width: 100%;
+  }
+
+  .meta-positions button {
+    flex: 1;
+    min-width: 0;
+    padding: 0 4px;
+  }
+
   .meta-attrs {
     min-width: 0;
     width: 100%;
+  }
+
+  .meta-attrs button {
+    min-width: 0;
+    padding: 0 6px;
+  }
+
+  .meta-toolbar__summary {
+    margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
+    padding-top: 2px;
+  }
+
+  .meta-row__stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+
+  .meta-stat {
+    min-width: 0;
+  }
+
+  .blitz-bests {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 10px;
+  }
+
+  .blitz-shortcuts {
+    display: none;
+  }
+
+  .blitz-start-row .btn,
+  .blitz-feedback .btn,
+  .review-row .btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 38px;
   }
 
   .blitz-anchor {
@@ -844,6 +924,11 @@
 
   .blitz-options {
     grid-template-columns: 1fr;
+  }
+
+  .blitz-option {
+    min-height: 62px;
+    padding: 8px 10px;
   }
 
   .blitz-option__key {
@@ -857,5 +942,47 @@
   .review-row {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+
+@media (max-width: 420px) {
+  .meta-row {
+    padding: 10px 11px;
+  }
+
+  .meta-row__hero {
+    gap: 9px;
+  }
+
+  .meta-rank {
+    width: 20px;
+    font-size: 10px;
+  }
+
+  .meta-row__hero img {
+    width: 60px;
+    height: 34px;
+  }
+
+  .blitz-hud {
+    gap: 10px;
+  }
+
+  .blitz-hud__stats {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+
+  .blitz-hud__stats > div {
+    align-items: flex-start;
+  }
+
+  .blitz-option img {
+    width: 68px;
+    height: 38px;
   }
 }

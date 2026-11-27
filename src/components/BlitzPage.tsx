@@ -302,7 +302,7 @@ export function BlitzPage({
                 Start Draft Blitz
                 <Icon name="arrowRight" size={17} />
               </button>
-              <span className="muted">
+              <span className="muted blitz-shortcuts">
                 Shortcuts: keys 1–4 pick · Space or Enter advances
               </span>
             </div>

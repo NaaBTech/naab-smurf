@@ -7,7 +7,7 @@
   top: 0;
   z-index: 45;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 16px;
   height: 60px;
@@ -17,6 +17,7 @@
   backdrop-filter: blur(18px) saturate(1.15);
 }
 .subpage-header .brand-button {
+  justify-self: start;
   padding-right: 14px;
   border-right: 1px solid var(--line);
 }
@@ -54,6 +55,7 @@
   color: var(--red-hi);
 }
 .subpage-header__actions {
+  justify-self: end;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -63,6 +65,14 @@
   .subpage-header {
     padding: 0 10px;
     gap: 8px;
+  }
+  .subpage-header .brand-button {
+    border-right: 0;
+    padding-right: 0;
+  }
+  .subpage-header .brand-lockup__mark {
+    width: 28px;
+    height: 20px;
   }
   .subpage-header .brand-lockup__text {
     display: none;
@@ -83,8 +93,6 @@
   }
   .subpage-header--lab .brand-button {
     grid-area: brand;
-    border-right: 0;
-    padding-right: 0;
   }
   .subpage-header--lab .subpage-header__actions {
     grid-area: actions;
@@ -97,6 +105,23 @@
   .subpage-header--lab .subpage-nav button {
     flex: 1;
     justify-content: center;
+    min-height: 28px;
+  }
+}
+
+@media (max-width: 380px) {
+  .subpage-header {
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .subpage-nav {
+    gap: 2px;
+    padding: 2px;
+  }
+  .subpage-nav button {
+    padding: 0 7px;
+    gap: 4px;
+    font-size: 9.5px;
     min-height: 28px;
   }
 }
