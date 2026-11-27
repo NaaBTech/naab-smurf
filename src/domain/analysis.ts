@@ -166,12 +166,14 @@ export function mechanicalCountersFor(hero: Hero, enemies: Hero[]): CounterEvide
       });
       continue;
     }
-    let best: { strength: number; ability: string; text: string } | null = null;
+    let best: { priority: number; strength: number; ability: string; text: string } | null = null;
     for (const rule of RULE_COUNTERS) {
       const trait = traitFor(hero, rule.trait);
       if (!trait?.ability || !hasVulnerability(enemy, rule.vulnerability)) continue;
-      if (!best || trait.strength > best.strength) {
+      const priority = trait.strength * 2 + rule.strength;
+      if (!best || priority > best.priority) {
         best = {
+          priority,
           strength: trait.strength,
           ability: trait.ability,
           text: rule.verb(trait.ability, enemy.name),
@@ -278,12 +280,14 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
       });
       continue;
     }
-    let best: { strength: number; label: string; detail: string; ability: string } | null = null;
+    let best: { priority: number; strength: number; label: string; detail: string; ability: string } | null = null;
     for (const rule of MODELED_SYNERGIES) {
       const forwardOwn = traitFor(hero, rule.a);
       const forwardPartner = traitFor(ally, rule.b);
-      if (forwardOwn?.ability && forwardPartner && (!best || forwardOwn.strength > best.strength)) {
+      const forwardPriority = forwardOwn ? forwardOwn.strength * 2 + rule.strength : 0;
+      if (forwardOwn?.ability && forwardPartner && (!best || forwardPriority > best.priority)) {
         best = {
+          priority: forwardPriority,
           strength: forwardOwn.strength,
           label: rule.label,
           detail: rule.detail(forwardOwn.ability, ally),
@@ -292,8 +296,10 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
       }
       const reverseOwn = traitFor(ally, rule.a);
       const reversePartner = traitFor(hero, rule.b);
-      if (reverseOwn?.ability && reversePartner && (!best || reverseOwn.strength > best.strength)) {
+      const reversePriority = reverseOwn ? reverseOwn.strength * 2 + rule.strength : 0;
+      if (reverseOwn?.ability && reversePartner && (!best || reversePriority > best.priority)) {
         best = {
+          priority: reversePriority,
           strength: reverseOwn.strength,
           label: rule.label,
           detail: rule.detail(reverseOwn.ability, hero),
@@ -305,8 +311,10 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
     // even when the save itself is not a damage combo.
     const ownSave = traitFor(hero, 'save');
     if (ownSave?.ability && (hasVulnerability(ally, 'greedyTiming') || hasVulnerability(ally, 'kitable'))) {
-      if (!best || ownSave.strength >= best.strength) {
+      const priority = ownSave.strength * 2 + 2;
+      if (!best || priority >= best.priority) {
         best = {
+          priority,
           strength: Math.max(ownSave.strength, 2),
           label: 'Save for a vulnerable core',
           detail: `${ownSave.ability} gives ${ally.name} a recovery window when the core is caught out.`,
@@ -316,8 +324,10 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
     }
     const allySave = traitFor(ally, 'save');
     if (allySave?.ability && (hasVulnerability(hero, 'greedyTiming') || hasVulnerability(hero, 'kitable'))) {
-      if (!best || allySave.strength >= best.strength) {
+      const priority = allySave.strength * 2 + 2;
+      if (!best || priority >= best.priority) {
         best = {
+          priority,
           strength: Math.max(allySave.strength, 2),
           label: 'Save for a vulnerable core',
           detail: `${allySave.ability} gives ${hero.name} a recovery window when the core is caught out.`,
@@ -1227,6 +1237,12 @@ export function draftAdvantage(state: DraftState, _context: AnalysisContext = DE
     const keys = ['initiation', 'disable', 'save', 'teamfight', 'waveClear', 'frontline', 'sustain', 'scaling'];
     const compAvg =
       keys.reduce((sum, key) => sum + (comp.find((dimension) => dimension.key === key)?.value ?? 0), 0) / keys.length;
+    // Scale partial lineups around the neutral 50 baseline so placing 1–4 heroes
+    // never drops below an empty 0-hero team; at 5 heroes this equals pure compAvg.
+    const compScore =
+      heroes.length < 5
+        ? clamp(50 + compAvg - 50 * Math.pow(heroes.length / 5, 0.55), 0, 100)
+        : compAvg;
     let matchupPoints = 0;
     let matchupCount = 0;
     for (const hero of heroes) {
@@ -1250,7 +1266,7 @@ export function draftAdvantage(state: DraftState, _context: AnalysisContext = DE
       }
     }
     const synergyIndex = clamp(50 + (synergyPairs > 0 ? synergyPoints / synergyPairs : 0) * 1.8, 0, 100);
-    return Math.round(compAvg * 0.45 + matchupIndex * 0.35 + synergyIndex * 0.2);
+    return Math.round(compScore * 0.45 + matchupIndex * 0.35 + synergyIndex * 0.2);
   };
   const radiant = indexFor(radiantHeroes);
   const dire = indexFor(direHeroes);

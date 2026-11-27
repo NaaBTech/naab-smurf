@@ -329,4 +329,35 @@ describe('LabPage', () => {
     expect(screen.getByRole('heading', { name: /Phase 1 · Revealed picks/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ranked All Pick' })).toHaveAttribute('aria-pressed', 'true');
   });
+
+  it('targets and places revealed All Pick heroes into the clicked position row', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness initial={createDraftState('allpick', 'radiant')} notify={vi.fn()} />);
+
+    const direTeam = container.querySelector('.team--dire') as HTMLElement;
+    const midRow = within(direTeam).getByRole('button', { name: /Add mid/i });
+    await user.click(midRow);
+
+    expect(midRow.className).toContain('is-target');
+    expect(screen.getByText(/Add revealed pick · Dire · Mid/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Abaddon, Universal/i }));
+    expect(within(direTeam).getByRole('button', { name: /Target dire Mid: Abaddon/i })).toBeInTheDocument();
+  });
+
+  it('stops an active Captains Mode practice timer when resetting the draft', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={createDraftState('captains', 'radiant')} notify={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: /Abaddon, Universal/i }));
+    const timerBtn = await screen.findByRole('button', { name: /Practice timer/i });
+    await user.click(timerBtn);
+    expect(screen.getByRole('button', { name: /Res 2:10/i })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'Reset draft' }));
+    expect(screen.getByRole('heading', { name: /Turn 1 · Radiant ban/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Axe,/i }));
+    expect(await screen.findByRole('button', { name: /Practice timer/i })).toHaveAttribute('aria-pressed', 'false');
+  });
 });

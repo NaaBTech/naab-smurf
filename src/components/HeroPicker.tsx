@@ -62,7 +62,10 @@ export function HeroPicker({
     if (!focusSignal || focusSignal === lastFocus.current) return;
     lastFocus.current = focusSignal;
     searchRef.current?.focus();
-    searchRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const reducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    searchRef.current?.scrollIntoView({ block: 'center', behavior: reducedMotion ? 'auto' : 'smooth' });
   }, [focusSignal]);
 
   const used = useMemo(() => {

@@ -57,8 +57,9 @@ Runtime dependencies are only `react` and `react-dom`. Everything else is a dev 
 | Hero roster and profile lookup | `src/data/heroes.ts` |
 | Dataset access (matchups, meta) | `src/data/index.ts` |
 | Homepage-safe dataset slice | `src/data/dataset.ts` |
-| App shell, route boot, legacy hash migration, local restore | `src/App.tsx` |
+| App shell, route boot, legacy hash migration | `src/App.tsx` |
 | History routes, base path, legacy redirect | `src/lib/router.ts` |
+| Lazy Draft Lab route, local restore, mode URL sync | `src/components/LabShell.tsx` |
 | Brand copy, socials, NaaB Tech attribution, nav | `src/config/site.ts` |
 | Lab layout, mode tabs, picker targeting, mobile tabs | `src/components/LabPage.tsx` |
 | Board, turn rail, sides, positions, advantage bar | `src/components/DraftBoard.tsx` |
@@ -129,8 +130,11 @@ src/styles/                 tokens, base, home, lab CSS
 src/test/setup.ts           jsdom shims (geometry, rAF, matchMedia)
 scripts/fetch-data.mjs      resumable OpenDota + Steam CDN fetch into data/cache
 scripts/build-dataset.mjs   validated compact dataset into src/data/generated
+scripts/check-data-update.mjs daily lightweight OpenDota change check for CI
 src/components/AppErrorBoundary.tsx  render-error recovery screen (no blank page)
-public/                     favicon.svg, og-cover.png, robots.txt, .htaccess, heroes/ (127 + icons)
+public/                     favicon.svg, og-cover.png, robots.txt, site.webmanifest, .htaccess, heroes/ (127 + icons)
+.github/workflows/          CI, security scans, CodeQL, release drafter, daily data check
+SECURITY.md                 static-site vulnerability disclosure policy
 docs/                       design, research, architecture, deployment, testing, this file
 screenshots/                captured production-build views referenced by docs
 ```
@@ -165,7 +169,7 @@ npm run data:update    # both
 
 `npm run data:build` writes a **new dataset ID from today's date**. If you regenerate, update the patch metadata block in `scripts/build-dataset.mjs` and the docs table above, then re-run tests.
 
-Verification conventions used in this repo: exact test count from the run (currently **96 tests in 13 files**, plus 0 lint warnings/errors across 50 files), real command exit codes, and browser checks against the *production build*, not the dev server.
+Verification conventions used in this repo: exact test count from the run (currently **129 tests in 14 files**, plus 0 lint warnings/errors across 53 files), real command exit codes, and browser checks against the *production build*, not the dev server.
 
 ---
 
@@ -174,7 +178,7 @@ Verification conventions used in this repo: exact test count from the run (curre
 The production target is `https://your-domain.com/draft/` on shared hosting. Full guide: [deployment-shared-hosting.md](deployment-shared-hosting.md). Short version:
 
 1. `npm run build:draft` (base `/draft/`; plain `npm run build` is only for a dedicated domain root). Optionally prefix `VITE_SITE_URL=https://your-domain.com` so `og:image`/`twitter:image` become absolute URLs instead of `/draft/og-cover.png`.
-2. Upload the **contents** of `dist/` (not the folder) to `public_html/draft/`: `.htaccess`, `index.html`, `favicon.svg`, `og-cover.png`, `assets/`, `heroes/`.
+2. Upload the **contents** of `dist/` (not the folder) to `public_html/draft/`: `.htaccess`, `index.html`, `favicon.svg`, `og-cover.png`, `robots.txt`, `site.webmanifest`, `assets/`, `heroes/`.
 3. Open `https://your-domain.com/draft/` — with the trailing slash — and `https://your-domain.com/draft/lab` for the lab.
 
 The base path is part of the build (`vite.config.ts` reads `VITE_BASE`, `build:draft` passes `--base=/draft/`), and the router derives its own base from `import.meta.env.BASE_URL`. Asset URLs are absolute (`/draft/assets/…`) on purpose: relative URLs 404 on a refresh at `/draft/lab`. Routing is history-based, so `public/.htaccess` (copied into `dist/`) must ship with the build: it sets `DirectoryIndex`, `Options -MultiViews`, a file/directory passthrough and a scoped `RewriteRule . index.html` with `RewriteBase /draft/`, plus `no-cache` for the shell. Without it, `/draft/lab` works in-app but 404s on refresh.

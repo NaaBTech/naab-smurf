@@ -63,6 +63,7 @@ describe('site configuration', () => {
     expect(htaccess).toMatch(/^\s*RewriteBase\s+\/draft\/\s*$/m);
     expect(htaccess).toContain('RewriteRule . index.html [L]');
     expect(htaccess).toContain('Content-Security-Policy');
+    expect(htaccess).toContain('RedirectMatch 404 (\\.(bak|swp|log)|~)$');
     expect(htaccess).not.toContain('([a-z0-9]{4000,})');
   });
 });

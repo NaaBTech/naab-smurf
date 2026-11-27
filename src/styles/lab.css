@@ -2888,6 +2888,13 @@
   .rec-card {
     padding: 8px;
   }
+  .known-bans {
+    flex-direction: column;
+  }
+  .known-bans__list {
+    max-width: 100%;
+    justify-content: flex-start;
+  }
   .rec-actions .btn {
     font-size: 7.5px;
   }
@@ -2901,6 +2908,9 @@
 }
 
 @media (max-width: 420px) {
+  .picker-target {
+    flex-wrap: wrap;
+  }
   .hero-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -3020,11 +3030,15 @@
 
 @media (max-width: 720px) {
   .mode-tabs button { font-size: 9.5px; }
+  .mini-select select { height: 25px; min-height: 25px; font-size: 9px; }
+  .status-chip { height: 25px; font-size: 7.5px; }
   .lab-status__turn strong { font-size: 10.5px; }
   .lab-status__turn span { font-size: 8.5px; }
+  .pick-hero img { width: 60px; height: 34px; }
   .pick-hero strong { font-size: 11px; }
   .rec-name strong { font-size: 11.5px; }
   .rec-main { font-size: 10px; }
+  .rec-actions .btn { font-size: 8px; min-height: 27px; }
   .analysis-tabs button { font-size: 8px; }
   .turn-rail {
     display: grid;

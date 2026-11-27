@@ -278,4 +278,16 @@ describe('Draft Advantage', () => {
     expect(roleReason?.text).toMatch(/Off-role Mid/i);
     expect(roleReason!.weight).toBeLessThan(0);
   });
+
+  it('does not hand a phantom Draft Advantage to an empty 0-hero team after one pick', () => {
+    const onePick = quickDraft(['abaddon'], []);
+    const advAbaddon = draftAdvantage(onePick, context);
+    expect(advAbaddon.radiant).toBeGreaterThanOrEqual(45);
+    expect(advAbaddon.leader).not.toBe('dire');
+
+    const oneUtilityPick = quickDraft(['mars'], []);
+    const advMars = draftAdvantage(oneUtilityPick, context);
+    expect(advMars.radiant).toBeGreaterThanOrEqual(48);
+    expect(advMars.leader).not.toBe('dire');
+  });
 });

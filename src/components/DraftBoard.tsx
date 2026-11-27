@@ -59,7 +59,7 @@ export function DraftBoard({
 }: {
   state: DraftState;
   activeTarget: Target | null;
-  onFocusSlot: (side: Side, slot: number, position?: Position) => void;
+  onFocusSlot: (side: Side, slot?: number, position?: Position) => void;
   onOpenPicker: () => void;
   onRemove: (side: Side, heroId: number) => void;
   onPosition: (side: Side, heroId: number, position: Position) => void;
@@ -79,12 +79,12 @@ export function DraftBoard({
   const actionSide = action?.side ?? null;
 
   useEffect(() => {
-    if (state.mode !== 'captains' || !actionSide) {
+    const isFreshDraft = state.cmTurn === 0 && state.log.length === 0;
+    if (state.mode !== 'captains' || !actionSide || isFreshDraft) {
       setTimerOn(false);
       if (state.mode !== 'captains') return;
     }
     const freshTurn = actionPhase ? cmTurnSeconds(actionPhase) : 0;
-    const isFreshDraft = state.cmTurn === 0 && state.log.length === 0;
     setClock((curr) => ({
       turn: freshTurn,
       radiant: isFreshDraft ? CM_TIMERS.reserveSeconds : curr.radiant,
@@ -324,7 +324,7 @@ function TeamPanel({
   side: Side;
   state: DraftState;
   activeTarget: Target | null;
-  onFocusSlot: (side: Side, slot: number, position?: Position) => void;
+  onFocusSlot: (side: Side, slot?: number, position?: Position) => void;
   onOpenPicker: () => void;
   onRemove: (side: Side, heroId: number) => void;
   onPosition: (side: Side, heroId: number, position: Position) => void;
@@ -347,8 +347,7 @@ function TeamPanel({
   const isActive = (slot: number) => activeTarget?.side === side && activeTarget.slot === slot;
   const targetIsEmpty =
     activeTarget?.side === side &&
-    activeTarget.slot !== undefined &&
-    !team.picks[activeTarget.slot];
+    (activeTarget.slot === undefined ? activeTarget.position !== undefined : !team.picks[activeTarget.slot]);
 
   return (
     <div className={`team team--${side}`}>
@@ -395,7 +394,7 @@ function TeamPanel({
                     const empty = team.picks.findIndex((pick) => pick === null);
                     if (empty >= 0) onFocusSlot(side, empty, position);
                   } else if (state.mode === 'allpick') {
-                    onFocusSlot(side, 0, position);
+                    onFocusSlot(side, undefined, position);
                   } else {
                     onOpenPicker();
                   }

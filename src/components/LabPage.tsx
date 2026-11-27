@@ -86,6 +86,7 @@ export function LabPage({
   // your own identity so switching who you are recording does not change which
   // side the assistant recommends for.
   const [rapTarget, setRapTarget] = useState<Side>('radiant');
+  const [rapTargetPos, setRapTargetPos] = useState<{ side: Side; position: Position } | null>(null);
   const [focusSignal, setFocusSignal] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
   const [banEntry, setBanEntry] = useState(false);
@@ -122,13 +123,18 @@ export function LabPage({
       return;
     }
     const userRole =
-      state.mode === 'allpick' && analysisSide === state.allPick.userSide
-        ? state.allPick.userPosition
+      state.mode === 'allpick'
+        ? rapTargetPos?.side === analysisSide
+          ? rapTargetPos.position
+          : analysisSide === state.allPick.userSide
+            ? state.allPick.userPosition
+            : nextOpenRole
         : nextOpenRole;
     setPosition(userRole);
-  }, [analysisSide, state.mode, state.cmTurn, state.allPick.userSide, state.allPick.userPosition, nextOpenRole, target]);
+  }, [analysisSide, state.mode, state.cmTurn, state.allPick.userSide, state.allPick.userPosition, nextOpenRole, target, rapTargetPos]);
 
   useEffect(() => {
+    if (state.mode !== 'allpick') setRapTargetPos(null);
     if (state.mode !== 'quick') {
       setTarget(null);
       setBanEntry(false);
@@ -160,15 +166,23 @@ export function LabPage({
 
   const targetPick = state.mode === 'quick' && target ? state[target.side].picks[target.slot] : null;
   const targetPosition = target?.position ?? (targetPick?.position as Position | undefined) ?? 1;
+  const rapExplicitPosition =
+    state.mode === 'allpick' &&
+    rapTargetPos?.side === activeSide &&
+    openPositions(state, activeSide).includes(rapTargetPos.position)
+      ? rapTargetPos.position
+      : undefined;
   const pickerTargetPosition: Position | undefined =
     state.mode === 'quick'
       ? target?.locked
         ? target.position
         : targetPick?.position
-      : state.mode === 'allpick' &&
-          activeSide === state.allPick.userSide &&
+      : state.mode === 'allpick'
+        ? rapExplicitPosition ??
+          (activeSide === state.allPick.userSide &&
           openPositions(state, activeSide).includes(state.allPick.userPosition)
-        ? state.allPick.userPosition
+            ? state.allPick.userPosition
+            : undefined)
         : undefined;
 
   const totalPicks = getTeamPicks(state, 'radiant').length + getTeamPicks(state, 'dire').length;
@@ -191,7 +205,9 @@ export function LabPage({
                 : `${activeSide === 'radiant' ? 'Radiant' : 'Dire'} lineup full`
         : banEntry
           ? 'Record a known system ban'
-          : `Add revealed pick · ${rapTarget === 'radiant' ? 'Radiant' : 'Dire'}`;
+          : rapExplicitPosition
+            ? `Add revealed pick · ${rapTarget === 'radiant' ? 'Radiant' : 'Dire'} · ${POSITION_LABELS[rapExplicitPosition]}`
+            : `Add revealed pick · ${rapTarget === 'radiant' ? 'Radiant' : 'Dire'}`;
 
   const targetDetail =
     state.mode === 'captains'
@@ -217,6 +233,7 @@ export function LabPage({
       event.preventDefault();
       if (apply({ type: event.shiftKey ? 'redo' : 'undo' })) {
         setTarget(null);
+        setRapTargetPos(null);
         notify(event.shiftKey ? 'Redid the draft action.' : 'Undid the last draft action.', 'info');
       }
     };
@@ -229,6 +246,7 @@ export function LabPage({
     if (apply({ type: 'setMode', mode })) {
       setMobileTab('board');
       setTarget(null);
+      setRapTargetPos(null);
       notify(
         `${MODES.find((item) => item.id === mode)?.label} loaded. Previous draft is available via Undo.`,
         'info',
@@ -308,12 +326,13 @@ export function LabPage({
       notify('Five revealed picks are already placed on that side.', 'warn');
       return;
     }
-    // Reuse the player's declared role on their own team when that position is
-    // still free; the engine falls back to the hero's natural position when it
-    // is occupied. Enemy picks use their editorial natural position.
-    const position = side === state.allPick.userSide ? state.allPick.userPosition : undefined;
+    // Use the tapped empty role row if present; otherwise reuse the player's
+    // declared role on their own team (when free) or let enemy picks auto-fit.
+    const explicitPos = rapTargetPos?.side === side ? rapTargetPos.position : undefined;
+    const position = explicitPos ?? (side === state.allPick.userSide ? state.allPick.userPosition : undefined);
     const ok = apply({ type: 'pick', side, heroId: hero.id, position });
     if (ok) {
+      setRapTargetPos(null);
       notify(`${hero.name} added to ${side === 'radiant' ? 'Radiant' : 'Dire'} revealed picks.`, 'success');
       setMobileTab('board');
     }
@@ -337,21 +356,25 @@ export function LabPage({
     }
     if (state.mode === 'allpick') {
       setRapTarget(side);
+      setRapTargetPos(null);
       setAnalysisSide(side);
     }
   };
 
-  const handleFocusSlot = (side: Side, slot: number, slotPosition?: Position) => {
+  const handleFocusSlot = (side: Side, slot?: number, slotPosition?: Position) => {
     if (state.mode === 'quick') {
-      const pick = state[side].picks[slot];
-      const nextPos = pick?.position ?? slotPosition ?? ((slot + 1) as Position);
-      setTarget({ side, slot, position: nextPos, locked: Boolean(pick || slotPosition) });
+      const targetSlot = slot ?? 0;
+      const pick = state[side].picks[targetSlot];
+      const nextPos = pick?.position ?? slotPosition ?? ((targetSlot + 1) as Position);
+      setTarget({ side, slot: targetSlot, position: nextPos, locked: Boolean(pick || slotPosition) });
       setAnalysisSide(side);
       openPicker();
       return;
     }
     if (state.mode === 'allpick') {
+      setBanEntry(false);
       setRapTarget(side);
+      setRapTargetPos(slotPosition ? { side, position: slotPosition } : null);
       setAnalysisSide(side);
       openPicker();
       return;
@@ -407,6 +430,7 @@ export function LabPage({
             onClick={() => {
               if (apply({ type: 'undo' })) {
                 setTarget(null);
+                setRapTargetPos(null);
                 notify('Undid the last draft action.', 'info');
               }
             }}
@@ -421,6 +445,7 @@ export function LabPage({
             onClick={() => {
               if (apply({ type: 'redo' })) {
                 setTarget(null);
+                setRapTargetPos(null);
                 notify('Redid the draft action.', 'info');
               }
             }}
@@ -442,6 +467,7 @@ export function LabPage({
                 setTarget(null);
                 setAnalysisSide(state.mode === 'captains' ? state.firstPick : 'radiant');
                 setRapTarget('radiant');
+                setRapTargetPos(null);
                 setBanEntry(false);
                 setMobileTab('board');
                 notify('Draft reset. Undo restores the previous state.', 'info');
@@ -474,6 +500,7 @@ export function LabPage({
                     const side = event.target.value as Side;
                     if (apply({ type: 'rapConfig', userSide: side })) {
                       setRapTarget(side);
+                      setRapTargetPos(null);
                       setAnalysisSide(side);
                     }
                   }}
@@ -497,7 +524,10 @@ export function LabPage({
               </label>
               <button
                 className={banEntry ? 'status-chip status-chip--button is-active' : 'status-chip status-chip--button'}
-                onClick={() => setBanEntry((value) => !value)}
+                onClick={() => {
+                  setRapTargetPos(null);
+                  setBanEntry((value) => !value);
+                }}
                 title={`Up to ${RAP_BAN_TOTAL} known bans can be recorded`}
               >
                 <Icon name="ban" size={12} />
@@ -651,7 +681,7 @@ export function LabPage({
         <div className="lab-col lab-col--board" data-active={mobileTab === 'board'}>
           <DraftBoard
             state={state}
-            activeTarget={target}
+            activeTarget={state.mode === 'allpick' ? rapTargetPos : target}
             onFocusSlot={handleFocusSlot}
             onOpenPicker={openPicker}
             onRemove={(side, heroId) => {
@@ -689,7 +719,10 @@ export function LabPage({
             onSideChange={(nextSide) => {
               setAnalysisSide(nextSide);
               if (state.mode === 'quick') setTarget(firstTarget(state, nextSide));
-              else if (state.mode === 'allpick') setRapTarget(nextSide);
+              else if (state.mode === 'allpick') {
+                setRapTarget(nextSide);
+                setRapTargetPos(null);
+              }
             }}
             context={context}
             position={position}

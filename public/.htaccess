@@ -32,8 +32,7 @@ Options -Indexes
 RedirectMatch 404 /\.git
 RedirectMatch 404 /\.env(\.|$)
 RedirectMatch 404 /\.DS_Store$
-RedirectMatch 404 /(\.bak|~|\.swp)$
-RedirectMatch 404 /\.log$
+RedirectMatch 404 (\.(bak|swp|log)|~)$
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
