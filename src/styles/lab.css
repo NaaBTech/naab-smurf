@@ -3,40 +3,21 @@
   padding-bottom: 0;
 }
 
-.lab-header {
-  position: sticky;
-  top: 0;
-  z-index: 45;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 18px;
-  height: 60px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--line);
-  background: rgba(8, 10, 14, 0.92);
-  backdrop-filter: blur(18px) saturate(1.15);
-}
-.lab-header .brand-button {
-  padding-right: 14px;
-  border-right: 1px solid var(--line);
-}
-
 .mode-tabs {
-  justify-self: center;
   display: flex;
   gap: 2px;
-  padding: 3px;
+  padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.22);
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.24);
+  flex: none;
 }
 .mode-tabs button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
+  gap: 5px;
+  height: 27px;
+  padding: 0 10px;
   border-radius: 5px;
   color: var(--faint);
   font-size: 10px;
@@ -48,9 +29,9 @@
   color: var(--text-2);
 }
 .mode-tabs button.is-active {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(226, 57, 76, 0.14);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(226, 57, 76, 0.32);
 }
 .mode-tabs button.is-active .icon {
   color: var(--red-hi);
@@ -79,13 +60,27 @@
   top: 60px;
   z-index: 40;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  justify-content: space-between;
+  gap: 8px 14px;
   min-height: 47px;
   padding: 7px 16px;
   border-bottom: 1px solid var(--line);
   background: rgba(9, 11, 16, 0.9);
   backdrop-filter: blur(14px);
+}
+.lab-status__left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.lab-status__divider {
+  width: 1px;
+  height: 20px;
+  flex: none;
+  background: var(--line);
 }
 .lab-status__turn {
   display: flex;
@@ -143,7 +138,7 @@
 .mini-select {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   flex: none;
 }
 .mini-select > span {
@@ -153,55 +148,6 @@
   text-transform: uppercase;
   color: var(--faint);
   white-space: nowrap;
-}
-.mini-select select {
-  width: auto;
-  height: 27px;
-  min-height: 27px;
-  padding: 0 21px 0 7px;
-  border-radius: 5px;
-  background-color: rgba(255, 255, 255, 0.025);
-  background-position: calc(100% - 11px) 11px, calc(100% - 7px) 11px;
-  font-size: 9.5px;
-  color: var(--text-2);
-}
-.status-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 27px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  color: var(--muted);
-  font-size: 8.5px;
-  white-space: nowrap;
-}
-.status-chip--button:hover {
-  border-color: var(--line-2);
-  color: var(--text-2);
-  background: rgba(255, 255, 255, 0.03);
-}
-.status-chip--button.is-active {
-  border-color: rgba(226, 57, 76, 0.45);
-  background: var(--red-wash);
-  color: var(--red-hi);
-}
-/* Version disclosure: mechanics and statistics are different axes, so they get
-   separate, permanent chips instead of a patch <select>. */
-.status-chip--verified {
-  border-color: rgba(86, 214, 160, 0.22);
-  background: rgba(86, 214, 160, 0.055);
-  color: #9fe0c2;
-}
-.status-chip--verified .icon {
-  color: var(--good);
-}
-.status-chip--dataset {
-  color: var(--faint);
-}
-.status-chip__more {
-  color: var(--faint);
 }
 
 .share-notice {
@@ -390,85 +336,6 @@
 .picker-target .side-switch {
   flex: none;
   border-color: rgba(255, 255, 255, 0.08);
-}
-
-.picker-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  margin-top: 9px;
-}
-.picker-search > .icon {
-  position: absolute;
-  left: 9px;
-  color: var(--faint);
-  pointer-events: none;
-}
-.picker-search input {
-  height: 35px;
-  padding: 0 29px 0 30px;
-  font-size: 11px;
-}
-.picker-search > button {
-  position: absolute;
-  right: 5px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  color: var(--faint);
-  padding: 0;
-}
-.picker-search kbd {
-  position: absolute;
-  right: 8px;
-}
-
-.filter-attr {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 3px;
-  margin-top: 8px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.18);
-}
-.filter-attr button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  height: 24px;
-  border-radius: 4px;
-  color: var(--faint);
-  font-size: 8px;
-  font-weight: 650;
-  letter-spacing: 0.03em;
-  transition: background 0.15s var(--ease), color 0.15s var(--ease);
-}
-.filter-attr button:hover {
-  color: var(--text-2);
-}
-.filter-attr button.is-active {
-  background: rgba(255, 255, 255, 0.075);
-  color: var(--text);
-}
-.filter-attr button i {
-  width: 5px;
-  height: 5px;
-  border-radius: 1px;
-  background: currentColor;
-}
-.attr-filter--str { --attr-color: #e57565; }
-.attr-filter--agi { --attr-color: #7dce8e; }
-.attr-filter--int { --attr-color: #7fb7f3; }
-.attr-filter--all { --attr-color: #d2a7ef; }
-.attr-filter i { color: var(--attr-color); }
-.filter-attr .attr-filter.is-active {
-  color: var(--attr-color);
-  background: rgba(255, 255, 255, 0.075);
 }
 
 .filter-selects {
@@ -1399,37 +1266,9 @@
   flex-direction: column;
   gap: 1px;
 }
-.toolbar-label {
-  font-size: 7px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
 .picks-toolbar strong {
   font-size: 10.5px;
   font-weight: 550;
-}
-.position-pills {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-}
-.position-pills button {
-  width: 25px;
-  height: 21px;
-  border-radius: 3px;
-  color: var(--faint);
-  font-size: 7.5px;
-  font-weight: 600;
-}
-.position-pills button:hover {
-  color: var(--text-2);
-}
-.position-pills button.is-active {
-  background: rgba(226, 57, 76, 0.16);
-  color: var(--red-hi);
 }
 .analysis-disclaimer {
   color: var(--faint);
@@ -2493,36 +2332,6 @@
   .lab {
     padding-bottom: 70px;
   }
-  .lab-header {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    grid-template-areas:
-      'brand actions'
-      'modes modes';
-    height: auto;
-    padding: 7px 11px 6px;
-    gap: 6px;
-  }
-  .lab-header .brand-button {
-    grid-area: brand;
-    justify-self: start;
-    border-right: 0;
-    padding-right: 0;
-  }
-  .mode-tabs {
-    grid-area: modes;
-    justify-self: stretch;
-    display: flex;
-    overflow-x: auto;
-  }
-  .mode-tabs button {
-    flex: 1;
-    justify-content: center;
-    height: 28px;
-  }
-  .lab-actions {
-    grid-area: actions;
-  }
   .lab-actions .btn span {
     display: none;
   }
@@ -2537,6 +2346,23 @@
     gap: 6px;
     padding: 8px 12px;
     min-height: 0;
+  }
+  .lab-status__left {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .lab-status__divider {
+    display: none;
+  }
+  .mode-tabs {
+    display: flex;
+    overflow-x: auto;
+  }
+  .mode-tabs button {
+    flex: 1;
+    justify-content: center;
+    height: 28px;
   }
   .lab-status__meta {
     margin-left: 0;
@@ -2708,13 +2534,7 @@
 }
 
 @media (max-width: 720px) {
-  .lab-header {
-    padding: 6px 9px;
-  }
-  .lab-header .brand-lockup__text {
-    display: none;
-  }
-  .lab-header .brand-lockup__mark {
+  .subpage-header--lab .brand-lockup__mark {
     width: 30px;
     height: 21px;
   }
@@ -2769,7 +2589,7 @@
     width: 5px;
     height: 12px;
   }
-  .mini-select select {
+  .cselect--mini .cselect__trigger {
     height: 25px;
     min-height: 25px;
     font-size: 9px;
@@ -2935,8 +2755,8 @@
   .rec-badges .rec-badge {
     font-size: 6.5px;
   }
-  .pick-controls .position-select select {
-    width: 45px;
+  .pick-controls .cselect--board .cselect__trigger {
+    width: 48px;
   }
   .board__mode-tag {
     display: none;
@@ -2953,7 +2773,7 @@
 .lab-status__turn strong { font-size: 11.5px; }
 .lab-status__turn span { font-size: 9px; }
 .mini-select > span { font-size: 7.5px; }
-.mini-select select { height: 28px; min-height: 28px; font-size: 10px; }
+.cselect--mini .cselect__trigger { height: 28px; min-height: 28px; font-size: 10px; }
 .status-chip { height: 28px; font-size: 9px; }
 .mode-tabs button { font-size: 10.5px; }
 
@@ -2963,7 +2783,7 @@
 .picker-search input { font-size: 11.5px; }
 .filter-attr button { font-size: 8.5px; }
 .filter-selects label > span { font-size: 7.5px; }
-.filter-selects select { font-size: 9.5px; height: 31px; min-height: 31px; background-position: calc(100% - 10px) 13px, calc(100% - 6px) 13px; }
+.filter-selects .cselect__trigger { font-size: 9.5px; height: 31px; min-height: 31px; }
 .switch { font-size: 9.5px; }
 .hero-card__name { font-size: 9.5px; }
 .hero-card__state { font-size: 6.5px; }
@@ -2996,7 +2816,7 @@
 .analysis-tabs button > span { font-size: 7px; }
 .picks-toolbar strong { font-size: 11.5px; }
 .toolbar-label { font-size: 7.5px; }
-.position-pills button { font-size: 8px; height: 23px; width: 27px; }
+.position-pills button { font-size: 8px; height: 24px; width: 27px; }
 .analysis-disclaimer { font-size: 9.5px; }
 .rec-rank { font-size: 8.5px; }
 .rec-name strong { font-size: 12px; }
@@ -3030,7 +2850,7 @@
 
 @media (max-width: 720px) {
   .mode-tabs button { font-size: 9.5px; }
-  .mini-select select { height: 25px; min-height: 25px; font-size: 9px; }
+  .cselect--mini .cselect__trigger { height: 25px; min-height: 25px; font-size: 9px; }
   .status-chip { height: 25px; font-size: 7.5px; }
   .lab-status__turn strong { font-size: 10.5px; }
   .lab-status__turn span { font-size: 8.5px; }
@@ -3055,7 +2875,7 @@
 
 /* Filter selects sit in a dense toolbar; keep them at the minimum comfortable
    target height rather than the browser default. */
-.filter-selects select {
+.filter-selects .cselect__trigger {
   min-height: 26px;
 }
 
@@ -3067,10 +2887,6 @@
   min-height: 24px;
   padding-inline: 2px;
   margin-inline: -2px;
-}
-.position-pills button {
-  width: 27px;
-  height: 24px;
 }
 
 /* The evidence disclosure is a 14px-tall text control inside a card; give it a

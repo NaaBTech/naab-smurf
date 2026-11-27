@@ -4,6 +4,7 @@ import { rankCandidates, type AnalysisContext } from '../domain/analysis';
 import type { Attribute, Hero, Position, Side } from '../domain/types';
 import { preferredPositionsFor, type DraftState } from '../domain/draft';
 import { ATTRIBUTE_META, InlineNote } from './Bits';
+import { CustomSelect } from './CustomSelect';
 import { Icon } from './Icon';
 import { assetHref } from '../lib/router';
 
@@ -216,31 +217,48 @@ export function HeroPicker({
       <div className="filter-selects">
         <label>
           <span>Position</span>
-          <select value={position} onChange={(event) => setPosition(Number(event.target.value) as 0 | Position)}>
-            <option value={0}>Any</option>
-            <option value={1}>P1 · Carry</option>
-            <option value={2}>P2 · Mid</option>
-            <option value={3}>P3 · Offlane</option>
-            <option value={4}>P4 · Soft support</option>
-            <option value={5}>P5 · Hard support</option>
-          </select>
+          <CustomSelect
+            ariaLabel="Position"
+            value={String(position)}
+            menuMinWidth={154}
+            options={[
+              { value: '0', label: 'Any', optionLabel: 'Any position' },
+              { value: '1', label: 'P1 · Carry' },
+              { value: '2', label: 'P2 · Mid' },
+              { value: '3', label: 'P3 · Offlane' },
+              { value: '4', label: 'P4 · Soft support' },
+              { value: '5', label: 'P5 · Hard support' },
+            ]}
+            onChange={(next) => setPosition(Number(next) as 0 | Position)}
+          />
         </label>
         <label>
           <span>Attack</span>
-          <select value={attack} onChange={(event) => setAttack(event.target.value as 'all' | 'Melee' | 'Ranged')}>
-            <option value="all">Any</option>
-            <option value="Melee">Melee</option>
-            <option value="Ranged">Ranged</option>
-          </select>
+          <CustomSelect
+            ariaLabel="Attack"
+            value={attack}
+            menuMinWidth={138}
+            options={[
+              { value: 'all', label: 'Any', optionLabel: 'All attack types' },
+              { value: 'Melee', label: 'Melee' },
+              { value: 'Ranged', label: 'Ranged' },
+            ]}
+            onChange={(next) => setAttack(next as 'all' | 'Melee' | 'Ranged')}
+          />
         </label>
         <label>
           <span>Role</span>
-          <select value={role} onChange={(event) => setRole(event.target.value)}>
-            <option value="all">Any</option>
-            {ROLES.map((item) => (
-              <option key={item} value={item}>{item}</option>
-            ))}
-          </select>
+          <CustomSelect
+            ariaLabel="Role"
+            value={role}
+            align="right"
+            menuMinWidth={146}
+            options={[
+              { value: 'all', label: 'Any', optionLabel: 'All hero roles' },
+              ...ROLES.map((item) => ({ value: item, label: item })),
+            ]}
+            onChange={setRole}
+          />
         </label>
       </div>
 

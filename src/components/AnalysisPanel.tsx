@@ -98,6 +98,7 @@ export function AnalysisPanel({
   const action = currentCmAction(state);
 
   useEffect(() => {
+    setLimit(6);
     if (state.mode === 'captains') {
       const current = currentCmAction(state);
       setTab(current?.kind === 'ban' ? 'bans' : 'picks');

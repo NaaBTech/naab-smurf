@@ -18,6 +18,7 @@ import {
 } from '../domain/draft';
 import type { Hero, Position, Side } from '../domain/types';
 import { AttributeBadge, FitLabel, SideBadge } from './Bits';
+import { CustomSelect } from './CustomSelect';
 import { Icon } from './Icon';
 import { assetHref } from '../lib/router';
 
@@ -439,21 +440,25 @@ function TeamPanel({
               <div className="pick-controls">
                 <label className="position-select" title="Change position">
                   <span className="sr-only">Position for {hero.name}</span>
-                  <select
-                    value={position}
-                    onChange={(event) => onPosition(side, hero.id, Number(event.target.value) as Position)}
-                  >
-                    {POSITIONS.map((pos) => {
+                  <CustomSelect
+                    ariaLabel={`Position for ${hero.name}`}
+                    className="cselect--board"
+                    align="right"
+                    menuMinWidth={172}
+                    value={String(position)}
+                    options={POSITIONS.map((pos) => {
                       const weight = profile.positions[pos] ?? 0;
-                      const mark = weight >= 0.9 ? ' ★' : weight >= 0.35 ? ' ·' : '';
-                      return (
-                        <option key={pos} value={pos}>
-                          P{pos}
-                          {mark}
-                        </option>
-                      );
+                      const shortMark = weight >= 0.9 ? ' ★' : weight >= 0.35 ? ' ·' : '';
+                      const badge = weight >= 0.9 ? 'Natural ★' : weight >= 0.35 ? 'Viable' : undefined;
+                      return {
+                        value: String(pos),
+                        label: `P${pos}${shortMark}`,
+                        optionLabel: `P${pos} · ${POSITION_LABELS[pos]}`,
+                        badge,
+                      };
                     })}
-                  </select>
+                    onChange={(next) => onPosition(side, hero.id, Number(next) as Position)}
+                  />
                 </label>
                 {state.mode !== 'captains' ? (
                   <button

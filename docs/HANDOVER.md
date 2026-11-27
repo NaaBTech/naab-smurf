@@ -40,6 +40,11 @@ At runtime the app reads only bundled JSON. `localStorage` stores the current dr
 | Animation | Hand-written Canvas 2D ember field (`src/components/emberField.ts` + `HeroScene.tsx`), one `requestAnimationFrame` loop; no animation library |
 | Hosting | Any static Apache host (DirectAdmin/cPanel), no Node runtime |
 
+Additional static companion routes inside the same bundle-split shell:
+
+- **Meta Snapshot** (`/meta`, `/draft/meta`) — searchable/role-filtered view of OpenDota's rolling public win rates and pro pick/ban contest counts (no fabricated item builds or 7.42a-only claims).
+- **Draft Blitz** (`/blitz`, `/draft/blitz`) — time-attack counter & combo drill (`45s` default clock, `+4s` on hit, `-5s` on miss, streak multipliers, `1–4` keyboard shortcuts, `localStorage` personal bests, and end-of-round Practice in Lab links) built strictly from curated mechanics, synergies, combos, and `>= 350`-game statistical matchups.
+
 Runtime dependencies are only `react` and `react-dom`. Everything else is a dev dependency. There is no router, no icon package, no font package (fonts are self-hosted under `src/assets/fonts`) and no analytics.
 
 ---
@@ -52,16 +57,20 @@ Runtime dependencies are only `react` and `react-dom`. Everything else is a dev 
 | Draft state, command validation, history, restore | `src/domain/draft.ts` |
 | Share encoding/decoding, patch/dataset warnings | `src/domain/share.ts` |
 | Matchups, confidence, synergy, composition, lanes, recommendations, bans | `src/domain/analysis.ts` |
+| Meta Snapshot ranking (rolling OpenDota pub & pro priority) | `src/domain/meta.ts` |
+| Draft Blitz counter/combo drill engine & local records | `src/domain/blitz.ts` |
 | Curated counters, synergy, combos, frictions | `src/data/mechanics.ts` |
 | Editorial hero capabilities (all 127 heroes) | `src/data/heroProfiles.ts` |
 | Hero roster and profile lookup | `src/data/heroes.ts` |
 | Dataset access (matchups, meta) | `src/data/index.ts` |
 | Homepage-safe dataset slice | `src/data/dataset.ts` |
 | App shell, route boot, legacy hash migration | `src/App.tsx` |
-| History routes, base path, legacy redirect | `src/lib/router.ts` |
+| History routes (`/lab`, `/meta`, `/blitz`), base path, legacy redirect | `src/lib/router.ts` |
 | Lazy Draft Lab route, local restore, mode URL sync | `src/components/LabShell.tsx` |
 | Brand copy, socials, NaaB Tech attribution, nav | `src/config/site.ts` |
 | Lab layout, mode tabs, picker targeting, mobile tabs | `src/components/LabPage.tsx` |
+| Meta Snapshot view & rolling leaderboard filters | `src/components/MetaPage.tsx` |
+| Draft Blitz time-attack game & review | `src/components/BlitzPage.tsx` |
 | Board, turn rail, sides, positions, advantage bar | `src/components/DraftBoard.tsx` |
 | Hero search, filters, used/banned states | `src/components/HeroPicker.tsx` |
 | Analysis tabs, evidence cards, counters, synergy, bans | `src/components/AnalysisPanel.tsx` |
@@ -96,17 +105,17 @@ Runtime dependencies are only `react` and `react-dom`. Everything else is a dev 
 
 | Field | Value |
 |---|---|
-| Dataset ID | `naab-2026.11.23` |
+| Dataset ID | `naab-2026.11.27` |
 | Statistical patch | `7.42`, released 2026-11-18 |
-| Source retrieved | 2026-11-23 |
+| Source retrieved | 2026-11-27 |
 | Game version | `7.42a`, released **2026-11-24** 23:39 UTC |
 | Curated/patch review | **2026-11-25** |
 | Heroes / CM pool | 127 / 127 |
-| Directional matchup rows | 15,962 |
-| Matchup games | 941,350 |
-| Pairs with >= 50 games | 6,714 |
+| Directional matchup rows | 15,960 |
+| Matchup games | 926,000 |
+| Pairs with >= 50 games | 6,594 |
 
-Read `gamePatch` (rules + curated mechanics) and `patch` (statistics) as **different things**. The dataset was pulled the day *before* 7.42a shipped, so it contains **no 7.42a-era matches at all**, and OpenDota aggregates are rolling rather than patch-filtered anyway. The UI therefore says `7.42a · stats 7.42 rolling` and never claims a 7.42a-only win rate. Tests assert both patch values, both dates and that the release date precedes the review date (`src/data/mechanics.test.ts`).
+Read `gamePatch` (rules + curated mechanics) and `patch` (statistics) as **different things**. OpenDota matchup and hero-stat aggregates are rolling rather than patch-filtered (the `2026-11-27` pull blends matches across `7.42` and `7.42a` without isolating either cohort). The UI therefore says `7.42a · stats 7.42 rolling` and never claims a 7.42a-only win rate. Tests assert both patch values, both dates and that the release date precedes the review date (`src/data/mechanics.test.ts`).
 
 Patch 7.42a added no Captains Mode rule change; the 24-action order is unchanged. Its only draft-relevant curated addition was **Timbersaw Reactive Armor** gaining a stack from missed attacks, which was added as a counter to Phantom Assassin. Item/neutral changes are not modelled.
 
@@ -169,7 +178,7 @@ npm run data:update    # both
 
 `npm run data:build` writes a **new dataset ID from today's date**. If you regenerate, update the patch metadata block in `scripts/build-dataset.mjs` and the docs table above, then re-run tests.
 
-Verification conventions used in this repo: exact test count from the run (currently **129 tests in 14 files**, plus 0 lint warnings/errors across 53 files), real command exit codes, and browser checks against the *production build*, not the dev server.
+Verification conventions used in this repo: exact test count from the run (currently **145 tests in 19 files**, plus 0 lint warnings/errors across 64 files), real command exit codes, and browser checks against the *production build*, not the dev server.
 
 ---
 

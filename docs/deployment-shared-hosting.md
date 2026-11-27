@@ -112,7 +112,7 @@ Permissions on shared hosting: folders `755`, files `644`, `index.html` `644`.
 
 Only use the domain root if the domain is dedicated to the app. If WordPress or another site already owns `public_html`, use a subdirectory instead — mixing the app into a live site root means every deploy risks overwriting someone else's `index.html`.
 
-The root build's `.htaccess` still contains `RewriteBase /draft/`. If you deploy to a domain root, change that line to `RewriteBase /` (or delete it) and keep the two `RewriteCond` lines plus `RewriteRule . index.html [L]`.
+`vite.config.ts` automatically rewrites `RewriteBase` in the generated `.htaccess` to `/` for `npm run build` and to `/draft/` for `npm run build:draft` (and matching `VITE_BASE` for custom subdirectories). Keep the two `RewriteCond` lines plus `RewriteRule . index.html [L]` intact.
 
 ---
 
@@ -247,7 +247,7 @@ Diagnostic order: open DevTools → Network, reload with *Disable cache*, and re
 
 ## 10. Known deployment limitations
 
-- `.htaccess` is Apache-only. Nginx, Caddy or a managed static host needs the equivalent `try_files … /index.html` fallback.
+- `.htaccess` is Apache-only. Nginx, Caddy or a managed static host needs the equivalent `try_files … /index.html` fallback for `/lab`, `/meta` and `/blitz`.
 - No real DirectAdmin/cPanel host was used during development; the rewrite rules were verified against a local server that applies the same fallback logic, not against a live panel.
 - `og:image`, `og:url` and canonical links are relative or absent until the production domain is chosen; social crawlers generally need absolute URLs.
-- Social links and the NaaB Tech URL are empty in `src/config/site.ts` until real accounts exist, so the footer shows disabled "Soon" controls.
+- Social links and the NaaB Tech URL in `src/config/site.ts` point to live NaaB Tech channels, while any unset channel automatically renders as a disabled "Soon" control.

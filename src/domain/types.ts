@@ -5,6 +5,11 @@ export type Position = 1 | 2 | 3 | 4 | 5;
 export type DraftMode = 'captains' | 'quick' | 'allpick';
 export type ActionKind = 'pick' | 'ban';
 
+export interface LabSeed {
+  allySlug?: string;
+  enemySlug?: string;
+}
+
 export type Attribute = 'str' | 'agi' | 'int' | 'all';
 export type Capability =
   | 'initiation'

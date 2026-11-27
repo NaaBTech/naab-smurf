@@ -284,8 +284,9 @@ describe('LabPage', () => {
     expect(cmButton).toBeInTheDocument();
 
     // Manually move Crystal Maiden off-role into Carry (P1) -> Off-role hint & Auto-fit Dire roles appear, clicking restores P5.
-    const cmSelect = within(direTeam).getByLabelText(/Position for Crystal Maiden/i) as HTMLSelectElement;
-    await user.selectOptions(cmSelect, '1');
+    const cmSelect = within(direTeam).getByRole('combobox', { name: /Position for Crystal Maiden/i });
+    await user.click(cmSelect);
+    await user.click(screen.getByRole('option', { name: /P1 · Carry/i }));
     expect(within(direTeam).getByText(/Off-role · usually/i)).toBeInTheDocument();
 
     const fitBtn = within(direTeam).getByRole('button', { name: /Auto-fit dire roles/i });
@@ -307,7 +308,8 @@ describe('LabPage', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(picker.dataset.filtersOpen).toBe('true');
 
-    await user.selectOptions(screen.getByLabelText('Position'), '1');
+    await user.click(screen.getByRole('combobox', { name: 'Position' }));
+    await user.click(screen.getByRole('option', { name: /P1 · Carry/i }));
     expect(toggle.textContent).toContain('1');
   });
 

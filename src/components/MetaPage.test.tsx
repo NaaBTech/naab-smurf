@@ -1,0 +1,37 @@
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MetaPage } from './MetaPage';
+
+describe('MetaPage', () => {
+  it('displays rolling OpenDota disclaimer and filters by role, ranking source, and search', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <MetaPage
+        onHome={vi.fn()}
+        onOpenLab={vi.fn()}
+        onOpenMeta={vi.fn()}
+        onOpenBlitz={vi.fn()}
+        onOpenData={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Meta Snapshot' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Stats 7\.42 rolling/i })).toBeInTheDocument();
+    expect(screen.getByText(/not 7\.42a-isolated/i)).toBeInTheDocument();
+    expect(screen.getByText('127 heroes')).toBeInTheDocument();
+
+    const posGroup = screen.getByRole('group', { name: /Filter by position/i });
+    await user.click(within(posGroup).getByRole('button', { name: 'P5' }));
+    expect(screen.queryByText('127 heroes')).toBeNull();
+
+    await user.click(within(screen.getByRole('group', { name: /Meta ranking source/i })).getByRole('button', { name: 'Pro Contested' }));
+
+    const search = screen.getByRole('searchbox', { name: /Search meta heroes/i });
+    await user.type(search, 'crystal');
+    expect(await screen.findByText('1 hero')).toBeInTheDocument();
+    expect(screen.getByText('Crystal Maiden')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Test .* in Draft Lab/i })).toBeNull();
+  });
+});

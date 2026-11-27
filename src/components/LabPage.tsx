@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import '../styles/controls.css';
 import '../styles/lab.css';
 import { SITE, copyrightLine, isConfiguredUrl } from '../config/site';
 import { DATASET, HERO_BY_ID } from '../data';
@@ -14,12 +15,13 @@ import {
 import { POSITION_LABELS, rapRoundInfo, RAP_BAN_TOTAL } from '../domain/rules';
 import type { DraftMode, Hero, Position, Side } from '../domain/types';
 import { AnalysisPanel } from './AnalysisPanel';
-import { BrandLockup } from './BrandMark';
+import { CustomSelect } from './CustomSelect';
 import { DraftBoard } from './DraftBoard';
 import { HeroPicker } from './HeroPicker';
 import { Icon } from './Icon';
 import { ShareDialog } from './ShareDialog';
 import { SocialButtons } from './SiteFooter';
+import { SubpageHeader } from './SubpageChrome';
 import type { ToastTone } from './Toast';
 import { formatDate } from '../lib/format';
 import { assetHref } from '../lib/router';
@@ -60,6 +62,8 @@ export function LabPage({
   notify,
   onHome,
   onOpenData,
+  onOpenMeta,
+  onOpenBlitz,
   shareNotice,
   onDismissShareNotice,
   savedDraft = null,
@@ -71,10 +75,12 @@ export function LabPage({
   notify: (message: string, tone?: ToastTone) => void;
   onHome: () => void;
   onOpenData: () => void;
+  onOpenMeta?: () => void;
+  onOpenBlitz?: () => void;
   shareNotice: string[];
   onDismissShareNotice: () => void;
-  /** A saved draft in another mode, offered instead of forced on entry. */
-  savedDraft?: { label: string } | null;
+  /** A saved draft in another mode (or behind a seeded preview), offered instead of forced on entry. */
+  savedDraft?: { label: string; note?: string } | null;
   onRestoreSaved?: () => void;
   onDismissSaved?: () => void;
 }) {
@@ -402,91 +408,100 @@ export function LabPage({
 
   return (
     <div className="lab">
-      <header className="lab-header">
-        <button className="brand-button" onClick={onHome} aria-label="Back to NaaB Smurf home">
-          <BrandLockup compact />
-        </button>
-        <nav className="mode-tabs" role="group" aria-label="Draft mode">
-          {MODES.map((mode) => (
-            <button
-              key={mode.id}
-              aria-pressed={state.mode === mode.id}
-              aria-label={mode.label}
-              className={state.mode === mode.id ? 'is-active' : ''}
-              onClick={() => changeMode(mode.id)}
-            >
-              <Icon name={mode.icon} size={15} />
-              <span className="mode-tabs__full">{mode.label}</span>
-              <span className="mode-tabs__short">{mode.short}</span>
+      <SubpageHeader
+        activeRoute="lab"
+        className="subpage-header--lab"
+        onHome={onHome}
+        onOpenLab={() => {}}
+        onOpenMeta={onOpenMeta}
+        onOpenBlitz={onOpenBlitz}
+        onOpenData={onOpenData}
+        actions={
+          <div className="lab-actions">
+            <button className="icon-button" onClick={onOpenData} title="Data and method" aria-label="Data and method">
+              <Icon name="info" size={17} />
             </button>
-          ))}
-        </nav>
-        <div className="lab-actions">
-          <button className="icon-button" onClick={onOpenData} title="Data and method" aria-label="Data and method">
-            <Icon name="info" size={17} />
-          </button>
-          <button
-            className="icon-button"
-            onClick={() => {
-              if (apply({ type: 'undo' })) {
-                setTarget(null);
-                setRapTargetPos(null);
-                notify('Undid the last draft action.', 'info');
-              }
-            }}
-            disabled={!state.past.length}
-            title="Undo"
-            aria-label="Undo"
-          >
-            <Icon name="undo" size={17} />
-          </button>
-          <button
-            className="icon-button"
-            onClick={() => {
-              if (apply({ type: 'redo' })) {
-                setTarget(null);
-                setRapTargetPos(null);
-                notify('Redid the draft action.', 'info');
-              }
-            }}
-            disabled={!state.future.length}
-            title="Redo"
-            aria-label="Redo"
-          >
-            <Icon name="redo" size={17} />
-          </button>
-          <span className="lab-actions__divider" aria-hidden="true" />
-          <button className="btn btn--secondary btn--sm" onClick={() => setShareOpen(true)} aria-label="Share draft">
-            <Icon name="share" size={15} />
-            <span>Share</span>
-          </button>
-          <button
-            className="icon-button"
-            onClick={() => {
-              if (apply({ type: 'reset' })) {
-                setTarget(null);
-                setAnalysisSide(state.mode === 'captains' ? state.firstPick : 'radiant');
-                setRapTarget('radiant');
-                setRapTargetPos(null);
-                setBanEntry(false);
-                setMobileTab('board');
-                notify('Draft reset. Undo restores the previous state.', 'info');
-              }
-            }}
-            title="Reset draft"
-            aria-label="Reset draft"
-          >
-            <Icon name="reset" size={17} />
-          </button>
-        </div>
-      </header>
+            <button
+              className="icon-button"
+              onClick={() => {
+                if (apply({ type: 'undo' })) {
+                  setTarget(null);
+                  setRapTargetPos(null);
+                  notify('Undid the last draft action.', 'info');
+                }
+              }}
+              disabled={!state.past.length}
+              title="Undo"
+              aria-label="Undo"
+            >
+              <Icon name="undo" size={17} />
+            </button>
+            <button
+              className="icon-button"
+              onClick={() => {
+                if (apply({ type: 'redo' })) {
+                  setTarget(null);
+                  setRapTargetPos(null);
+                  notify('Redid the draft action.', 'info');
+                }
+              }}
+              disabled={!state.future.length}
+              title="Redo"
+              aria-label="Redo"
+            >
+              <Icon name="redo" size={17} />
+            </button>
+            <span className="lab-actions__divider" aria-hidden="true" />
+            <button className="btn btn--secondary btn--sm" onClick={() => setShareOpen(true)} aria-label="Share draft">
+              <Icon name="share" size={15} />
+              <span>Share</span>
+            </button>
+            <button
+              className="icon-button"
+              onClick={() => {
+                if (apply({ type: 'reset' })) {
+                  setTarget(null);
+                  setAnalysisSide(state.mode === 'captains' ? state.firstPick : 'radiant');
+                  setRapTarget('radiant');
+                  setRapTargetPos(null);
+                  setBanEntry(false);
+                  setMobileTab('board');
+                  notify('Draft reset. Undo restores the previous state.', 'info');
+                }
+              }}
+              title="Reset draft"
+              aria-label="Reset draft"
+            >
+              <Icon name="reset" size={17} />
+            </button>
+          </div>
+        }
+      />
 
       <div className="lab-status">
-        <div className="lab-status__turn">
-          <span className={`status-pulse status-pulse--${state.mode === 'captains' && action ? action.side : 'neutral'}`} />
-          <div>
-            <strong>{turnText}</strong>
-            <span>{turnDetail}</span>
+        <div className="lab-status__left">
+          <nav className="mode-tabs" role="group" aria-label="Draft mode">
+            {MODES.map((mode) => (
+              <button
+                key={mode.id}
+                aria-pressed={state.mode === mode.id}
+                aria-label={mode.label}
+                className={state.mode === mode.id ? 'is-active' : ''}
+                onClick={() => changeMode(mode.id)}
+              >
+                <Icon name={mode.icon} size={14} />
+                <span className="mode-tabs__full">{mode.label}</span>
+                <span className="mode-tabs__short">{mode.short}</span>
+              </button>
+            ))}
+          </nav>
+          <span className="lab-status__divider" aria-hidden="true" />
+          <div className="lab-status__turn">
+            <span className={`status-pulse status-pulse--${state.mode === 'captains' && action ? action.side : 'neutral'}`} />
+            <div>
+              <strong>{turnText}</strong>
+              <span>{turnDetail}</span>
+            </div>
           </div>
         </div>
         <div className="lab-status__meta">
@@ -494,33 +509,40 @@ export function LabPage({
             <>
               <label className="mini-select">
                 <span>You are</span>
-                <select
+                <CustomSelect
+                  ariaLabel="You are"
+                  className="cselect--mini"
+                  menuMinWidth={132}
                   value={state.allPick.userSide}
-                  onChange={(event) => {
-                    const side = event.target.value as Side;
+                  options={[
+                    { value: 'radiant', label: 'Radiant', tone: 'radiant' },
+                    { value: 'dire', label: 'Dire', tone: 'dire' },
+                  ]}
+                  onChange={(next) => {
+                    const side = next as Side;
                     if (apply({ type: 'rapConfig', userSide: side })) {
                       setRapTarget(side);
                       setRapTargetPos(null);
                       setAnalysisSide(side);
                     }
                   }}
-                >
-                  <option value="radiant">Radiant</option>
-                  <option value="dire">Dire</option>
-                </select>
+                />
               </label>
               <label className="mini-select">
                 <span>Role</span>
-                <select
-                  value={state.allPick.userPosition}
-                  onChange={(event) =>
-                    apply({ type: 'rapConfig', userPosition: Number(event.target.value) as Position })
+                <CustomSelect
+                  ariaLabel="Role"
+                  className="cselect--mini"
+                  menuMinWidth={168}
+                  value={String(state.allPick.userPosition)}
+                  options={[1, 2, 3, 4, 5].map((pos) => ({
+                    value: String(pos),
+                    label: `P${pos} · ${POSITION_LABELS[pos as Position]}`,
+                  }))}
+                  onChange={(next) =>
+                    apply({ type: 'rapConfig', userPosition: Number(next) as Position })
                   }
-                >
-                  {[1, 2, 3, 4, 5].map((pos) => (
-                    <option key={pos} value={pos}>P{pos} · {POSITION_LABELS[pos as Position]}</option>
-                  ))}
-                </select>
+                />
               </label>
               <button
                 className={banEntry ? 'status-chip status-chip--button is-active' : 'status-chip status-chip--button'}
@@ -634,7 +656,7 @@ export function LabPage({
           <div>
             <strong>A saved {savedDraft.label} draft is still on this device</strong>
             <span>
-              The Lab opens in Quick Draft by default. Restore it whenever you want to continue.
+              {savedDraft.note ?? 'The Lab opens in Quick Draft by default. Restore it whenever you want to continue.'}
             </span>
           </div>
           <button className="btn btn--secondary btn--sm" onClick={onRestoreSaved}>
@@ -749,6 +771,16 @@ export function LabPage({
             <button type="button" onClick={onHome}>
               NaaB Smurf Home
             </button>
+            {onOpenMeta ? (
+              <button type="button" onClick={onOpenMeta}>
+                Meta Snapshot
+              </button>
+            ) : null}
+            {onOpenBlitz ? (
+              <button type="button" onClick={onOpenBlitz}>
+                Draft Blitz
+              </button>
+            ) : null}
             <button type="button" onClick={onOpenData}>
               Data &amp; limits
             </button>

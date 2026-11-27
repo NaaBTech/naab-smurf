@@ -76,9 +76,13 @@ const ROLES = [
 
 export function HomePage({
   onOpenLab,
+  onOpenMeta,
+  onOpenBlitz,
   onOpenData,
 }: {
   onOpenLab: (mode?: DraftMode) => void;
+  onOpenMeta?: () => void;
+  onOpenBlitz?: () => void;
   onOpenData: () => void;
 }) {
   const generated = formatDate(DATASET.generatedAt);
@@ -102,10 +106,24 @@ export function HomePage({
             <i aria-hidden="true" />
             Patch {DATASET.gamePatch}
           </span>
-          <button className="btn btn--primary btn--sm" onClick={() => onOpenLab()}>
-            Open Draft Lab
-            <Icon name="arrowRight" size={15} />
-          </button>
+          <div className="site-nav__tools">
+            {onOpenMeta ? (
+              <button type="button" className="btn btn--secondary btn--sm site-nav__tool" onClick={onOpenMeta}>
+                <Icon name="chart" size={14} />
+                Meta
+              </button>
+            ) : null}
+            {onOpenBlitz ? (
+              <button type="button" className="btn btn--secondary btn--sm site-nav__tool" onClick={onOpenBlitz}>
+                <Icon name="bolt" size={14} />
+                Draft Blitz
+              </button>
+            ) : null}
+            <button className="btn btn--primary btn--sm" onClick={() => onOpenLab()}>
+              Open Draft Lab
+              <Icon name="arrowRight" size={15} />
+            </button>
+          </div>
         </nav>
       </header>
 
@@ -290,6 +308,44 @@ export function HomePage({
               </button>
             ))}
           </div>
+          {onOpenMeta || onOpenBlitz ? (
+            <div className="companion-grid">
+              {onOpenMeta ? (
+                <button type="button" className="companion-card" onClick={onOpenMeta}>
+                  <span className="companion-card__icon">
+                    <Icon name="chart" size={18} />
+                  </span>
+                  <div>
+                    <strong>Meta Snapshot</strong>
+                    <p>
+                      Browse rolling OpenDota public win rates and pro pick/ban priority across roles and primary attributes.
+                    </p>
+                  </div>
+                  <span className="mode-card__cta">
+                    View Meta
+                    <Icon name="arrowRight" size={15} />
+                  </span>
+                </button>
+              ) : null}
+              {onOpenBlitz ? (
+                <button type="button" className="companion-card" onClick={onOpenBlitz}>
+                  <span className="companion-card__icon">
+                    <Icon name="bolt" size={18} />
+                  </span>
+                  <div>
+                    <strong>Draft Blitz</strong>
+                    <p>
+                      Beat the countdown clock on counter picks and signature combos (+4s hit / -5s miss) with real ability explanations.
+                    </p>
+                  </div>
+                  <span className="mode-card__cta">
+                    Play Blitz
+                    <Icon name="arrowRight" size={15} />
+                  </span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </section>
 
         <section className="method-section" id="method">
@@ -475,7 +531,12 @@ export function HomePage({
         </section>
       </main>
 
-      <SiteFooter onOpenLab={onOpenLab} onOpenData={onOpenData} />
+      <SiteFooter
+        onOpenLab={onOpenLab}
+        onOpenMeta={onOpenMeta}
+        onOpenBlitz={onOpenBlitz}
+        onOpenData={onOpenData}
+      />
     </div>
   );
 }

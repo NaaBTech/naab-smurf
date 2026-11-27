@@ -1,0 +1,250 @@
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { Icon } from './Icon';
+
+export interface SelectOption {
+  value: string;
+  /** Compact text displayed inside the closed trigger button. */
+  label: string;
+  /** Optional richer label inside the opened dropdown list. */
+  optionLabel?: string;
+  /** Optional trailing marker/badge (e.g. role fit star). */
+  badge?: string;
+  /** Optional color dot tone for Radiant/Dire selectors. */
+  tone?: 'radiant' | 'dire';
+}
+
+interface MenuPosition {
+  top: number;
+  left: number;
+  width: number;
+  maxHeight: number;
+  above: boolean;
+}
+
+export function CustomSelect({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+  className = '',
+  menuMinWidth = 148,
+  align = 'left',
+}: {
+  value: string;
+  options: SelectOption[];
+  onChange: (value: string) => void;
+  ariaLabel?: string;
+  className?: string;
+  menuMinWidth?: number;
+  align?: 'left' | 'right';
+}) {
+  const [open, setOpen] = useState(false);
+  const [focusIndex, setFocusIndex] = useState(0);
+  const [menuPos, setMenuPos] = useState<MenuPosition | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const listboxId = useId();
+
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex((item) => item.value === value),
+  );
+  const activeOption = options[selectedIndex] ?? options[0];
+
+  const computePosition = (): MenuPosition | null => {
+    const trigger = triggerRef.current;
+    if (!trigger) return null;
+    const rect = trigger.getBoundingClientRect();
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+    const width = Math.min(vw - 16, Math.max(rect.width || 0, menuMinWidth));
+    const estHeight = Math.min(264, options.length * 32 + 12);
+    const spaceBelow = Math.max(0, vh - rect.bottom - 8);
+    const spaceAbove = Math.max(0, rect.top - 8);
+    const above = spaceBelow < estHeight && spaceAbove > spaceBelow;
+    const availableHeight = above ? spaceAbove : spaceBelow;
+    const maxHeight = Math.max(120, Math.min(264, availableHeight || 264));
+    const renderedHeight = Math.min(estHeight, maxHeight);
+    const rawTop = above ? rect.top - renderedHeight - 5 : rect.bottom + 5;
+    const top = Math.max(8, Math.min(vh - renderedHeight - 8, rawTop));
+    const rawLeft = align === 'right' ? rect.right - width : rect.left;
+    const left = Math.max(8, Math.min(vw - width - 8, rawLeft));
+    return { top, left, width, maxHeight, above };
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    setMenuPos(computePosition());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, options.length, align, menuMinWidth]);
+
+  useEffect(() => {
+    if (!open) return;
+    setFocusIndex(selectedIndex);
+    const timer = window.setTimeout(() => {
+      const target = menuRef.current?.querySelector<HTMLElement>(`[data-index="${selectedIndex}"]`);
+      target?.scrollIntoView?.({ block: 'nearest' });
+    }, 0);
+
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onWindowChange = (event: Event) => {
+      if (event.type === 'scroll' && menuRef.current && event.target instanceof Node && menuRef.current.contains(event.target)) {
+        return;
+      }
+      setOpen(false);
+    };
+    const onWindowKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+
+    window.addEventListener('mousedown', onPointerDown, true);
+    window.addEventListener('scroll', onWindowChange, true);
+    window.addEventListener('resize', onWindowChange);
+    window.addEventListener('keydown', onWindowKey, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('mousedown', onPointerDown, true);
+      window.removeEventListener('scroll', onWindowChange, true);
+      window.removeEventListener('resize', onWindowChange);
+      window.removeEventListener('keydown', onWindowKey, true);
+    };
+  }, [open, selectedIndex]);
+
+  const commit = (option: SelectOption) => {
+    if (option.value !== value) onChange(option.value);
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
+
+  const handleTriggerKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (!open) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        setFocusIndex(selectedIndex);
+        setOpen(true);
+      }
+      return;
+    }
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      const next = (focusIndex + 1) % options.length;
+      setFocusIndex(next);
+      menuRef.current?.querySelector<HTMLElement>(`[data-index="${next}"]`)?.scrollIntoView?.({ block: 'nearest' });
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = (focusIndex - 1 + options.length) % options.length;
+      setFocusIndex(next);
+      menuRef.current?.querySelector<HTMLElement>(`[data-index="${next}"]`)?.scrollIntoView?.({ block: 'nearest' });
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      setFocusIndex(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      setFocusIndex(Math.max(0, options.length - 1));
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      const picked = options[focusIndex];
+      if (picked) commit(picked);
+    } else if (event.key === 'Tab') {
+      setOpen(false);
+    }
+  };
+
+  const activeDescendantId = open ? `${listboxId}-opt-${focusIndex}` : undefined;
+  const triggerToneClass = activeOption?.tone ? `is-${activeOption.tone}` : '';
+
+  return (
+    <span className={`cselect ${className}`}>
+      <button
+        ref={triggerRef}
+        type="button"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={activeDescendantId}
+        aria-label={ariaLabel}
+        className={`cselect__trigger ${open ? 'is-open' : ''} ${triggerToneClass}`.trim()}
+        onClick={() => setOpen((curr) => !curr)}
+        onKeyDown={handleTriggerKeyDown}
+      >
+        {activeOption?.tone ? <i className={`cselect__dot is-${activeOption.tone}`} aria-hidden="true" /> : null}
+        <span className="cselect__value">{activeOption?.label ?? ''}</span>
+        <Icon name={open ? 'chevronUp' : 'chevronDown'} size={12} />
+      </button>
+
+      {open && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              ref={menuRef}
+              id={listboxId}
+              role="listbox"
+              aria-label={ariaLabel ?? 'Options'}
+              className={`cselect__menu${menuPos?.above ? ' is-above' : ''}`}
+              style={
+                menuPos
+                  ? {
+                      top: `${menuPos.top}px`,
+                      left: `${menuPos.left}px`,
+                      width: `${menuPos.width}px`,
+                      maxHeight: `${menuPos.maxHeight}px`,
+                    }
+                  : undefined
+              }
+            >
+              {options.map((option, idx) => {
+                const selected = option.value === value;
+                const focused = idx === focusIndex;
+                return (
+                  <button
+                    key={option.value}
+                    id={`${listboxId}-opt-${idx}`}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    data-index={idx}
+                    tabIndex={-1}
+                    className={`cselect__option${selected ? ' is-selected' : ''}${focused ? ' is-focused' : ''}`}
+                    onMouseEnter={() => setFocusIndex(idx)}
+                    onMouseDown={(event) => {
+                      // Prevent blur stealing focus before click completes cleanly.
+                      event.preventDefault();
+                    }}
+                    onClick={() => commit(option)}
+                  >
+                    <span className="cselect__option-main">
+                      {option.tone ? <i className={`cselect__dot is-${option.tone}`} aria-hidden="true" /> : null}
+                      <span>{option.optionLabel ?? option.label}</span>
+                    </span>
+                    <span className="cselect__option-tail">
+                      {option.badge ? <span className="cselect__badge">{option.badge}</span> : null}
+                      {selected ? <Icon name="check" size={13} /> : null}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>,
+            document.body,
+          )
+        : null}
+    </span>
+  );
+}

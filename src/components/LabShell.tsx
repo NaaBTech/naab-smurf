@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DATASET } from '../data/dataset';
+import { HERO_BY_SLUG } from '../data/heroes';
 import {
   createDraftState,
   executeCommand,
   exportDraftCore,
   hasDraftContent,
+  preferredPositionsFor,
   restoreDraftCore,
   type DraftCommand,
   type DraftState,
@@ -15,7 +17,7 @@ import {
   readSharePayload,
   type DecodedShare,
 } from '../domain/share';
-import type { DraftMode } from '../domain/types';
+import type { DraftMode, LabSeed } from '../domain/types';
 import { labHrefWithMode, readLabMode, readRoute } from '../lib/router';
 import { LabPage } from './LabPage';
 import type { ToastTone } from './Toast';
@@ -35,6 +37,7 @@ interface LabBoot {
   restored: RestoredDraft | null;
   savedOtherMode: RestoredDraft | null;
   hadUnloadedSave: boolean;
+  isSeeded: boolean;
   cleanLabUrl: boolean;
 }
 
@@ -74,15 +77,42 @@ function writeLocalDraft(state: DraftState) {
   }
 }
 
-function bootstrapLab(hadLegacyLabMigration: boolean, initialMode: DraftMode | null): LabBoot {
+function buildSeededDraft(seed: LabSeed): DraftState {
+  let state = createDraftState('quick', 'radiant');
+  const place = (side: 'radiant' | 'dire', slug?: string) => {
+    if (!slug) return;
+    const hero = HERO_BY_SLUG.get(slug);
+    if (!hero) return;
+    const position = preferredPositionsFor(hero.id)[0] ?? 1;
+    const res = executeCommand(state, {
+      type: 'pick',
+      side,
+      heroId: hero.id,
+      slot: position - 1,
+      position,
+    });
+    if (res.ok) state = res.state;
+  };
+  place('radiant', seed.allySlug);
+  place('dire', seed.enemySlug);
+  return state;
+}
+
+function bootstrapLab(
+  hadLegacyLabMigration: boolean,
+  initialMode: DraftMode | null,
+  initialSeed: LabSeed | null = null,
+): LabBoot {
+  const isSeeded = Boolean(initialSeed && (initialSeed.allySlug || initialSeed.enemySlug));
   if (typeof window === 'undefined') {
     return {
       share: null,
       invalidShare: false,
-      activeMode: initialMode ?? DEFAULT_MODE,
+      activeMode: isSeeded ? 'quick' : (initialMode ?? DEFAULT_MODE),
       restored: null,
       savedOtherMode: null,
       hadUnloadedSave: false,
+      isSeeded,
       cleanLabUrl: false,
     };
   }
@@ -91,13 +121,13 @@ function bootstrapLab(hadLegacyLabMigration: boolean, initialMode: DraftMode | n
   const hasPayload = Boolean(readSharePayload(location.search));
   const invalidShare = !share && hasPayload;
   const urlMode = readLabMode(location);
-  const activeMode: DraftMode = initialMode ?? urlMode ?? DEFAULT_MODE;
+  const activeMode: DraftMode = isSeeded ? 'quick' : (initialMode ?? urlMode ?? DEFAULT_MODE);
   const saved = readLocalDraft();
-  const restored = saved && saved.state.mode === activeMode ? saved : null;
-  const savedOtherMode = saved && saved.state.mode !== activeMode ? saved : null;
-  // Protect any saved browser draft when a shared payload or a different-mode
-  // entry opens another view until the user actually edits, restores or dismisses.
-  const hadUnloadedSave = Boolean(saved && (share || savedOtherMode));
+  const restored = !isSeeded && saved && saved.state.mode === activeMode ? saved : null;
+  const savedOtherMode = saved && (saved.state.mode !== activeMode || isSeeded) ? saved : null;
+  // Protect any saved browser draft when a shared payload, seeded preview, or
+  // different-mode entry opens another view until the user edits or dismisses.
+  const hadUnloadedSave = Boolean(saved && (share || savedOtherMode || isSeeded));
   return {
     share,
     invalidShare,
@@ -105,28 +135,40 @@ function bootstrapLab(hadLegacyLabMigration: boolean, initialMode: DraftMode | n
     restored,
     savedOtherMode,
     hadUnloadedSave,
+    isSeeded,
     cleanLabUrl: hasPayload || hadLegacyLabMigration,
   };
 }
 
 export function LabShell({
   initialMode,
+  initialSeed = null,
   hadLegacyLabMigration,
   onConsumedInitialMode,
+  onConsumedInitialSeed,
   notify,
   onHome,
   onOpenData,
+  onOpenMeta,
+  onOpenBlitz,
 }: {
   initialMode: DraftMode | null;
+  initialSeed?: LabSeed | null;
   hadLegacyLabMigration: boolean;
   onConsumedInitialMode: () => void;
+  onConsumedInitialSeed?: () => void;
   notify: (message: string, tone?: ToastTone) => void;
   onHome: () => void;
   onOpenData: () => void;
+  onOpenMeta?: () => void;
+  onOpenBlitz?: () => void;
 }) {
-  const [boot] = useState(() => bootstrapLab(hadLegacyLabMigration, initialMode));
+  const [boot] = useState(() => bootstrapLab(hadLegacyLabMigration, initialMode, initialSeed));
   const [state, setState] = useState<DraftState>(() => {
     if (boot.share) return boot.share.state;
+    if (initialSeed && (initialSeed.allySlug || initialSeed.enemySlug)) {
+      return buildSeededDraft(initialSeed);
+    }
     if (boot.restored) return boot.restored.state;
     return createDraftState(boot.activeMode, 'radiant');
   });
@@ -142,6 +184,7 @@ export function LabShell({
 
   useEffect(() => {
     if (initialMode) onConsumedInitialMode();
+    if (initialSeed) onConsumedInitialSeed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -150,10 +193,10 @@ export function LabShell({
   }, [state]);
 
   useEffect(() => {
-    if ((savedDraft || boot.hadUnloadedSave) && !touched.current) return;
+    if ((savedDraft || boot.hadUnloadedSave || boot.isSeeded) && !touched.current) return;
     const timer = window.setTimeout(() => writeLocalDraft(state), 280);
     return () => window.clearTimeout(timer);
-  }, [state, savedDraft, boot.hadUnloadedSave]);
+  }, [state, savedDraft, boot.hadUnloadedSave, boot.isSeeded]);
 
   useEffect(() => {
     if (
@@ -210,7 +253,7 @@ export function LabShell({
 
   useEffect(() => {
     const flush = () => {
-      if ((savedDraft || boot.hadUnloadedSave) && !touched.current) return;
+      if ((savedDraft || boot.hadUnloadedSave || boot.isSeeded) && !touched.current) return;
       writeLocalDraft(stateRef.current);
     };
     window.addEventListener('pagehide', flush);
@@ -218,7 +261,7 @@ export function LabShell({
       window.removeEventListener('pagehide', flush);
       flush();
     };
-  }, [savedDraft, boot.hadUnloadedSave]);
+  }, [savedDraft, boot.hadUnloadedSave, boot.isSeeded]);
 
   const apply = useCallback(
     (command: DraftCommand) => {
@@ -259,9 +302,21 @@ export function LabShell({
       notify={notify}
       onHome={onHome}
       onOpenData={onOpenData}
+      onOpenMeta={onOpenMeta}
+      onOpenBlitz={onOpenBlitz}
       shareNotice={shareNotice}
       onDismissShareNotice={() => setShareNotice([])}
-      savedDraft={savedDraft ? { label: modeLabel(savedDraft.state.mode) } : null}
+      savedDraft={
+        savedDraft
+          ? {
+              label: modeLabel(savedDraft.state.mode),
+              note:
+                boot.isSeeded && savedDraft.state.mode === state.mode
+                  ? 'You opened a hero setup from outside Draft Lab. Restore your earlier draft whenever you want to replace this preview.'
+                  : undefined,
+            }
+          : null
+      }
       onRestoreSaved={restoreSaved}
       onDismissSaved={dismissSaved}
     />

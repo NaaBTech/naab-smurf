@@ -260,4 +260,85 @@ describe('App routing and restore', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/still on this device/i)).toBeNull();
   });
+
+  it('opens Draft Blitz on /blitz and practices a matchup in Quick Draft without leaving an untouched save', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/blitz');
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Draft Blitz' }, { timeout: 5000 })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Start Draft Blitz/i }));
+    const buttons = screen.getByRole('group', { name: /Candidate heroes/i }).querySelectorAll('button');
+    await user.click(buttons[0]);
+    await user.click(screen.getByRole('button', { name: 'Finish' }));
+    await user.click(screen.getByRole('button', { name: /Practice in Lab/i }));
+
+    expect(await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/lab');
+    expect(document.title).toContain('Draft Lab');
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+
+    // Navigating back to Draft Blitz and launching another Practice in Lab
+    // must not leave an untouched phantom draft banner behind.
+    const nav = screen.getByRole('navigation', { name: /Draft tools/i });
+    await user.click(nav.querySelector('button:nth-child(3)')!);
+    expect(await screen.findByRole('heading', { name: 'Draft Blitz' }, { timeout: 5000 })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Start Draft Blitz/i }));
+    await user.click(screen.getByRole('group', { name: /Candidate heroes/i }).querySelectorAll('button')[0]);
+    await user.click(screen.getByRole('button', { name: 'Finish' }));
+    await user.click(screen.getByRole('button', { name: /Practice in Lab/i }));
+
+    expect(await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByText(/still on this device/i)).toBeNull();
+  });
+
+  it('offers to restore an earlier Quick Draft without contradiction when seeding from Draft Blitz', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        dataset: DATASET.id,
+        patch: DATASET.gamePatch,
+        core: exportDraftCore(quickDraftWith('invoker')),
+      }),
+    );
+    window.history.replaceState(null, '', '/blitz');
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Draft Blitz' }, { timeout: 5000 })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Start Draft Blitz/i }));
+    await user.click(screen.getByRole('group', { name: /Candidate heroes/i }).querySelectorAll('button')[0]);
+    await user.click(screen.getByRole('button', { name: 'Finish' }));
+    await user.click(screen.getByRole('button', { name: /Practice in Lab/i }));
+
+    expect(await screen.findByText(/A saved Quick Draft draft is still on this device/i, undefined, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText(/opened a hero setup from outside Draft Lab/i)).toBeInTheDocument();
+    expect(screen.queryByText(/opens in Quick Draft by default/i)).toBeNull();
+  });
+
+  it('keeps the top Draft Lab / Meta / Draft Blitz switcher persistent across tool routes', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/lab');
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: /Draft tools/i });
+    expect(nav).toBeInTheDocument();
+
+    await user.click(nav.querySelector('button:nth-child(2)')!);
+    expect(await screen.findByRole('heading', { name: 'Meta Snapshot' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: /Draft tools/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('navigation', { name: /Draft tools/i }).querySelector('button:nth-child(3)')!);
+    expect(await screen.findByRole('heading', { name: 'Draft Blitz' }, { timeout: 5000 })).toBeInTheDocument();
+  });
+
+  it('opens Draft Blitz directly on /blitz', async () => {
+    window.history.replaceState(null, '', '/blitz');
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Draft Blitz' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(document.title).toContain('Draft Blitz');
+    expect(screen.getByRole('button', { name: /Start Draft Blitz/i })).toBeInTheDocument();
+  });
 });

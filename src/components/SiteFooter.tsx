@@ -54,11 +54,15 @@ export function SocialButtons({ links }: { links: SocialLink[] }) {
 
 export function SiteFooter({
   onOpenLab,
+  onOpenMeta,
+  onOpenBlitz,
   onOpenData,
   socials = SITE.socials,
   parent = SITE.parent,
 }: {
   onOpenLab: (mode?: DraftMode) => void;
+  onOpenMeta?: () => void;
+  onOpenBlitz?: () => void;
   onOpenData: () => void;
   /** Injectable so the footer can be tested without mutating global config. */
   socials?: SocialLink[];
@@ -88,6 +92,8 @@ export function SiteFooter({
             <button onClick={() => onOpenLab()}>Quick Draft</button>
             <button onClick={() => onOpenLab('captains')}>Captains Mode</button>
             <button onClick={() => onOpenLab('allpick')}>Ranked All Pick</button>
+            {onOpenMeta ? <button onClick={onOpenMeta}>Meta Snapshot</button> : null}
+            {onOpenBlitz ? <button onClick={onOpenBlitz}>Draft Blitz</button> : null}
           </nav>
           <nav className="footer-col" aria-label="Site sections">
             <h2 className="footer-title">Site</h2>

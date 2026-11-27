@@ -1,14 +1,21 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
-import type { DraftMode } from './domain/types';
+import type { DraftMode, LabSeed } from './domain/types';
 import { DataNotes } from './components/DataNotes';
 import { HomePage } from './components/HomePage';
 import { ToastViewport, useToasts } from './components/Toast';
 import { migrateLegacyUrl, navigate, readRoute, type Route } from './lib/router';
 
-// The Draft Lab, hero profiles, draft engine and matchup table are only
-// fetched when `/lab` is opened. The homepage ships without them.
+// The Draft Lab, Meta Snapshot, and Draft Blitz views (plus the hero profiles,
+// draft engine and matchup table) are fetched lazily when their route opens.
+// The homepage ships without them.
 const LabShell = lazy(() =>
   import('./components/LabShell').then((module) => ({ default: module.LabShell })),
+);
+const MetaPage = lazy(() =>
+  import('./components/MetaPage').then((module) => ({ default: module.MetaPage })),
+);
+const BlitzPage = lazy(() =>
+  import('./components/BlitzPage').then((module) => ({ default: module.BlitzPage })),
 );
 
 interface BootRoute {
@@ -23,12 +30,25 @@ function bootstrapRoute(): BootRoute {
   return { route, migratedToLab: migrated && route === 'lab' };
 }
 
+const ROUTE_TITLES: Record<Route, string> = {
+  home: 'NaaB Smurf — Dota 2 Draft Lab',
+  lab: 'Draft Lab — NaaB Smurf',
+  meta: 'Meta Snapshot — NaaB Smurf',
+  blitz: 'Draft Blitz — NaaB Smurf',
+};
+
 export default function App() {
   const { toasts, notify, dismiss } = useToasts();
   const [boot] = useState(bootstrapRoute);
   const [route, setRoute] = useState<Route>(boot.route);
+  const [migratedToLab, setMigratedToLab] = useState<boolean>(boot.migratedToLab);
   const [initialMode, setInitialMode] = useState<DraftMode | null>(null);
+  const [initialSeed, setInitialSeed] = useState<LabSeed | null>(null);
   const [dataOpen, setDataOpen] = useState(false);
+
+  useEffect(() => {
+    document.title = ROUTE_TITLES[route];
+  }, [route]);
 
   useEffect(() => {
     const sync = () => {
@@ -60,10 +80,22 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [route]);
 
-  const openLab = (mode?: DraftMode) => {
-    setInitialMode(mode ?? null);
-    navigate('lab', { search: mode && mode !== 'quick' ? `?mode=${mode}` : '' });
+  const openLab = (mode?: DraftMode, seed?: LabSeed) => {
+    const resolvedMode = seed ? 'quick' : mode;
+    setInitialMode(resolvedMode ?? null);
+    setInitialSeed(seed ?? null);
+    navigate('lab', { search: resolvedMode && resolvedMode !== 'quick' ? `?mode=${resolvedMode}` : '' });
     setRoute('lab');
+  };
+
+  const openMeta = () => {
+    navigate('meta');
+    setRoute('meta');
+  };
+
+  const openBlitz = () => {
+    navigate('blitz');
+    setRoute('blitz');
   };
 
   const goHome = () => {
@@ -71,30 +103,64 @@ export default function App() {
     setRoute('home');
   };
 
+  const routeFallback = (
+    <div className="route-loading" role="status" aria-live="polite">
+      <span className="route-loading__sigil" aria-hidden="true" />
+      <strong>
+        {route === 'meta' ? 'Opening Meta Snapshot' : route === 'blitz' ? 'Opening Draft Blitz' : 'Opening Draft Lab'}
+      </strong>
+      <span>Loading hero roster and matchup sample…</span>
+    </div>
+  );
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main">
         Skip to content
       </a>
       {route === 'home' ? (
-        <HomePage onOpenLab={openLab} onOpenData={() => setDataOpen(true)} />
+        <HomePage
+          onOpenLab={openLab}
+          onOpenMeta={openMeta}
+          onOpenBlitz={openBlitz}
+          onOpenData={() => setDataOpen(true)}
+        />
+      ) : route === 'meta' ? (
+        <Suspense fallback={routeFallback}>
+          <MetaPage
+            onHome={goHome}
+            onOpenLab={() => openLab()}
+            onOpenMeta={openMeta}
+            onOpenBlitz={openBlitz}
+            onOpenData={() => setDataOpen(true)}
+          />
+        </Suspense>
+      ) : route === 'blitz' ? (
+        <Suspense fallback={routeFallback}>
+          <BlitzPage
+            onHome={goHome}
+            onOpenLab={(seed) => openLab('quick', seed)}
+            onOpenMeta={openMeta}
+            onOpenBlitz={openBlitz}
+            onOpenData={() => setDataOpen(true)}
+          />
+        </Suspense>
       ) : (
-        <Suspense
-          fallback={
-            <div className="route-loading" role="status" aria-live="polite">
-              <span className="route-loading__sigil" aria-hidden="true" />
-              <strong>Opening Draft Lab</strong>
-              <span>Loading the draft engine and matchup sample…</span>
-            </div>
-          }
-        >
+        <Suspense fallback={routeFallback}>
           <LabShell
             initialMode={initialMode}
-            hadLegacyLabMigration={boot.migratedToLab}
-            onConsumedInitialMode={() => setInitialMode(null)}
+            initialSeed={initialSeed}
+            hadLegacyLabMigration={migratedToLab}
+            onConsumedInitialMode={() => {
+              setInitialMode(null);
+              setMigratedToLab(false);
+            }}
+            onConsumedInitialSeed={() => setInitialSeed(null)}
             notify={notify}
             onHome={goHome}
             onOpenData={() => setDataOpen(true)}
+            onOpenMeta={openMeta}
+            onOpenBlitz={openBlitz}
           />
         </Suspense>
       )}

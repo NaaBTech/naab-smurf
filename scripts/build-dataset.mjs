@@ -100,6 +100,10 @@ for (const hero of heroes) {
 
 const generatedAt = new Date().toISOString();
 const retrievedDate = String(raw.source.retrievedAt).slice(0, 10);
+const patchAlignment =
+  retrievedDate < GAME_PATCH_RELEASED
+    ? `The matchup dataset was retrieved on ${retrievedDate}, before ${GAME_PATCH} shipped on ${GAME_PATCH_RELEASED}, so it contains no ${GAME_PATCH}-era matches. OpenDota matchup and heroStats aggregates are rolling and are not patch-filtered, so the sample is not isolated to ${PATCH} either. Captains Mode rules and curated mechanics were separately reviewed against the ${GAME_PATCH} notes on ${GAME_PATCH_VERIFIED}. No ${GAME_PATCH}-only win rate is claimed.`
+    : `The matchup dataset was retrieved on ${retrievedDate}, after ${GAME_PATCH} shipped on ${GAME_PATCH_RELEASED}. OpenDota matchup and heroStats aggregates are rolling and are not patch-filtered, so the sample mixes matches across ${PATCH} and ${GAME_PATCH} and is not isolated to either patch. Captains Mode rules and curated mechanics were separately reviewed against the ${GAME_PATCH} notes on ${GAME_PATCH_VERIFIED}. No ${GAME_PATCH}-only win rate is claimed.`;
 const dataset = {
   id: `naab-${generatedAt.slice(0, 10).replace(/-/g, '.')}`,
   datasetVersion: `naab-${generatedAt.slice(0, 10).replace(/-/g, '.')}`,
@@ -110,7 +114,7 @@ const dataset = {
   gamePatchReleased: GAME_PATCH_RELEASED,
   patchVerifiedAt: GAME_PATCH_VERIFIED,
   patchNotesUrl: `https://www.dota2.com/patches/${GAME_PATCH}`,
-  patchAlignment: `The matchup dataset was retrieved on ${retrievedDate}, before ${GAME_PATCH} shipped on ${GAME_PATCH_RELEASED}, so it contains no ${GAME_PATCH}-era matches. OpenDota matchup and heroStats aggregates are rolling and are not patch-filtered, so the sample is not isolated to ${PATCH} either. Captains Mode rules and curated mechanics were separately reviewed against the ${GAME_PATCH} notes on ${GAME_PATCH_VERIFIED}. No ${GAME_PATCH}-only win rate is claimed.`,
+  patchAlignment,
   generatedAt,
   sourceRetrievedAt: raw.source.retrievedAt,
   provider: 'OpenDota',

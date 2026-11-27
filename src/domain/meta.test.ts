@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { filterMetaEntries, metaHighlights } from './meta';
+
+describe('meta domain', () => {
+  it('ranks public meta rows with valid win rates descending and preserves all 127 heroes', () => {
+    const rows = filterMetaEntries({ view: 'pub' });
+    expect(rows).toHaveLength(127);
+    const rated = rows.filter((row) => row.pubRate !== null);
+    expect(rated.length).toBeGreaterThan(100);
+    for (let i = 1; i < rated.length; i += 1) {
+      expect(rated[i - 1].pubRate!).toBeGreaterThanOrEqual(rated[i].pubRate!);
+    }
+  });
+
+  it('ranks pro contested rows by picks + bans and filters by position and attribute', () => {
+    const pos3Str = filterMetaEntries({ view: 'pro', position: 3, attr: 'str' });
+    expect(pos3Str.length).toBeGreaterThan(5);
+    for (let i = 0; i < pos3Str.length; i += 1) {
+      expect(pos3Str[i].hero.attr).toBe('str');
+      expect(pos3Str[i].profile.positions[3]).toBeGreaterThan(0);
+      if (i > 0) {
+        expect(pos3Str[i - 1].proContested).toBeGreaterThanOrEqual(pos3Str[i].proContested);
+      }
+    }
+  });
+
+  it('matches hero aliases when searching and exposes grounded highlights', () => {
+    const matches = filterMetaEntries({ view: 'pub', query: 'rattletrap' });
+    expect(matches.some((entry) => entry.hero.slug === 'rattletrap')).toBe(true);
+
+    const highlights = metaHighlights();
+    expect(highlights.topPubWin?.pubPicks).toBeGreaterThanOrEqual(5000);
+    expect(highlights.mostPickedPub?.pubPicks).toBeGreaterThan(0);
+    expect(highlights.mostContestedPro?.proContested).toBeGreaterThan(0);
+  });
+});

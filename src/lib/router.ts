@@ -10,9 +10,11 @@
 
 import type { DraftMode } from '../domain/types';
 
-export type Route = 'home' | 'lab';
+export type Route = 'home' | 'lab' | 'meta' | 'blitz';
 
 const LAB_SEGMENT = 'lab';
+const META_SEGMENT = 'meta';
+const BLITZ_SEGMENT = 'blitz';
 
 /** Vite always emits a trailing slash; normalise defensively. */
 export function normalizeBase(base: string): string {
@@ -34,7 +36,10 @@ export function assetHref(path: string, base: string = basePath()): string {
 /** Clean, absolute href for a route. */
 export function routeHref(route: Route, base: string = basePath()): string {
   const root = normalizeBase(base);
-  return route === 'lab' ? `${root}${LAB_SEGMENT}` : root;
+  if (route === 'lab') return `${root}${LAB_SEGMENT}`;
+  if (route === 'meta') return `${root}${META_SEGMENT}`;
+  if (route === 'blitz') return `${root}${BLITZ_SEGMENT}`;
+  return root;
 }
 
 /** Read an explicit Draft Lab mode query parameter (`?mode=captains|allpick|quick`). */
@@ -63,7 +68,10 @@ export function readRoute(
   const path = normalizedPath(location.pathname || '/');
   if (path === root || !path.startsWith(root)) return 'home';
   const tail = path.slice(root.length).replace(/\/+$/, '');
-  return tail === LAB_SEGMENT ? 'lab' : 'home';
+  if (tail === LAB_SEGMENT) return 'lab';
+  if (tail === META_SEGMENT) return 'meta';
+  if (tail === BLITZ_SEGMENT) return 'blitz';
+  return 'home';
 }
 
 /**
@@ -89,7 +97,7 @@ export function legacyRedirect(
 
   if (!path.startsWith(root)) return `${root}${search}`;
 
-  if (route === 'home' && new URLSearchParams(search).has('d') && atRoot) {
+  if (route === 'home' && new URLSearchParams(search).has('d')) {
     return `${routeHref('lab', root)}${search}`;
   }
 

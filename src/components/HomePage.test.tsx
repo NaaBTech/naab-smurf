@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { DATASET } from '../data/dataset';
 import { HomePage } from './HomePage';
 
 describe('HomePage', () => {
@@ -10,8 +11,8 @@ describe('HomePage', () => {
     expect(screen.getAllByText(/NaaB Smurf/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/DOTA 2 DRAFT LAB/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/Patch 7\.42/)).toBeInTheDocument();
-    expect(screen.getAllByText('127').length).toBeGreaterThan(0);
-    expect(screen.getByText('15,962')).toBeInTheDocument();
+    expect(screen.getAllByText(String(DATASET.heroCount)).length).toBeGreaterThan(0);
+    expect(screen.getByText(DATASET.matchupDirections.toLocaleString('en-US'))).toBeInTheDocument();
     expect(screen.getByText(/All ranks only/i)).toBeInTheDocument();
     expect(screen.getByText(/No fake win probability/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Statistical evidence/i).length).toBeGreaterThan(0);

@@ -47,14 +47,28 @@ async function getJson(url, { retries = 4 } = {}) {
         headers: { 'User-Agent': 'NaaB-Smurf-Draft-Lab/1.0 (static dataset builder)' },
         signal: AbortSignal.timeout(30_000),
       });
-      if (response.status === 429 || response.status >= 500) {
+      if (response.status === 429) {
+        const retryHeader = response.headers.get('retry-after');
+        const retryAfter = retryHeader ? Number(retryHeader) : NaN;
+        const cooldownMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 62_000;
+        const err = new Error(`HTTP 429 for ${url}`);
+        err.waitMs = cooldownMs;
+        throw err;
+      }
+      if (response.status >= 500) {
         throw new Error(`HTTP ${response.status} for ${url}`);
       }
       if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+      const remHeader = response.headers.get('x-rate-limit-remaining-minute');
+      const remainingMin = remHeader !== null ? Number(remHeader) : NaN;
+      if (Number.isFinite(remainingMin) && remainingMin <= 2) {
+        console.log('  OpenDota minute quota nearly exhausted; pausing 62s...');
+        await sleep(62_000);
+      }
       return await response.json();
     } catch (error) {
       lastError = error;
-      const wait = 1500 * (attempt + 1) ** 2;
+      const wait = error.waitMs ?? 1500 * (attempt + 1) ** 2;
       console.warn(`  retry ${attempt + 1}/${retries} in ${wait}ms: ${error.message}`);
       await sleep(wait);
     }

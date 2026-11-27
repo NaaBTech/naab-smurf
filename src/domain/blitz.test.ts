@@ -1,0 +1,77 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  BLITZ_CORRECT_BONUS_SEC,
+  BLITZ_MAX_SECONDS,
+  BLITZ_START_SECONDS,
+  BLITZ_WRONG_PENALTY_SEC,
+  blitzPointsForAnswer,
+  blitzPoolSize,
+  generateBlitzQuestion,
+  nextClockSeconds,
+  readBlitzBest,
+  recordBlitzRun,
+} from './blitz';
+
+describe('Draft Blitz engine', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('builds deep, non-trivial curated pools for counters, combos, and mixed runs', () => {
+    expect(blitzPoolSize('counters')).toBeGreaterThanOrEqual(50);
+    expect(blitzPoolSize('combos')).toBeGreaterThanOrEqual(40);
+    expect(blitzPoolSize('mixed')).toBe(blitzPoolSize('counters') + blitzPoolSize('combos'));
+  });
+
+  it('produces four unique options including the verified answer across both counters and combos pools', () => {
+    for (const [mode, expectedKind] of [
+      ['counters', 'counter'],
+      ['combos', 'combo'],
+    ] as const) {
+      const seen = new Set<string>();
+      const pool = blitzPoolSize(mode);
+      for (let i = 0; i < pool; i += 1) {
+        const q = generateBlitzQuestion(mode, seen);
+        expect(q.kind).toBe(expectedKind);
+        expect(q.options).toHaveLength(4);
+        const ids = q.options.map((hero) => hero.id);
+        expect(new Set(ids).size).toBe(4);
+        expect(ids).toContain(q.answer.id);
+        expect(ids).not.toContain(q.anchor.id);
+        expect(q.evidenceLabel.length).toBeGreaterThan(0);
+        expect(q.detail.length).toBeGreaterThan(0);
+      }
+      expect(seen.size).toBe(pool);
+      // Once exhausted, the cycle resets cleanly instead of throwing.
+      const wrapped = generateBlitzQuestion(mode, seen);
+      expect(wrapped.options).toHaveLength(4);
+      expect(seen.size).toBe(1);
+    }
+  });
+
+  it('applies bounded timer deltas and streak multipliers', () => {
+    expect(nextClockSeconds(BLITZ_START_SECONDS, true)).toBe(BLITZ_START_SECONDS + BLITZ_CORRECT_BONUS_SEC);
+    expect(nextClockSeconds(BLITZ_MAX_SECONDS - 1, true)).toBe(BLITZ_MAX_SECONDS);
+    expect(nextClockSeconds(20, false)).toBe(20 - BLITZ_WRONG_PENALTY_SEC);
+    expect(nextClockSeconds(2, false)).toBe(0);
+
+    expect(blitzPointsForAnswer(1)).toBe(100);
+    expect(blitzPointsForAnswer(3)).toBe(150);
+    expect(blitzPointsForAnswer(6)).toBe(200);
+    expect(blitzPointsForAnswer(10)).toBe(300);
+  });
+
+  it('persists local personal bests monotonically and ignores non-finite values', () => {
+    expect(readBlitzBest()).toEqual({ bestScore: 0, bestStreak: 0, bestAccuracy: 0, roundsPlayed: 0 });
+    recordBlitzRun(850, 5, 78);
+    expect(readBlitzBest()).toEqual({ bestScore: 850, bestStreak: 5, bestAccuracy: 78, roundsPlayed: 1 });
+    recordBlitzRun(400, 7, 60);
+    expect(readBlitzBest()).toEqual({ bestScore: 850, bestStreak: 7, bestAccuracy: 78, roundsPlayed: 2 });
+
+    localStorage.setItem(
+      'naab-smurf.blitz.v1',
+      JSON.stringify({ bestScore: -10, bestStreak: 3.4, bestAccuracy: 250, roundsPlayed: 'bad' }),
+    );
+    expect(readBlitzBest()).toEqual({ bestScore: 0, bestStreak: 3, bestAccuracy: 0, roundsPlayed: 0 });
+  });
+});
