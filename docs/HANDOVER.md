@@ -105,17 +105,17 @@ Runtime dependencies are only `react` and `react-dom`. Everything else is a dev 
 
 | Field | Value |
 |---|---|
-| Dataset ID | `naab-2026.11.27` |
+| Dataset ID | `naab-2026.12.03` |
 | Statistical patch | `7.42`, released 2026-11-18 |
-| Source retrieved | 2026-11-27 |
+| Source retrieved | 2026-12-03 |
 | Game version | `7.42a`, released **2026-11-24** 23:39 UTC |
 | Curated/patch review | **2026-11-25** |
 | Heroes / CM pool | 127 / 127 |
 | Directional matchup rows | 15,960 |
-| Matchup games | 926,000 |
-| Pairs with >= 50 games | 6,594 |
+| Matchup games | 906,200 |
+| Pairs with >= 50 games | 6,436 |
 
-Read `gamePatch` (rules + curated mechanics) and `patch` (statistics) as **different things**. OpenDota matchup and hero-stat aggregates are rolling rather than patch-filtered (the `2026-11-27` pull blends matches across `7.42` and `7.42a` without isolating either cohort). The UI therefore says `7.42a · stats 7.42 rolling` and never claims a 7.42a-only win rate. Tests assert both patch values, both dates and that the release date precedes the review date (`src/data/mechanics.test.ts`).
+Read `gamePatch` (rules + curated mechanics) and `patch` (statistics) as **different things**. OpenDota matchup and hero-stat aggregates are rolling rather than patch-filtered (the `2026-12-03` pull blends matches across `7.42` and `7.42a` without isolating either cohort). The UI therefore says `7.42a · stats 7.42 rolling` and never claims a 7.42a-only win rate. Tests assert both patch values, both dates and that the release date precedes the review date (`src/data/mechanics.test.ts`).
 
 Patch 7.42a added no Captains Mode rule change; the 24-action order is unchanged. Its only draft-relevant curated addition was **Timbersaw Reactive Armor** gaining a stack from missed attacks, which was added as a counter to Phantom Assassin. Item/neutral changes are not modelled.
 
