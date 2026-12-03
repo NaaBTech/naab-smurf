@@ -70,13 +70,13 @@ export function filterMetaEntries(options: MetaFilterOptions): MetaEntry[] {
     if (view === 'pro') {
       if (b.proContested !== a.proContested) return b.proContested - a.proContested;
       const rateDiff = (b.proRate ?? -1) - (a.proRate ?? -1);
-      if (Math.abs(rateDiff) > 1e-6) return rateDiff;
+      if (rateDiff !== 0) return rateDiff;
       if (b.pubPicks !== a.pubPicks) return b.pubPicks - a.pubPicks;
       return a.hero.name.localeCompare(b.hero.name);
     }
     const rateA = a.pubRate ?? -1;
     const rateB = b.pubRate ?? -1;
-    if (Math.abs(rateB - rateA) > 1e-6) return rateB - rateA;
+    if (rateB !== rateA) return rateB - rateA;
     if (b.pubPicks !== a.pubPicks) return b.pubPicks - a.pubPicks;
     return a.hero.name.localeCompare(b.hero.name);
   });

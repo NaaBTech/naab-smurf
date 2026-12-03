@@ -17,7 +17,7 @@ export const BLITZ_CORRECT_BONUS_SEC = 4;
 export const BLITZ_WRONG_PENALTY_SEC = 5;
 export const BLITZ_BASE_POINTS = 100;
 
-const BLITZ_STORAGE_KEY = 'naab-smurf.blitz.v1';
+const BLITZ_STORAGE_NAME = 'naab-smurf.blitz.v1';
 
 export interface BlitzPromptTemplate {
   id: string;
@@ -338,7 +338,7 @@ export function readBlitzBest(): BlitzBestStats {
   };
   try {
     if (typeof localStorage === 'undefined') return empty;
-    const raw = localStorage.getItem(BLITZ_STORAGE_KEY);
+    const raw = localStorage.getItem(BLITZ_STORAGE_NAME);
     if (!raw) return empty;
     const parsed = JSON.parse(raw) as Partial<BlitzBestStats>;
     return {
@@ -382,7 +382,7 @@ export function recordBlitzRun(score: number, maxStreak: number, accuracy: numbe
   };
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(BLITZ_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(BLITZ_STORAGE_NAME, JSON.stringify(next));
     }
   } catch {
     // Ignore storage errors in restricted environments.
