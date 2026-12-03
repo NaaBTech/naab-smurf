@@ -212,6 +212,7 @@ For a release package, zip the *contents* of `dist/` with hidden files included.
 ## 10. Known limitations and unverified areas
 
 **Confirmed limitations (by design, documented in-product):**
+
 - Draft Fit / Draft Advantage are heuristics; no calibrated win-probability model exists or is claimed.
 - Statistics are all ranks and rolling; no bracket split, no patch-isolated cohort and no allied-pair win rates.
 - Curated mechanics are editorial, reviewed for 7.42a; they are not extracted automatically from game files and must be re-reviewed each patch.
@@ -221,6 +222,7 @@ For a release package, zip the *contents* of `dist/` with hidden files included.
 - `og:image`/`twitter:image` are base-absolute paths (`/og-cover.png`, `/draft/og-cover.png`), not full URLs, because no production origin is configured. Build with `VITE_SITE_URL=https://your-domain.com` and the two image tags, `og:url` and `<link rel="canonical">` all become absolute (the plugin in `vite.config.ts` adds the last two only when the origin is set).
 
 **Not verified in this environment:**
+
 - Real DirectAdmin/cPanel upload, HTTPS/www redirects, host caching layers and `.htaccess` enforcement. Local verification used a static server emulating Apache at both `/` and `/draft/`, including the `/draft` → `/draft/` redirect.
 - Physical phones/tablets and real touch input; iOS safe areas and virtual keyboard.
 - Safari/Firefox; all browser checks used Chromium.
@@ -228,6 +230,7 @@ For a release package, zip the *contents* of `dist/` with hidden files included.
 - Live in-client verification of every 7.42a ability interaction; the curated layer was checked against the published notes, not the game client.
 
 **Recommendations, not defects:**
+
 - Set `VITE_SITE_URL` and add `og:url` plus a canonical link once the host is known, then rebuild.
 - If the dataset is refreshed, re-review curated mechanics and update the dataset/patch dates together.
 - Moving draft ownership into the lazy lab route would shrink the initial chunk, but it is an architectural change, not a bug fix.

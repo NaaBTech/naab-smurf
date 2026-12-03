@@ -320,3 +320,13 @@ The build emits two JS chunks and two CSS files. Upload the whole `assets/` fold
 ## Attribution and asset notes
 
 Match statistics: [OpenDota](https://www.opendota.com/), an open-source Dota 2 data platform. Hero portraits and icons: Valve Corporation, downloaded from Valve's Steam CDN for hero identification. The central Dota 2 emblem is built from a CC0-1.0 vector tracing from [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/dota2.svg); Dota 2 and the Dota 2 logo are trademarks of Valve Corporation and are used for identification in this unofficial fan project. The NaaB Smurf crest is an original site brand mark. Fonts (Inter, Space Grotesk) are self-hosted under the SIL Open Font License. Before any commercial launch, review Valve's fan-content and trademark terms, OpenDota's current API terms and the font licences.
+
+---
+
+## Governance
+
+Security policy for this project is documented in [SECURITY.md](SECURITY.md). Community health defaults (Code of Conduct, Contributing Guidelines, and Support) are inherited from [NaaBTech/.github](https://github.com/NaaBTech/.github):
+
+- [Code of Conduct](https://github.com/NaaBTech/.github/blob/main/CODE_OF_CONDUCT.md)
+- [Contributing Guidelines](https://github.com/NaaBTech/.github/blob/main/CONTRIBUTING.md)
+- [Support](https://github.com/NaaBTech/.github/blob/main/SUPPORT.md)

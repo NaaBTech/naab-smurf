@@ -10,3 +10,8 @@ paths = [
   '''(^|/)\.env(\.[^/]*)?\.local$''',
   '''(^|/)\.env\.local$''',
 ]
+regexTarget = "secret"
+regexes = [
+  # Public browser localStorage key name in src/domain/blitz.ts (not a secret).
+  '''^naab-smurf\.blitz\.v1$''',
+]
