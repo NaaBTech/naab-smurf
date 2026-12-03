@@ -1,5 +1,10 @@
 # NaaB Smurf — Dota 2 Draft Lab
 
+[![CI](https://github.com/NaaBTech/naab-smurf/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NaaBTech/naab-smurf/actions/workflows/ci.yml)
+[![Security](https://github.com/NaaBTech/naab-smurf/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/NaaBTech/naab-smurf/actions/workflows/security.yml)
+[![Documentation lint](https://github.com/NaaBTech/naab-smurf/actions/workflows/docs-lint.yml/badge.svg?branch=main)](https://github.com/NaaBTech/naab-smurf/actions/workflows/docs-lint.yml)
+[![Version](https://img.shields.io/badge/version-1.0.0-informational.svg)](package.json)
+
 **Read the draft. Make the pick.**
 
 NaaB Smurf is a static, client-side Dota 2 draft workbench. It combines a full 24-action Captains Mode simulator, a flexible 5v5 Quick Draft analyser and a phase-aware Ranked All Pick assistant with an explainable recommendation engine. Every recommendation exposes its matchup sample, mechanical note, synergy link, role fit, lane model or composition gap instead of hiding behind one opaque win rate.
