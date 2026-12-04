@@ -4,6 +4,7 @@
 [![Security](https://github.com/NaaBTech/naab-smurf/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/NaaBTech/naab-smurf/actions/workflows/security.yml)
 [![Documentation lint](https://github.com/NaaBTech/naab-smurf/actions/workflows/docs-lint.yml/badge.svg?branch=main)](https://github.com/NaaBTech/naab-smurf/actions/workflows/docs-lint.yml)
 [![Version](https://img.shields.io/badge/version-1.0.0-informational.svg)](package.json)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL_3.0-blue.svg)](LICENSE)
 
 **Read the draft. Make the pick.**
 
@@ -325,6 +326,12 @@ The build emits two JS chunks and two CSS files. Upload the whole `assets/` fold
 ## Attribution and asset notes
 
 Match statistics: [OpenDota](https://www.opendota.com/), an open-source Dota 2 data platform. Hero portraits and icons: Valve Corporation, downloaded from Valve's Steam CDN for hero identification. The central Dota 2 emblem is built from a CC0-1.0 vector tracing from [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/icons/dota2.svg); Dota 2 and the Dota 2 logo are trademarks of Valve Corporation and are used for identification in this unofficial fan project. The NaaB Smurf crest is an original site brand mark. Fonts (Inter, Space Grotesk) are self-hosted under the SIL Open Font License. Before any commercial launch, review Valve's fan-content and trademark terms, OpenDota's current API terms and the font licences.
+
+---
+
+## License
+
+This project's source code and tooling are licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See [LICENSE](LICENSE) for full terms. Third-party assets, game trademarks, fonts, and external data remain subject to their respective terms noted above.
 
 ---
 

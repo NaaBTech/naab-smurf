@@ -2,6 +2,7 @@
   "name": "naab-smurf-draft-lab",
   "private": true,
   "version": "1.0.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "NaaB Smurf — Dota 2 Draft Lab, explainable draft intelligence",
   "scripts": {
