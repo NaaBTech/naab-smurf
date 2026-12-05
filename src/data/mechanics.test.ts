@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HEROES, HERO_BY_SLUG } from './heroes';
+import { abilityIcon } from './abilities';
 import { HERO_PROFILES } from './heroProfiles';
 import {
   CURATED_COMBOS,
@@ -129,6 +131,36 @@ describe('curated mechanical layer', () => {
     );
     expect(edge?.ability).toBe('Reactive Armor');
     expect(edge?.detail).toMatch(/7\.42a/);
+  });
+
+  it('ships an offline icon for every referenced curated and profile ability', () => {
+    for (const hero of HEROES) {
+      for (const trait of HERO_PROFILES[hero.slug]?.traits ?? []) {
+        if (!trait.ability) continue;
+        const icon = abilityIcon(trait.ability);
+        expect(icon, `${hero.slug} :: ${trait.ability}`).toBeTruthy();
+        expect(existsSync(`public/${icon}`), `missing file public/${icon}`).toBe(true);
+      }
+    }
+    for (const edge of MECHANICAL_COUNTERS) {
+      const icon = abilityIcon(edge.ability);
+      expect(icon, `${edge.from} -> ${edge.to} :: ${edge.ability}`).toBeTruthy();
+      expect(existsSync(`public/${icon}`), `missing file public/${icon}`).toBe(true);
+    }
+    for (const pair of CURATED_SYNERGIES) {
+      for (const ability of pair.ability.split(/\s*\+\s*/)) {
+        const icon = abilityIcon(ability);
+        expect(icon, `${pair.a}/${pair.b} :: ${ability}`).toBeTruthy();
+        expect(existsSync(`public/${icon}`), `missing file public/${icon}`).toBe(true);
+      }
+    }
+    for (const combo of CURATED_COMBOS) {
+      for (const ability of combo.abilities) {
+        const icon = abilityIcon(ability);
+        expect(icon, `${combo.name} :: ${ability}`).toBeTruthy();
+        expect(existsSync(`public/${icon}`), `missing file public/${icon}`).toBe(true);
+      }
+    }
   });
 
   it('resolves Clockwerk under the provider slug', () => {

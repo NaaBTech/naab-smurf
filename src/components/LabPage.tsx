@@ -24,6 +24,7 @@ import { SocialButtons } from './SiteFooter';
 import { SubpageHeader } from './SubpageChrome';
 import type { ToastTone } from './Toast';
 import { formatDate } from '../lib/format';
+import { shortcutLetter } from '../lib/keyboard';
 import { assetHref } from '../lib/router';
 
 interface Target {
@@ -223,24 +224,28 @@ export function LabPage({
       : state.mode === 'quick'
         ? activeSideOpen > 0
           ? target?.locked
-            ? `${activeSideOpen} open · slot locked; pick a hero or switch slot.`
-            : `${activeSideOpen} open · auto-assigns best free role; tap a slot to lock.`
-          : 'Lineup full · switch sides or click a slot to replace.'
+            ? `${activeSideOpen} open · slot locked; pick a hero or choose another slot.`
+            : `${activeSideOpen} open · auto-assigns best open role, or click any board slot first.`
+          : 'Lineup full · switch sides or click a filled slot to replace.'
         : banEntry
           ? `${state.allPick.bans.length} of ${RAP_BAN_TOTAL} visible system bans.`
           : `Phase ${state.allPick.phase} · up to ${rapRoundInfo(state.allPick.phase).perTeam}/team · enemy picks auto-fit.`;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const key = shortcutLetter(event);
+      const isUndo = key === 'z' && !event.shiftKey;
+      const isRedo = (key === 'z' && event.shiftKey) || (key === 'y' && !event.shiftKey);
+      if (!isUndo && !isRedo) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       event.preventDefault();
-      if (apply({ type: event.shiftKey ? 'redo' : 'undo' })) {
+      if (apply({ type: isRedo ? 'redo' : 'undo' })) {
         setTarget(null);
         setRapTargetPos(null);
-        notify(event.shiftKey ? 'Redid the draft action.' : 'Undid the last draft action.', 'info');
+        notify(isRedo ? 'Redid the draft action.' : 'Undid the last draft action.', 'info');
       }
     };
     window.addEventListener('keydown', onKey);
@@ -388,6 +393,64 @@ export function LabPage({
     setAnalysisSide(side);
   };
 
+  const handleDropHeroOnSlot = (heroId: number, toSide: Side, toPosition: Position) => {
+    const hero = HERO_BY_ID.get(heroId);
+    if (!hero) return;
+    const sideLabel = toSide === 'radiant' ? 'Radiant' : 'Dire';
+
+    if (state.mode === 'captains') {
+      if (!action) {
+        notify('The draft is complete. Reset or undo to keep drafting.', 'warn');
+        return;
+      }
+      const cmCommand =
+        action.kind === 'pick'
+          ? { type: 'pick' as const, side: toSide, heroId: hero.id, position: toPosition }
+          : { type: 'ban' as const, side: toSide, heroId: hero.id };
+      if (apply(cmCommand)) {
+        notify(
+          `${hero.name} ${action.kind === 'ban' ? 'banned' : 'picked'} for ${sideLabel}.`,
+          action.kind === 'ban' ? 'info' : 'success',
+        );
+      }
+      return;
+    }
+
+    const existing = state[toSide].picks.find((pick) => pick?.position === toPosition);
+    if (existing) {
+      if (existing.heroId === hero.id) {
+        notify(`${hero.name} already occupies ${POSITION_LABELS[toPosition]}.`, 'info');
+        return;
+      }
+      if (apply({ type: 'replace', side: toSide, heroId: existing.heroId, newHeroId: hero.id })) {
+        notify(`${hero.name} replaces previous hero at ${sideLabel} ${POSITION_LABELS[toPosition]}.`, 'success');
+      }
+      return;
+    }
+
+    if (apply({ type: 'pick', side: toSide, heroId: hero.id, position: toPosition })) {
+      notify(`${hero.name} joins ${sideLabel} at ${POSITION_LABELS[toPosition]}.`, 'success');
+      if (state.mode === 'quick') {
+        const upcoming = firstTarget(state, toSide);
+        if (upcoming) setTarget(upcoming);
+      }
+      setAnalysisSide(toSide);
+    }
+  };
+
+  const handleMovePick = (fromSide: Side, fromPosition: Position, toSide: Side, toPosition: Position) => {
+    if (fromSide === toSide && fromPosition === toPosition) return;
+    if (apply({ type: 'movePick', fromSide, fromPosition, toSide, toPosition })) {
+      const toLabel = toSide === 'radiant' ? 'Radiant' : 'Dire';
+      notify(
+        fromSide === toSide
+          ? `${toLabel} lineup positions updated.`
+          : `Updated Radiant and Dire lineups at ${POSITION_LABELS[toPosition]}.`,
+        'info',
+      );
+    }
+  };
+
   const turnText =
     state.mode === 'captains'
       ? action
@@ -431,7 +494,7 @@ export function LabPage({
                 }
               }}
               disabled={!state.past.length}
-              title="Undo"
+              title="Undo (Ctrl+Z)"
               aria-label="Undo"
             >
               <Icon name="undo" size={17} />
@@ -446,7 +509,7 @@ export function LabPage({
                 }
               }}
               disabled={!state.future.length}
-              title="Redo"
+              title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
               aria-label="Redo"
             >
               <Icon name="redo" size={17} />
@@ -725,6 +788,8 @@ export function LabPage({
                 notify(`${side === 'radiant' ? 'Radiant' : 'Dire'} roles matched to hero strengths.`, 'info');
               }
             }}
+            onDropHero={handleDropHeroOnSlot}
+            onMovePick={handleMovePick}
             onFirstPick={(side) => {
               if (apply({ type: 'setFirstPick', side })) notify(`First pick set to ${side === 'radiant' ? 'Radiant' : 'Dire'}.`, 'info');
             }}

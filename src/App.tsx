@@ -1,13 +1,14 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import type { DraftMode, LabSeed } from './domain/types';
-import { DataNotes } from './components/DataNotes';
 import { HomePage } from './components/HomePage';
 import { ToastViewport, useToasts } from './components/Toast';
 import { migrateLegacyUrl, navigate, readRoute, type Route } from './lib/router';
 
-// The Draft Lab, Meta Snapshot, and Draft Blitz views (plus the hero profiles,
-// draft engine and matchup table) are fetched lazily when their route opens.
-// The homepage ships without them.
+// The Draft Lab, Meta Snapshot, Draft Blitz, and methodology notes are fetched
+// lazily when opened so the homepage stays lightweight.
+const DataNotes = lazy(() =>
+  import('./components/DataNotes').then((module) => ({ default: module.DataNotes })),
+);
 const LabShell = lazy(() =>
   import('./components/LabShell').then((module) => ({ default: module.LabShell })),
 );
@@ -164,7 +165,11 @@ export default function App() {
           />
         </Suspense>
       )}
-      {dataOpen ? <DataNotes onClose={() => setDataOpen(false)} /> : null}
+      {dataOpen ? (
+        <Suspense fallback={null}>
+          <DataNotes onClose={() => setDataOpen(false)} />
+        </Suspense>
+      ) : null}
       <ToastViewport toasts={toasts} onDismiss={dismiss} />
     </div>
   );

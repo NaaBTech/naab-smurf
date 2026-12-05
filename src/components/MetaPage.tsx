@@ -2,11 +2,13 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import '../styles/pages.css';
 import { DATASET } from '../data/dataset';
 import { filterMetaEntries, metaHighlights, type MetaView } from '../domain/meta';
-import { POSITION_LABELS } from '../domain/rules';
+import { MECHANIC_FILTERS, POSITION_LABELS, type MechanicFilterId } from '../domain/rules';
 import type { Attribute, Position } from '../domain/types';
 import { formatCompact, formatDate } from '../lib/format';
+import { isSlashShortcut } from '../lib/keyboard';
 import { assetHref } from '../lib/router';
 import { ATTRIBUTE_META, AttributeBadge, EmptyState } from './Bits';
+import { CustomSelect } from './CustomSelect';
 import { Icon } from './Icon';
 import { SubpageFooter, SubpageHeader } from './SubpageChrome';
 
@@ -29,13 +31,14 @@ export function MetaPage({
   const [view, setView] = useState<MetaView>('pub');
   const [position, setPosition] = useState<0 | Position>(0);
   const [attr, setAttr] = useState<'any' | Attribute>('any');
+  const [mechanic, setMechanic] = useState<MechanicFilterId>('any');
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!isSlashShortcut(event)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
@@ -48,14 +51,15 @@ export function MetaPage({
 
   const highlights = useMemo(() => metaHighlights(), []);
   const rows = useMemo(
-    () => filterMetaEntries({ view, position, attr, query: deferredQuery }),
-    [view, position, attr, deferredQuery],
+    () => filterMetaEntries({ view, position, attr, mechanic, query: deferredQuery }),
+    [view, position, attr, mechanic, deferredQuery],
   );
 
-  const hasFilters = position !== 0 || attr !== 'any' || query.trim().length > 0;
+  const hasFilters = position !== 0 || attr !== 'any' || mechanic !== 'any' || query.trim().length > 0;
   const clearFilters = () => {
     setPosition(0);
     setAttr('any');
+    setMechanic('any');
     setQuery('');
   };
 
@@ -250,6 +254,20 @@ export function MetaPage({
                 {ATTRIBUTE_META[item].short}
               </button>
             ))}
+          </div>
+
+          <div className="meta-mechanic">
+            <CustomSelect
+              ariaLabel="Filter by mechanic"
+              value={mechanic}
+              menuMinWidth={184}
+              options={MECHANIC_FILTERS.map((item) => ({
+                value: item.id,
+                label: item.id === 'any' ? 'All mechanics' : item.label,
+                optionLabel: item.label,
+              }))}
+              onChange={(next) => setMechanic(next as MechanicFilterId)}
+            />
           </div>
 
           <div className="meta-toolbar__summary">

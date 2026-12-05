@@ -78,6 +78,30 @@ export default defineConfig({
     target: 'es2020',
     cssCodeSplit: true,
     assetsInlineLimit: 2048,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/');
+          if (normalized.includes('/node_modules/react/') || normalized.includes('/node_modules/react-dom/') || normalized.includes('/node_modules/scheduler/')) {
+            return 'vendor-react';
+          }
+          if (normalized.includes('/src/data/generated/matchups.json')) {
+            return 'data-matchups';
+          }
+          if (normalized.includes('/src/data/generated/abilities.json') || normalized.includes('/src/data/abilities.ts')) {
+            return 'data-abilities';
+          }
+          if (
+            normalized.includes('/src/data/generated/heroes.json') ||
+            normalized.includes('/src/data/generated/meta.json') ||
+            normalized.includes('/src/data/heroProfiles.ts')
+          ) {
+            return 'data-roster';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   test: {
     environment: 'jsdom',

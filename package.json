@@ -13,6 +13,7 @@
     "preview:draft": "vite preview --base=/draft/",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:browser": "node scripts/qa-browser.mjs",
     "typecheck": "tsc --noEmit",
     "data:check": "node scripts/check-data-update.mjs",
     "data:fetch": "node scripts/fetch-data.mjs",

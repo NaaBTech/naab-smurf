@@ -18,8 +18,9 @@ import {
 } from '../domain/blitz';
 import { preferredPositionsFor } from '../domain/draft';
 import type { Hero, LabSeed } from '../domain/types';
+import { optionDigit } from '../lib/keyboard';
 import { assetHref } from '../lib/router';
-import { AttributeBadge } from './Bits';
+import { AbilityChips, AttributeBadge } from './Bits';
 import { Icon } from './Icon';
 import { SubpageFooter, SubpageHeader } from './SubpageChrome';
 
@@ -188,13 +189,14 @@ export function BlitzPage({
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
 
-      if (chosenId === null && ['1', '2', '3', '4'].includes(event.key) && question) {
-        const option = question.options[Number(event.key) - 1];
+      const pickedDigit = optionDigit(event);
+      if (chosenId === null && pickedDigit !== null && question) {
+        const option = question.options[pickedDigit - 1];
         if (option) {
           event.preventDefault();
           handleAnswer(option);
         }
-      } else if (chosenId !== null && (event.key === ' ' || event.key === 'Enter')) {
+      } else if (chosenId !== null && (event.key === ' ' || event.code === 'Space' || event.key === 'Enter')) {
         if (target?.tagName === 'BUTTON' && target.closest('.blitz-hud')) return;
         event.preventDefault();
         advanceQuestion();
@@ -451,9 +453,13 @@ export function BlitzPage({
                       ? `Correct · +${lastAnswer.points} pts · +${BLITZ_CORRECT_BONUS_SEC}s`
                       : `Missed · ${question.answer.name} was the call · -${BLITZ_WRONG_PENALTY_SEC}s`}
                   </strong>
-                  <span className={`evidence evidence--${question.evidenceKind}`}>
-                    {question.ability ?? (question.evidenceKind === 'statistical' ? 'OpenDota sample' : 'Curated combo')}
-                  </span>
+                  {question.ability ? (
+                    <AbilityChips abilities={question.ability} />
+                  ) : (
+                    <span className={`evidence evidence--${question.evidenceKind}`}>
+                      {question.evidenceKind === 'statistical' ? 'OpenDota sample' : 'Curated combo'}
+                    </span>
+                  )}
                 </div>
                 <p>
                   <b>{question.evidenceLabel}:</b> {question.detail}
@@ -528,6 +534,7 @@ export function BlitzPage({
                           <strong>
                             {entry.question.answer.name} — {entry.question.evidenceLabel}
                           </strong>
+                          {entry.question.ability ? <AbilityChips abilities={entry.question.ability} compact /> : null}
                           <p>{entry.question.detail}</p>
                         </div>
                       </div>

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import type { Attribute, Confidence, Hero, Side } from '../domain/types';
 import { POSITION_LABELS } from '../domain/rules';
-import { heroProfile } from '../data';
+import { abilityIcon, heroProfile, splitAbilityNames } from '../data';
+import { assetHref } from '../lib/router';
 import { Icon, type IconName } from './Icon';
 
 export const ATTRIBUTE_META: Record<Attribute, { label: string; short: string }> = {
@@ -221,6 +222,34 @@ export function InlineNote({
       <Icon name={icon} size={15} />
       <div>{children}</div>
     </div>
+  );
+}
+
+export function AbilityChips({
+  abilities,
+  compact = false,
+}: {
+  abilities?: string;
+  compact?: boolean;
+}) {
+  const names = splitAbilityNames(abilities);
+  if (!names.length) return null;
+  return (
+    <span className={compact ? 'ability-chips ability-chips--compact' : 'ability-chips'}>
+      {names.map((name) => {
+        const icon = abilityIcon(name);
+        return (
+          <span key={name} className="ability-chip" title={`Ability: ${name}`}>
+            {icon ? (
+              <img src={assetHref(icon)} alt="" width={compact ? 18 : 20} height={compact ? 18 : 20} loading="lazy" decoding="async" />
+            ) : (
+              <Icon name="bolt" size={12} />
+            )}
+            <span>{name}</span>
+          </span>
+        );
+      })}
+    </span>
   );
 }
 

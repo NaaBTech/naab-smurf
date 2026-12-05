@@ -153,6 +153,15 @@
   font-size: 10.5px;
 }
 
+.meta-mechanic {
+  min-width: 150px;
+}
+
+.meta-mechanic .cselect__trigger {
+  min-height: 28px;
+  font-size: 11px;
+}
+
 .meta-toolbar__summary {
   display: inline-flex;
   align-items: center;

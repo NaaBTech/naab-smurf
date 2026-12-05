@@ -19,6 +19,7 @@ import type {
   Side,
 } from '../domain/types';
 import {
+  AbilityChips,
   CategoryBadge,
   ConfidenceBadge,
   DraftFitRing,
@@ -135,6 +136,7 @@ export function AnalysisPanel({
   const canBan = state.mode === 'captains' && action?.kind === 'ban' && action.side === side;
 
   const sidePicks = getTeamPicks(state, side);
+  const totalBoardPicks = sidePicks.length + getTeamPicks(state, otherSide(side)).length;
 
   return (
     <section className="analysis" aria-label="Draft analysis">
@@ -145,6 +147,7 @@ export function AnalysisPanel({
         </div>
         <div className="side-switch" role="group" aria-label="Analysis perspective">
           <button
+            type="button"
             className={side === 'radiant' ? 'is-active is-radiant' : ''}
             onClick={() => onSideChange('radiant')}
             aria-pressed={side === 'radiant'}
@@ -152,6 +155,7 @@ export function AnalysisPanel({
             Radiant
           </button>
           <button
+            type="button"
             className={side === 'dire' ? 'is-active is-dire' : ''}
             onClick={() => onSideChange('dire')}
             aria-pressed={side === 'dire'}
@@ -165,7 +169,7 @@ export function AnalysisPanel({
         <span><SideBadge side={side} short /></span>
         <span>{sidePicks.length}/5 placed</span>
         <span>{context.rank === 'all' ? 'All ranks' : 'Bracket filter'}</span>
-        <button onClick={onOpenData}>Data &amp; limits</button>
+        <button type="button" onClick={onOpenData}>Data &amp; limits</button>
       </div>
 
       <div className="advantage-mini">
@@ -207,6 +211,7 @@ export function AnalysisPanel({
         {TABS.map((item) => (
           <button
             key={item.id}
+            type="button"
             id={`analysis-tab-${item.id}`}
             role="tab"
             aria-selected={tab === item.id}
@@ -245,6 +250,7 @@ export function AnalysisPanel({
               </div>
               <div className="position-pills" role="group" aria-label="Target position">
                 <button
+                  type="button"
                   className={position === 0 ? 'is-active' : ''}
                   onClick={() => onPositionChange(0)}
                   aria-pressed={position === 0}
@@ -254,6 +260,7 @@ export function AnalysisPanel({
                 {([1, 2, 3, 4, 5] as Position[]).map((pos) => (
                   <button
                     key={pos}
+                    type="button"
                     className={position === pos ? 'is-active' : ''}
                     onClick={() => onPositionChange(pos)}
                     aria-pressed={position === pos}
@@ -266,8 +273,13 @@ export function AnalysisPanel({
             </div>
             <p className="analysis-disclaimer">
               Ranked by <strong>Draft Fit</strong> — matchup, mechanics, synergy, role, lane and
-              composition. Not a win probability. Every card opens into its evidence.
+              composition. Not a win probability. Open any card to see its evidence and spell icons.
             </p>
+            {totalBoardPicks === 0 ? (
+              <InlineNote tone="neutral" icon="crosshair">
+                Pick heroes on the board — or filter a role (P1–P5) above — to unlock live counters, allied combos, and lane reads.
+              </InlineNote>
+            ) : null}
 
             {picks.length === 0 ? (
               <EmptyState
@@ -301,7 +313,7 @@ export function AnalysisPanel({
             )}
 
             {picks.length > limit ? (
-              <button className="btn btn--secondary btn--block" onClick={() => setLimit((value) => Math.min(30, value + 6))}>
+              <button type="button" className="btn btn--secondary btn--block" onClick={() => setLimit((value) => Math.min(30, value + 6))}>
                 Show more recommendations
                 <Icon name="chevronDown" size={15} />
               </button>
@@ -416,6 +428,7 @@ export function AnalysisPanel({
                           <strong>{evidence.label}</strong>
                           <EvidenceBadge evidence={evidence.kind === 'curated' ? 'curated' : 'modelled'} />
                         </div>
+                        {evidence.ability ? <AbilityChips abilities={evidence.ability} /> : null}
                         <p>{evidence.detail}</p>
                         {evidence.execution ? (
                           <p className="fine-print"><b>Execution:</b> {evidence.execution}</p>
@@ -560,11 +573,12 @@ function RecommendationCard({
       ) : null}
 
       <div className="rec-actions">
-        <button className="rec-expand" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+        <button type="button" className="rec-expand" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
           {open ? 'Hide evidence' : 'Why this pick?'}
           <Icon name={open ? 'chevronUp' : 'chevronDown'} size={14} />
         </button>
         <button
+          type="button"
           className="btn btn--primary btn--sm"
           onClick={onAction}
           disabled={!canAct}
@@ -592,6 +606,7 @@ function RecommendationCard({
                       {reason.evidence ? <EvidenceBadge evidence={reason.evidence} /> : null}
                       {reason.confidence ? <ConfidenceBadge confidence={reason.confidence} compact /> : null}
                     </span>
+                    {reason.ability ? <AbilityChips abilities={reason.ability} compact /> : null}
                     <p>{reason.text}</p>
                   </div>
                   <span className={`reason-row__weight ${weight >= 0 ? 'is-pos' : 'is-neg'}`}>
@@ -620,6 +635,7 @@ function RecommendationCard({
                   <EvidenceBadge evidence={synergy.kind === 'curated' ? 'curated' : 'modelled'} />
                   <div>
                     <strong>{synergy.label}</strong>
+                    {synergy.ability ? <AbilityChips abilities={synergy.ability} compact /> : null}
                     <p>{synergy.detail}</p>
                   </div>
                 </div>
@@ -674,14 +690,13 @@ function CounterLine({ evidence }: { evidence: CounterEvidence }) {
         <strong>{evidence.label}</strong>
         <ConfidenceBadge confidence={evidence.confidence} compact />
       </div>
+      {evidence.ability ? <AbilityChips abilities={evidence.ability} compact /> : null}
       <p>{evidence.detail}</p>
       {evidence.kind === 'statistical' && evidence.games ? (
         <span className="counter-line__meta">
-          {evidence.games.toLocaleString()} games · {Math.round((evidence.winRate ?? 0) * 100)}% win rate ·{' '}
-          {Math.round((evidence.low ?? 0) * 100)}–{Math.round((evidence.high ?? 0) * 100)}% interval
+          {evidence.games.toLocaleString()} games · {Math.round((evidence.winRate ?? 0) * 100)}% WR (95% range{' '}
+          {Math.round((evidence.low ?? 0) * 100)}–{Math.round((evidence.high ?? 0) * 100)}%)
         </span>
-      ) : evidence.ability ? (
-        <span className="counter-line__meta">Ability: {evidence.ability}</span>
       ) : null}
     </div>
   );
@@ -710,7 +725,10 @@ function BanCard({
         {ban.reasons.slice(0, 3).map((reason, index) => (
           <li key={`${reason.kind}-${index}`}>
             <Icon name={REASON_ICON[reason.kind]} size={12} />
-            {reason.text}
+            <div>
+              {reason.ability ? <AbilityChips abilities={reason.ability} compact /> : null}
+              <span>{reason.text}</span>
+            </div>
           </li>
         ))}
       </ul>
@@ -719,7 +737,7 @@ function BanCard({
           <span>Threat</span>
           <b>{ban.score}</b>
         </span>
-        <button className="btn btn--secondary btn--sm" onClick={onAction} disabled={!canAct}>
+        <button type="button" className="btn btn--secondary btn--sm" onClick={onAction} disabled={!canAct}>
           <Icon name="ban" size={14} />
           {canAct ? 'Ban this hero' : 'Ban window closed'}
         </button>

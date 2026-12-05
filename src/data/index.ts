@@ -1,16 +1,15 @@
 import matchupsJson from './generated/matchups.json';
-import metaJson from './generated/meta.json';
 import { HEROES, HERO_BY_ID, HERO_BY_SLUG, heroProfile } from './heroes';
+import { META, META_BY_ID, TOTAL_PUB_PICKS, heroMeta } from './meta';
 import { DATASET } from './dataset';
 import type { DatasetInfo, Hero, HeroProfile, MetaRow } from '../domain/types';
 
-export { HEROES, HERO_BY_ID, HERO_BY_SLUG, DATASET, heroProfile };
-export const META = metaJson as MetaRow[];
+export { HEROES, HERO_BY_ID, HERO_BY_SLUG, DATASET, heroProfile, META, META_BY_ID, TOTAL_PUB_PICKS, heroMeta };
+export { abilityAsset, abilityIcon, splitAbilityNames } from './abilities';
 
 type DirectionalMatchup = [opponentId: number, games: number, wins: number];
 const rawMatchups = matchupsJson as unknown as Record<string, DirectionalMatchup[]>;
 
-export const META_BY_ID = new Map<number, MetaRow>(META.map((row) => [row.id, row]));
 export const MATCHUPS_BY_HERO = new Map<number, Map<number, { games: number; wins: number }>>(
   Object.entries(rawMatchups).map(([heroId, rows]) => [
     Number(heroId),
@@ -18,15 +17,9 @@ export const MATCHUPS_BY_HERO = new Map<number, Map<number, { games: number; win
   ]),
 );
 
-export const TOTAL_PUB_PICKS = META.reduce((sum, row) => sum + row.pubPicks, 0);
-
 export type { DatasetInfo, Hero, HeroProfile, MetaRow };
 
 export function matchupRecord(heroId: number, opponentId: number) {
   return MATCHUPS_BY_HERO.get(heroId)?.get(opponentId);
-}
-
-export function heroMeta(heroId: number) {
-  return META_BY_ID.get(heroId);
 }
 

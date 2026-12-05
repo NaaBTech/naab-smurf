@@ -36,7 +36,8 @@ export type IconName =
   | 'radiant'
   | 'dire'
   | 'layers'
-  | 'book';
+  | 'book'
+  | 'swap';
 
 const paths: Record<IconName, ReactNode> = {
   arrowRight: <path d="M4 12h15M13 6l6 6-6 6" />,
@@ -186,6 +187,12 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <path d="M4 4h7a3 3 0 0 1 3 3v14a3 3 0 0 0-3-3H4Z" />
       <path d="M20 4h-4a3 3 0 0 0-3 3v14a3 3 0 0 1 3-3h4Z" />
+    </>
+  ),
+  swap: (
+    <>
+      <path d="m16 3 4 4-4 4M20 7H8" />
+      <path d="m8 21-4-4 4-4M4 17h12" />
     </>
   ),
 };

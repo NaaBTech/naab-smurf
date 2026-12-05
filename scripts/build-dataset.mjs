@@ -169,6 +169,24 @@ await writeFile(path.join(OUT, 'matchups.json'), JSON.stringify(matchups));
 await writeFile(path.join(OUT, 'meta.json'), JSON.stringify(meta));
 await writeFile(path.join(OUT, 'dataset.json'), JSON.stringify(dataset, null, 2));
 
+if (raw.abilityImages) {
+  const norm = (value) =>
+    String(value)
+      .toLowerCase()
+      .replace(/[’']/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  const abilityIndex = {};
+  for (const [key, imgPath] of Object.entries(raw.abilityImages)) {
+    const dname = abilityNames[key];
+    if (!dname || !imgPath) continue;
+    const filename = String(imgPath).split('?')[0].split('/').pop();
+    if (!filename) continue;
+    abilityIndex[norm(dname)] = { name: dname, icon: `abilities/${filename}` };
+  }
+  await writeFile(path.join(OUT, 'abilities.json'), JSON.stringify(abilityIndex));
+}
+
 console.log(`Generated ${heroes.length} heroes, ${pairs} directional matchup rows, ${totalGames.toLocaleString()} matchup games.`);
 console.log(`CM pool: ${dataset.cmHeroCount}. Dataset ${dataset.id} statistics for ${PATCH}; game rules and mechanics for ${GAME_PATCH}.`);
 console.log(`Output: ${path.relative(ROOT, OUT)}`);

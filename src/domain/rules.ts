@@ -1,4 +1,4 @@
-import type { ActionKind, Position, Side } from './types';
+import type { ActionKind, Capability, HeroProfile, Position, Side } from './types';
 
 export interface CmAction {
   turn: number;
@@ -141,3 +141,63 @@ export const CM_TIMERS = {
   pickSeconds: 30,
   reserveSeconds: 130,
 } as const;
+
+export type MechanicFilterId =
+  | 'any'
+  | 'disable'
+  | 'bkbPierce'
+  | 'silence'
+  | 'break'
+  | 'dispel'
+  | 'antiHeal'
+  | 'save'
+  | 'initiation'
+  | 'teamfight'
+  | 'burst'
+  | 'waveClear'
+  | 'towerPressure'
+  | 'roshan'
+  | 'mobility'
+  | 'illusions'
+  | 'invisibility'
+  | 'detection'
+  | 'manaBurn';
+
+export interface MechanicFilterOption {
+  id: MechanicFilterId;
+  label: string;
+  keys: readonly Capability[];
+}
+
+export const MECHANIC_FILTERS: readonly MechanicFilterOption[] = [
+  { id: 'any', label: 'All mechanics', keys: [] },
+  { id: 'disable', label: 'Stun / Disable', keys: ['reliableDisable', 'softDisable'] },
+  { id: 'bkbPierce', label: 'BKB-Piercing', keys: ['bkbPierce'] },
+  { id: 'silence', label: 'Silence', keys: ['silence'] },
+  { id: 'break', label: 'Break', keys: ['break'] },
+  { id: 'dispel', label: 'Dispel', keys: ['dispel'] },
+  { id: 'antiHeal', label: 'Anti-Heal', keys: ['antiHeal'] },
+  { id: 'save', label: 'Save / Heal', keys: ['save', 'heal'] },
+  { id: 'initiation', label: 'Initiation / Catch', keys: ['initiation', 'catch'] },
+  { id: 'teamfight', label: 'Teamfight', keys: ['teamfight'] },
+  { id: 'burst', label: 'Burst Damage', keys: ['burstMagic', 'burstPhysical'] },
+  { id: 'waveClear', label: 'Wave Clear', keys: ['waveClear'] },
+  { id: 'towerPressure', label: 'Tower / Push', keys: ['towerPressure', 'splitPush'] },
+  { id: 'roshan', label: 'Roshan', keys: ['roshan'] },
+  { id: 'mobility', label: 'Mobility / Global', keys: ['mobility', 'global'] },
+  { id: 'illusions', label: 'Illusions / Summons', keys: ['illusions', 'summons'] },
+  { id: 'invisibility', label: 'Invisibility', keys: ['invisibility'] },
+  { id: 'detection', label: 'True Sight / Reveal', keys: ['detection'] },
+  { id: 'manaBurn', label: 'Mana Burn', keys: ['manaBurn'] },
+];
+
+const MECHANIC_KEYS_BY_ID = new Map<MechanicFilterId, readonly Capability[]>(
+  MECHANIC_FILTERS.map((option) => [option.id, option.keys]),
+);
+
+export function matchesMechanicFilter(profile: HeroProfile, filter: MechanicFilterId): boolean {
+  if (filter === 'any') return true;
+  const keys = MECHANIC_KEYS_BY_ID.get(filter);
+  if (!keys || keys.length === 0) return true;
+  return profile.traits.some((trait) => keys.includes(trait.key));
+}

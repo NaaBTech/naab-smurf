@@ -166,6 +166,7 @@ npm run build          # typecheck + vite build → dist/ (base /)
 npm run build:draft    # same, base /draft/ for shared hosting
 npm run preview        # serve a root-base dist/ locally
 npm run preview:draft  # serve the /draft/ dist/ locally
+npm run test:browser   # headless Chrome audit of /draft/ dist/ across routes and viewports
 ```
 
 Data tooling (network access needed; not required for normal development):
@@ -178,7 +179,7 @@ npm run data:update    # both
 
 `npm run data:build` writes a **new dataset ID from today's date**. If you regenerate, update the patch metadata block in `scripts/build-dataset.mjs` and the docs table above, then re-run tests.
 
-Verification conventions used in this repo: exact test count from the run (currently **146 tests in 19 files**, plus 0 lint warnings/errors across 64 files), real command exit codes, and browser checks against the *production build*, not the dev server.
+Verification conventions used in this repo: exact test count from the run (currently **157 tests in 20 files**, plus 0 lint warnings/errors across 70 files), real command exit codes, and browser checks against the *production build*, not the dev server.
 
 ---
 

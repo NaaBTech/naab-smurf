@@ -33,4 +33,24 @@ describe('meta domain', () => {
     expect(highlights.mostPickedPub?.pubPicks).toBeGreaterThan(0);
     expect(highlights.mostContestedPro?.proContested).toBeGreaterThan(0);
   });
+
+  it('filters heroes by mechanic capability without breaking sort order', () => {
+    const silences = filterMetaEntries({ view: 'pub', mechanic: 'silence' });
+    expect(silences.length).toBeGreaterThanOrEqual(5);
+    expect(silences.some((entry) => entry.hero.slug === 'silencer')).toBe(true);
+    expect(silences.some((entry) => entry.hero.slug === 'disruptor')).toBe(true);
+    expect(silences.some((entry) => entry.hero.slug === 'antimage')).toBe(false);
+
+    const breaks = filterMetaEntries({ view: 'pub', mechanic: 'break' });
+    expect(breaks.some((entry) => entry.hero.slug === 'doom_bringer')).toBe(true);
+    expect(breaks.some((entry) => entry.hero.slug === 'viper')).toBe(true);
+    expect(breaks.some((entry) => entry.hero.slug === 'hoodwink')).toBe(true);
+
+    const bkb = filterMetaEntries({ view: 'pub', mechanic: 'bkbPierce' });
+    expect(bkb.length).toBeGreaterThanOrEqual(10);
+    expect(bkb.some((entry) => entry.hero.slug === 'bane')).toBe(true);
+
+    const reveals = filterMetaEntries({ view: 'pub', mechanic: 'detection' });
+    expect(reveals.some((entry) => entry.hero.slug === 'zuus')).toBe(true);
+  });
 });

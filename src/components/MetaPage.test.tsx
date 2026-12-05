@@ -33,5 +33,13 @@ describe('MetaPage', () => {
     expect(await screen.findByText('1 hero')).toBeInTheDocument();
     expect(screen.getByText('Crystal Maiden')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Test .* in Draft Lab/i })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('127 heroes')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('combobox', { name: /Filter by mechanic/i }));
+    await user.click(screen.getByRole('option', { name: 'Silence' }));
+    expect(screen.getByText('Silencer')).toBeInTheDocument();
+    expect(screen.queryByText('Anti-Mage')).toBeNull();
   });
 });

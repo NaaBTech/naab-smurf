@@ -421,4 +421,85 @@ describe('Draft sharing', () => {
     expect(getTeamBans(restored!, 'dire')).toHaveLength(0);
     expect(restored!.cmTurn).toBe(0);
   });
+
+  it('moves and swaps picks via movePick across slots and sides with full undo/redo', () => {
+    let state = freshDraft('quick');
+    const a = heroAt(0);
+    const b = heroAt(1);
+    const c = heroAt(2);
+    state = expectOk(executeCommand(state, { type: 'pick', side: 'radiant', heroId: a.id, position: 1 }));
+    state = expectOk(executeCommand(state, { type: 'pick', side: 'radiant', heroId: b.id, position: 2 }));
+    state = expectOk(executeCommand(state, { type: 'pick', side: 'dire', heroId: c.id, position: 3 }));
+
+    // Same-side swap between Pos 1 and Pos 2.
+    state = expectOk(
+      executeCommand(state, { type: 'movePick', fromSide: 'radiant', fromPosition: 1, toSide: 'radiant', toPosition: 2 }),
+    );
+    expect(getTeamPicks(state, 'radiant').find((p) => p.heroId === a.id)?.position).toBe(2);
+    expect(getTeamPicks(state, 'radiant').find((p) => p.heroId === b.id)?.position).toBe(1);
+
+    // Cross-side move into an empty slot on Dire.
+    state = expectOk(
+      executeCommand(state, { type: 'movePick', fromSide: 'radiant', fromPosition: 1, toSide: 'dire', toPosition: 4 }),
+    );
+    expect(getTeamPicks(state, 'radiant').some((p) => p.heroId === b.id)).toBe(false);
+    expect(getTeamPicks(state, 'dire').find((p) => p.heroId === b.id)?.position).toBe(4);
+
+    // Cross-side swap between occupied positions (Radiant Pos 2 <-> Dire Pos 3).
+    state = expectOk(
+      executeCommand(state, { type: 'movePick', fromSide: 'radiant', fromPosition: 2, toSide: 'dire', toPosition: 3 }),
+    );
+    expect(getTeamPicks(state, 'radiant').find((p) => p.heroId === c.id)?.position).toBe(2);
+    expect(getTeamPicks(state, 'dire').find((p) => p.heroId === a.id)?.position).toBe(3);
+
+    // Undo restores prior state.
+    state = expectOk(executeCommand(state, { type: 'undo' }));
+    expect(getTeamPicks(state, 'radiant').find((p) => p.heroId === a.id)?.position).toBe(2);
+    expect(getTeamPicks(state, 'dire').find((p) => p.heroId === c.id)?.position).toBe(3);
+  });
+
+  it('rejects cross-team movePick in Captains Mode and honors Ranked All Pick round caps', () => {
+    let cm = freshDraft('captains');
+    // Skip first 7 bans then pick Radiant first pick.
+    for (let i = 0; i < 7; i += 1) {
+      const action = currentCmAction(cm)!;
+      cm = expectOk(executeCommand(cm, { type: 'ban', side: action.side, heroId: heroAt(i).id }));
+    }
+    const pickTurn = currentCmAction(cm)!;
+    cm = expectOk(executeCommand(cm, { type: 'pick', side: pickTurn.side, heroId: heroAt(12).id, position: 1 }));
+    // Same-side reorder is allowed.
+    expect(
+      commandError(cm, {
+        type: 'movePick',
+        fromSide: pickTurn.side,
+        fromPosition: 1,
+        toSide: pickTurn.side,
+        toPosition: 4,
+      }),
+    ).toBeNull();
+    // Cross-side move is rejected.
+    expect(
+      commandError(cm, {
+        type: 'movePick',
+        fromSide: pickTurn.side,
+        fromPosition: 1,
+        toSide: pickTurn.side === 'radiant' ? 'dire' : 'radiant',
+        toPosition: 1,
+      }),
+    ).toMatch(/Captains Mode/);
+
+    // Ranked All Pick round 1 caps 2 picks per team.
+    let rap = freshDraft('allpick');
+    rap = expectOk(executeCommand(rap, { type: 'pick', side: 'radiant', heroId: heroAt(0).id, position: 1 }));
+    rap = expectOk(executeCommand(rap, { type: 'pick', side: 'dire', heroId: heroAt(1).id, position: 1 }));
+    rap = expectOk(executeCommand(rap, { type: 'pick', side: 'dire', heroId: heroAt(2).id, position: 2 }));
+    // Moving Radiant pick to an empty Dire slot when Dire already has 2 picks fails in round 1.
+    expect(
+      commandError(rap, { type: 'movePick', fromSide: 'radiant', fromPosition: 1, toSide: 'dire', toPosition: 3 }),
+    ).toMatch(/allows 2 revealed picks/);
+    // Swapping with an occupied Dire pick succeeds even at cap.
+    expect(
+      commandError(rap, { type: 'movePick', fromSide: 'radiant', fromPosition: 1, toSide: 'dire', toPosition: 1 }),
+    ).toBeNull();
+  });
 });

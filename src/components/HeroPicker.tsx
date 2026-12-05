@@ -3,9 +3,12 @@ import { HEROES, heroProfile } from '../data';
 import { rankCandidates, type AnalysisContext } from '../domain/analysis';
 import type { Attribute, Hero, Position, Side } from '../domain/types';
 import { preferredPositionsFor, type DraftState } from '../domain/draft';
+import { matchesMechanicFilter, MECHANIC_FILTERS, type MechanicFilterId } from '../domain/rules';
 import { ATTRIBUTE_META, InlineNote } from './Bits';
 import { CustomSelect } from './CustomSelect';
 import { Icon } from './Icon';
+import { writeDraftDrag } from '../lib/draftDrag';
+import { isSlashShortcut } from '../lib/keyboard';
 import { assetHref } from '../lib/router';
 
 const ROLES = ['Carry', 'Support', 'Initiator', 'Disabler', 'Durable', 'Escape', 'Nuker', 'Pusher'];
@@ -40,15 +43,17 @@ export function HeroPicker({
   const [position, setPosition] = useState<0 | Position>(0);
   const [attack, setAttack] = useState<'all' | 'Melee' | 'Ranged'>('all');
   const [role, setRole] = useState('all');
+  const [mechanic, setMechanic] = useState<MechanicFilterId>('any');
   const [cmOnly, setCmOnly] = useState(false);
   const [sortByFit, setSortByFit] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [draggingHeroId, setDraggingHeroId] = useState<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const lastFocus = useRef(0);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!isSlashShortcut(event)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
@@ -99,6 +104,7 @@ export function HeroPicker({
       if (attack !== 'all' && hero.attack !== attack) return false;
       if (role !== 'all' && !hero.roles.includes(role)) return false;
       if (position !== 0 && !heroProfile(hero).positions[position]) return false;
+      if (!matchesMechanicFilter(heroProfile(hero), mechanic)) return false;
       if (cmOnly && !hero.cmEnabled) return false;
       return true;
     }).sort((a, b) => {
@@ -109,18 +115,29 @@ export function HeroPicker({
       }
       return a.name.localeCompare(b.name);
     });
-  }, [deferredQuery, attr, attack, role, position, cmOnly, fitById]);
+  }, [deferredQuery, attr, attack, role, position, mechanic, cmOnly, fitById]);
 
   const hasFilters =
-    query.trim().length > 0 || attr !== 'any' || position !== 0 || attack !== 'all' || role !== 'all' || cmOnly;
+    query.trim().length > 0 ||
+    attr !== 'any' ||
+    position !== 0 ||
+    attack !== 'all' ||
+    role !== 'all' ||
+    mechanic !== 'any' ||
+    cmOnly;
   const advancedFilterCount =
-    (position !== 0 ? 1 : 0) + (attack !== 'all' ? 1 : 0) + (role !== 'all' ? 1 : 0) + (cmOnly ? 1 : 0);
+    (position !== 0 ? 1 : 0) +
+    (attack !== 'all' ? 1 : 0) +
+    (role !== 'all' ? 1 : 0) +
+    (mechanic !== 'any' ? 1 : 0) +
+    (cmOnly ? 1 : 0);
   const clearFilters = () => {
     setQuery('');
     setAttr('any');
     setPosition(0);
     setAttack('all');
     setRole('all');
+    setMechanic('any');
     setCmOnly(false);
   };
 
@@ -153,13 +170,15 @@ export function HeroPicker({
         {onTargetSide ? (
           <div className="side-switch" role="group" aria-label="Team to add heroes to">
             <button
+              type="button"
               className={activeSide === 'radiant' ? 'is-active is-radiant' : ''}
               onClick={() => onTargetSide('radiant')}
               aria-pressed={activeSide === 'radiant'}
             >
-              Rad
+              Radiant
             </button>
             <button
+              type="button"
               className={activeSide === 'dire' ? 'is-active is-dire' : ''}
               onClick={() => onTargetSide('dire')}
               aria-pressed={activeSide === 'dire'}
@@ -182,7 +201,7 @@ export function HeroPicker({
           autoComplete="off"
         />
         {query ? (
-          <button onClick={() => setQuery('')} aria-label="Clear search">
+          <button type="button" onClick={() => setQuery('')} aria-label="Clear search">
             <Icon name="close" size={14} />
           </button>
         ) : (
@@ -192,6 +211,7 @@ export function HeroPicker({
 
       <div className="filter-attr" role="group" aria-label="Primary attribute">
         <button
+          type="button"
           className={attr === 'any' ? 'is-active' : ''}
           onClick={() => setAttr('any')}
           aria-pressed={attr === 'any'}
@@ -201,6 +221,7 @@ export function HeroPicker({
         {ATTRIBUTES.map((attribute) => (
           <button
             key={attribute}
+            type="button"
             className={[attr === attribute ? 'is-active' : '', 'attr-filter', `attr-filter--${attribute}`]
               .filter(Boolean)
               .join(' ')}
@@ -251,13 +272,28 @@ export function HeroPicker({
           <CustomSelect
             ariaLabel="Role"
             value={role}
-            align="right"
+            align="left"
             menuMinWidth={146}
             options={[
               { value: 'all', label: 'Any', optionLabel: 'All hero roles' },
               ...ROLES.map((item) => ({ value: item, label: item })),
             ]}
             onChange={setRole}
+          />
+        </label>
+        <label>
+          <span>Mechanic</span>
+          <CustomSelect
+            ariaLabel="Mechanic"
+            value={mechanic}
+            align="right"
+            menuMinWidth={170}
+            options={MECHANIC_FILTERS.map((item) => ({
+              value: item.id,
+              label: item.id === 'any' ? 'Any' : item.label,
+              optionLabel: item.label,
+            }))}
+            onChange={(next) => setMechanic(next as MechanicFilterId)}
           />
         </label>
       </div>
@@ -293,7 +329,7 @@ export function HeroPicker({
           {sortByFit ? 'Fit order' : 'A–Z'}
         </button>
         {hasFilters ? (
-          <button className="text-button" onClick={clearFilters}>
+          <button type="button" className="text-button" onClick={clearFilters}>
             Clear filters
             <Icon name="close" size={12} />
           </button>
@@ -312,21 +348,33 @@ export function HeroPicker({
         {filtered.map((hero) => {
           const usedState = used.get(hero.id);
           const cmBlocked = !usedState && state.mode === 'captains' && !hero.cmEnabled;
+          const canDrag = !usedState && !cmBlocked;
           const naturalRoles = preferredPositionsFor(hero.id).slice(0, 2);
           return (
             <button
               key={hero.id}
-              className={`hero-card${usedState ? ` is-${usedState}` : ''}`}
+              type="button"
+              className={`hero-card${usedState ? ` is-${usedState}` : ''}${draggingHeroId === hero.id ? ' is-dragging' : ''}`}
               disabled={Boolean(usedState) || cmBlocked}
+              draggable={canDrag}
+              onDragStart={(event) => {
+                if (!canDrag) {
+                  event.preventDefault();
+                  return;
+                }
+                writeDraftDrag(event.dataTransfer, { kind: 'hero', heroId: hero.id });
+                setDraggingHeroId(hero.id);
+              }}
+              onDragEnd={() => setDraggingHeroId(null)}
               onClick={() => {
                 onSelect(hero);
                 if (query) setQuery('');
               }}
-              title={`${hero.name} · Main ${naturalRoles.map((p) => `P${p}`).join('/')} · ${hero.roles.join(', ')} · ${ATTRIBUTE_META[hero.attr].label} · ${hero.attack}${cmBlocked ? ' (outside Captains Mode pool)' : ''}`}
+              title={`${hero.name} · Main ${naturalRoles.map((p) => `P${p}`).join('/')} · ${hero.roles.join(', ')} · ${ATTRIBUTE_META[hero.attr].label} · ${hero.attack}${cmBlocked ? ' (outside Captains Mode pool)' : canDrag ? ' · Click or drag to board' : ''}`}
               aria-label={`${hero.name}, ${ATTRIBUTE_META[hero.attr].label}, ${hero.attack}, main ${naturalRoles.map((p) => `P${p}`).join('/')}, ${hero.roles.join(', ')}${usedState ? `, already ${usedState}` : cmBlocked ? ', outside Captains Mode pool' : ''}`}
             >
               <span className="hero-card__art">
-                <img src={assetHref(hero.portrait)} alt="" width="256" height="144" loading="lazy" decoding="async" />
+                <img src={assetHref(hero.portrait)} alt="" width="256" height="144" loading="lazy" decoding="async" draggable={false} />
                 <span className={`hero-card__attr hero-card__attr--${hero.attr}`} title={ATTRIBUTE_META[hero.attr].label}>
                   {ATTRIBUTE_META[hero.attr].short}
                 </span>
@@ -357,7 +405,7 @@ export function HeroPicker({
           <Icon name="search" size={22} />
           <strong>No heroes match.</strong>
           <p>Try an alias, clear a filter, or widen the position search.</p>
-          <button className="btn btn--secondary btn--sm" onClick={clearFilters}>Clear filters</button>
+          <button type="button" className="btn btn--secondary btn--sm" onClick={clearFilters}>Clear filters</button>
         </div>
       ) : null}
 

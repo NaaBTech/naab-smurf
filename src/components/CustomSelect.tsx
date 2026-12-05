@@ -156,9 +156,23 @@ export function CustomSelect({
     } else if (event.key === 'Home') {
       event.preventDefault();
       setFocusIndex(0);
+      menuRef.current?.querySelector<HTMLElement>('[data-index="0"]')?.scrollIntoView?.({ block: 'nearest' });
     } else if (event.key === 'End') {
       event.preventDefault();
-      setFocusIndex(Math.max(0, options.length - 1));
+      const last = Math.max(0, options.length - 1);
+      setFocusIndex(last);
+      menuRef.current?.querySelector<HTMLElement>(`[data-index="${last}"]`)?.scrollIntoView?.({ block: 'nearest' });
+    } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const char = event.key.toLowerCase();
+      const start = (focusIndex + 1) % options.length;
+      const offset = Array.from({ length: options.length }, (_, i) => (start + i) % options.length).find((idx) =>
+        (options[idx]?.optionLabel ?? options[idx]?.label ?? '').trim().toLowerCase().startsWith(char),
+      );
+      if (offset !== undefined) {
+        event.preventDefault();
+        setFocusIndex(offset);
+        menuRef.current?.querySelector<HTMLElement>(`[data-index="${offset}"]`)?.scrollIntoView?.({ block: 'nearest' });
+      }
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       const picked = options[focusIndex];

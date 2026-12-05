@@ -20,6 +20,7 @@ import type { Hero, Position, Side } from '../domain/types';
 import { AttributeBadge, FitLabel, SideBadge } from './Bits';
 import { CustomSelect } from './CustomSelect';
 import { Icon } from './Icon';
+import { readDraftDrag, writeDraftDrag } from '../lib/draftDrag';
 import { assetHref } from '../lib/router';
 
 interface Target {
@@ -55,6 +56,8 @@ export function DraftBoard({
   onRemove,
   onPosition,
   onFitPositions,
+  onDropHero,
+  onMovePick,
   onFirstPick,
   onRapPhase,
 }: {
@@ -65,11 +68,37 @@ export function DraftBoard({
   onRemove: (side: Side, heroId: number) => void;
   onPosition: (side: Side, heroId: number, position: Position) => void;
   onFitPositions?: (side: Side) => void;
+  onDropHero?: (heroId: number, toSide: Side, toPosition: Position) => void;
+  onMovePick?: (fromSide: Side, fromPosition: Position, toSide: Side, toPosition: Position) => void;
   onFirstPick: (side: Side) => void;
   onRapPhase: (phase: RapRound) => void;
 }) {
   const action = currentCmAction(state);
   const [timerOn, setTimerOn] = useState(false);
+  const [draggingPick, setDraggingPick] = useState<{ side: Side; position: Position } | null>(null);
+  const [dropOver, setDropOver] = useState<{ side: Side; position: Position } | null>(null);
+  const [swapSource, setSwapSource] = useState<{ side: Side; position: Position; heroId: number; heroName: string } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (!swapSource) return;
+    const stillPresent = state[swapSource.side].picks.some(
+      (pick) => pick && pick.position === swapSource.position && pick.heroId === swapSource.heroId,
+    );
+    if (!stillPresent || !onMovePick) {
+      setSwapSource(null);
+    }
+  }, [swapSource, state, onMovePick]);
+
+  useEffect(() => {
+    if (!swapSource) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSwapSource(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [swapSource]);
   const [clock, setClock] = useState<{ turn: number; radiant: number; dire: number }>({
     turn: CM_TIMERS.firstPhaseBanSeconds,
     radiant: CM_TIMERS.reserveSeconds,
@@ -157,6 +186,7 @@ export function DraftBoard({
           {RAP_ROUNDS.map((round) => (
             <button
               key={round.round}
+              type="button"
               className={state.allPick.phase === round.round ? 'is-active' : ''}
               onClick={() => onRapPhase(round.round)}
               aria-pressed={state.allPick.phase === round.round}
@@ -183,6 +213,7 @@ export function DraftBoard({
           </span>
           <div className="side-switch" role="group" aria-label="First pick side">
             <button
+              type="button"
               className={state.firstPick === 'radiant' ? 'is-active is-radiant' : ''}
               onClick={() => {
                 if (state.firstPick !== 'radiant') onFirstPick('radiant');
@@ -192,6 +223,7 @@ export function DraftBoard({
               Radiant
             </button>
             <button
+              type="button"
               className={state.firstPick === 'dire' ? 'is-active is-dire' : ''}
               onClick={() => {
                 if (state.firstPick !== 'dire') onFirstPick('dire');
@@ -230,11 +262,55 @@ export function DraftBoard({
         </div>
       ) : null}
 
+      {swapSource ? (
+        <div className="swap-banner" role="status">
+          <span>
+            <Icon name="swap" size={14} />
+            Moving <strong>{swapSource.heroName}</strong> — tap any highlighted slot to{' '}
+            {state.mode === 'captains' ? 'swap within this team' : 'move or swap'}.
+          </span>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setSwapSource(null)}>
+            Cancel
+          </button>
+        </div>
+      ) : null}
+
       <div className="team-stack">
         <TeamPanel
           side="radiant"
           state={state}
           activeTarget={activeTarget}
+          draggingPick={draggingPick}
+          dropOver={dropOver}
+          swapSource={swapSource}
+          onSelectSwapSource={(origin) => {
+            setSwapSource((curr) =>
+              curr && curr.side === origin.side && curr.position === origin.position ? null : origin,
+            );
+          }}
+          onCancelSwap={() => setSwapSource(null)}
+          onDragStartPick={setDraggingPick}
+          onDragEndPick={() => {
+            setDraggingPick(null);
+            setDropOver(null);
+          }}
+          onDragOverSlot={(side, position) =>
+            setDropOver((curr) =>
+              curr && curr.side === side && curr.position === position ? curr : { side, position },
+            )
+          }
+          onDragLeaveSlot={(side, position) =>
+            setDropOver((curr) => (curr && curr.side === side && curr.position === position ? null : curr))
+          }
+          onDropSlot={(payload, toSide, toPosition) => {
+            setDraggingPick(null);
+            setDropOver(null);
+            setSwapSource(null);
+            if (!payload) return;
+            if (payload.kind === 'hero') onDropHero?.(payload.heroId, toSide, toPosition);
+            else if (payload.kind === 'pick') onMovePick?.(payload.side, payload.position, toSide, toPosition);
+          }}
+          onMovePick={onMovePick}
           onFocusSlot={onFocusSlot}
           onOpenPicker={onOpenPicker}
           onRemove={onRemove}
@@ -245,6 +321,37 @@ export function DraftBoard({
           side="dire"
           state={state}
           activeTarget={activeTarget}
+          draggingPick={draggingPick}
+          dropOver={dropOver}
+          swapSource={swapSource}
+          onSelectSwapSource={(origin) => {
+            setSwapSource((curr) =>
+              curr && curr.side === origin.side && curr.position === origin.position ? null : origin,
+            );
+          }}
+          onCancelSwap={() => setSwapSource(null)}
+          onDragStartPick={setDraggingPick}
+          onDragEndPick={() => {
+            setDraggingPick(null);
+            setDropOver(null);
+          }}
+          onDragOverSlot={(side, position) =>
+            setDropOver((curr) =>
+              curr && curr.side === side && curr.position === position ? curr : { side, position },
+            )
+          }
+          onDragLeaveSlot={(side, position) =>
+            setDropOver((curr) => (curr && curr.side === side && curr.position === position ? null : curr))
+          }
+          onDropSlot={(payload, toSide, toPosition) => {
+            setDraggingPick(null);
+            setDropOver(null);
+            setSwapSource(null);
+            if (!payload) return;
+            if (payload.kind === 'hero') onDropHero?.(payload.heroId, toSide, toPosition);
+            else if (payload.kind === 'pick') onMovePick?.(payload.side, payload.position, toSide, toPosition);
+          }}
+          onMovePick={onMovePick}
           onFocusSlot={onFocusSlot}
           onOpenPicker={onOpenPicker}
           onRemove={onRemove}
@@ -316,6 +423,17 @@ function TeamPanel({
   side,
   state,
   activeTarget,
+  draggingPick,
+  dropOver,
+  swapSource,
+  onSelectSwapSource,
+  onCancelSwap,
+  onDragStartPick,
+  onDragEndPick,
+  onDragOverSlot,
+  onDragLeaveSlot,
+  onDropSlot,
+  onMovePick,
   onFocusSlot,
   onOpenPicker,
   onRemove,
@@ -325,6 +443,17 @@ function TeamPanel({
   side: Side;
   state: DraftState;
   activeTarget: Target | null;
+  draggingPick: { side: Side; position: Position } | null;
+  dropOver: { side: Side; position: Position } | null;
+  swapSource: { side: Side; position: Position; heroId: number; heroName: string } | null;
+  onSelectSwapSource: (origin: { side: Side; position: Position; heroId: number; heroName: string }) => void;
+  onCancelSwap: () => void;
+  onDragStartPick: (origin: { side: Side; position: Position }) => void;
+  onDragEndPick: () => void;
+  onDragOverSlot: (side: Side, position: Position) => void;
+  onDragLeaveSlot: (side: Side, position: Position) => void;
+  onDropSlot: (payload: ReturnType<typeof readDraftDrag>, toSide: Side, toPosition: Position) => void;
+  onMovePick?: (fromSide: Side, fromPosition: Position, toSide: Side, toPosition: Position) => void;
   onFocusSlot: (side: Side, slot?: number, position?: Position) => void;
   onOpenPicker: () => void;
   onRemove: (side: Side, heroId: number) => void;
@@ -371,6 +500,7 @@ function TeamPanel({
             </button>
           ) : null}
           <button
+            type="button"
             className="text-button"
             onClick={onOpenPicker}
             aria-label={state.mode === 'quick' ? `Add hero to ${side}` : `Open hero pool for ${side}`}
@@ -385,12 +515,41 @@ function TeamPanel({
         {POSITIONS.map((position) => {
           const entry = byPosition.get(position);
           const hero = entry ? heroOf(entry.heroId) : null;
+          const isDropOver = dropOver?.side === side && dropOver.position === position;
+          const isDraggingSource = draggingPick?.side === side && draggingPick.position === position;
+          const isSwapOrigin = swapSource?.side === side && swapSource.position === position;
+          const canReceiveSwap = Boolean(
+            swapSource &&
+              onMovePick &&
+              !isSwapOrigin &&
+              (state.mode !== 'captains' || swapSource.side === side),
+          );
           if (!entry || !hero) {
             return (
               <button
                 key={position}
-                className={`pick-row pick-row--empty${targetIsEmpty && activeTarget?.position === position ? ' is-target' : ''}`}
+                type="button"
+                className={`pick-row pick-row--empty${targetIsEmpty && activeTarget?.position === position ? ' is-target' : ''}${isDropOver ? ' is-drop-over' : ''}${canReceiveSwap ? ' is-swap-target' : ''}`}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = draggingPick ? 'move' : 'copy';
+                  onDragOverSlot(side, position);
+                }}
+                onDragLeave={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                    onDragLeaveSlot(side, position);
+                  }
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  onDropSlot(readDraftDrag(event.dataTransfer), side, position);
+                }}
                 onClick={() => {
+                  if (canReceiveSwap && swapSource) {
+                    onMovePick?.(swapSource.side, swapSource.position, side, position);
+                    onCancelSwap();
+                    return;
+                  }
                   if (state.mode === 'quick') {
                     const empty = team.picks.findIndex((pick) => pick === null);
                     if (empty >= 0) onFocusSlot(side, empty, position);
@@ -406,8 +565,10 @@ function TeamPanel({
                   <small>{POSITION_LABELS[position].replace(' position', '')}</small>
                 </span>
                 <span className="pick-empty-label">
-                  <Icon name="plus" size={14} />
-                  Add {POSITION_LABELS[position].toLowerCase()}
+                  <Icon name={canReceiveSwap ? 'swap' : 'plus'} size={14} />
+                  {canReceiveSwap && swapSource
+                    ? `Move ${swapSource.heroName} here`
+                    : `Add ${POSITION_LABELS[position].toLowerCase()}`}
                 </span>
                 <Icon name="chevronRight" size={14} />
               </button>
@@ -417,18 +578,51 @@ function TeamPanel({
           return (
             <div
               key={position}
-              className={`pick-row pick-row--filled${isActive(entry.slot) ? ' is-target' : ''}`}
+              draggable={Boolean(onMovePick)}
+              onDragStart={(event) => {
+                writeDraftDrag(event.dataTransfer, { kind: 'pick', side, position, heroId: hero.id });
+                onDragStartPick({ side, position });
+              }}
+              onDragEnd={onDragEndPick}
+              onDragOver={(event) => {
+                if (isDraggingSource) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = draggingPick ? 'move' : 'copy';
+                onDragOverSlot(side, position);
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                  onDragLeaveSlot(side, position);
+                }
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                onDropSlot(readDraftDrag(event.dataTransfer), side, position);
+              }}
+              className={`pick-row pick-row--filled${isActive(entry.slot) ? ' is-target' : ''}${isDropOver && !isDraggingSource ? ' is-drop-over' : ''}${isDraggingSource ? ' is-dragging' : ''}${isSwapOrigin ? ' is-swap-source' : ''}${canReceiveSwap ? ' is-swap-target' : ''}`}
             >
               <span className="pick-pos">
                 <b>{POSITION_SHORT[position]}</b>
                 <small>{POSITION_LABELS[position].replace(' position', '')}</small>
               </span>
               <button
+                type="button"
                 className="pick-hero"
-                onClick={() => onFocusSlot(side, entry.slot, position)}
-                aria-label={`Target ${side} ${POSITION_LABELS[position]}: ${hero.name}`}
+                onClick={() => {
+                  if (canReceiveSwap && swapSource) {
+                    onMovePick?.(swapSource.side, swapSource.position, side, position);
+                    onCancelSwap();
+                    return;
+                  }
+                  onFocusSlot(side, entry.slot, position);
+                }}
+                aria-label={
+                  canReceiveSwap && swapSource
+                    ? `Swap ${swapSource.heroName} with ${hero.name}`
+                    : `Target ${side} ${POSITION_LABELS[position]}: ${hero.name}`
+                }
               >
-                <img src={assetHref(hero.portrait)} alt="" width="256" height="144" loading="lazy" decoding="async" />
+                <img src={assetHref(hero.portrait)} alt="" width="256" height="144" loading="lazy" decoding="async" draggable={false} />
                 <span>
                   <strong>{hero.name}</strong>
                   <span className="pick-hero__meta">
@@ -460,8 +654,36 @@ function TeamPanel({
                     onChange={(next) => onPosition(side, hero.id, Number(next) as Position)}
                   />
                 </label>
+                {onMovePick ? (
+                  <button
+                    type="button"
+                    className={`icon-button${isSwapOrigin ? ' is-swap-active' : ''}`}
+                    onClick={() => {
+                      if (isSwapOrigin) {
+                        onCancelSwap();
+                      } else if (canReceiveSwap && swapSource) {
+                        onMovePick(swapSource.side, swapSource.position, side, position);
+                        onCancelSwap();
+                      } else {
+                        onSelectSwapSource({ side, position, heroId: hero.id, heroName: hero.name });
+                      }
+                    }}
+                    aria-label={
+                      isSwapOrigin
+                        ? `Cancel moving ${hero.name}`
+                        : canReceiveSwap && swapSource
+                          ? `Swap ${swapSource.heroName} with ${hero.name}`
+                          : `Move or swap ${hero.name}`
+                    }
+                    aria-pressed={isSwapOrigin}
+                    title={isSwapOrigin ? 'Cancel move/swap (Esc)' : 'Move or swap slot (drag or tap target slot)'}
+                  >
+                    <Icon name="swap" size={14} />
+                  </button>
+                ) : null}
                 {state.mode !== 'captains' ? (
                   <button
+                    type="button"
                     className="icon-button"
                     onClick={() => onRemove(side, hero.id)}
                     aria-label={`Remove ${hero.name} from ${side}`}

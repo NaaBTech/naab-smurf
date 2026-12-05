@@ -1,5 +1,7 @@
-import { HEROES, TOTAL_PUB_PICKS, heroMeta, heroProfile } from '../data';
+import { HEROES, heroProfile } from '../data/heroes';
+import { TOTAL_PUB_PICKS, heroMeta } from '../data/meta';
 import { preferredPositionsFor } from './draft';
+import { matchesMechanicFilter, type MechanicFilterId } from './rules';
 import type { Attribute, Hero, HeroProfile, Position } from './types';
 
 export type MetaView = 'pub' | 'pro';
@@ -22,6 +24,7 @@ export interface MetaFilterOptions {
   view: MetaView;
   position?: 0 | Position;
   attr?: 'any' | Attribute;
+  mechanic?: MechanicFilterId;
   query?: string;
 }
 
@@ -55,7 +58,7 @@ const ALL_META_ENTRIES: MetaEntry[] = HEROES.map((hero) => {
 
 /** Rank shipped rolling public and pro aggregates without fabricating item builds or patch isolation. */
 export function filterMetaEntries(options: MetaFilterOptions): MetaEntry[] {
-  const { view, position = 0, attr = 'any', query = '' } = options;
+  const { view, position = 0, attr = 'any', mechanic = 'any', query = '' } = options;
   const needle = query.trim().toLowerCase();
 
   return ALL_META_ENTRIES.filter((entry) => {
@@ -65,6 +68,7 @@ export function filterMetaEntries(options: MetaFilterOptions): MetaEntry[] {
     }
     if (attr !== 'any' && entry.hero.attr !== attr) return false;
     if (position !== 0 && !entry.profile.positions[position]) return false;
+    if (!matchesMechanicFilter(entry.profile, mechanic)) return false;
     return true;
   }).sort((a, b) => {
     if (view === 'pro') {

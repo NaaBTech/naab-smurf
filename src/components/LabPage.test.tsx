@@ -223,7 +223,7 @@ describe('LabPage', () => {
     // Place Abaddon on Radiant first.
     await user.click(screen.getByRole('button', { name: /Abaddon, Universal/i }));
     expect(container.querySelector('.team--radiant .pick-hero')?.textContent).toContain('Abaddon');
-    expect(within(pickerSwitch).getByRole('button', { name: 'Rad' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(pickerSwitch).getByRole('button', { name: 'Radiant' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(analysisSwitch).getByRole('button', { name: 'Radiant' })).toHaveAttribute('aria-pressed', 'true');
 
     // First Swap sides -> Abaddon moves to Dire; both HeroPicker & Analysis switch to Dire.
@@ -237,7 +237,7 @@ describe('LabPage', () => {
     await user.click(swapBtn);
     expect(container.querySelector('.team--radiant .pick-hero')?.textContent).toContain('Abaddon');
     expect(container.querySelector('.team--dire .pick-hero')).toBeNull();
-    expect(within(pickerSwitch).getByRole('button', { name: 'Rad' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(pickerSwitch).getByRole('button', { name: 'Radiant' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(analysisSwitch).getByRole('button', { name: 'Radiant' })).toHaveAttribute('aria-pressed', 'true');
 
     // Switching perspective in Analysis keeps Picker synced in Quick Draft too.
@@ -255,8 +255,33 @@ describe('LabPage', () => {
     await user.click(within(analysisSwitch).getByRole('button', { name: 'Dire' }));
     expect(within(pickerSwitch).getByRole('button', { name: 'Dire' })).toHaveAttribute('aria-pressed', 'true');
 
-    await user.click(within(pickerSwitch).getByRole('button', { name: 'Rad' }));
+    await user.click(within(pickerSwitch).getByRole('button', { name: 'Radiant' }));
     expect(within(analysisSwitch).getByRole('button', { name: 'Radiant' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('renders offline ability icons in Analysis Counters and Synergy cards', async () => {
+    const user = userEvent.setup();
+    let draft = createDraftState('quick', 'radiant');
+    const { executeCommand } = await import('../domain/draft');
+    const { HERO_BY_SLUG } = await import('../data');
+    const silencer = HERO_BY_SLUG.get('silencer')!;
+    const storm = HERO_BY_SLUG.get('storm_spirit')!;
+    const mars = HERO_BY_SLUG.get('mars')!;
+    const puck = HERO_BY_SLUG.get('puck')!;
+    draft = executeCommand(draft, { type: 'pick', side: 'radiant', heroId: silencer.id, slot: 4, position: 5 }).state!;
+    draft = executeCommand(draft, { type: 'pick', side: 'radiant', heroId: puck.id, slot: 1, position: 2 }).state!;
+    draft = executeCommand(draft, { type: 'pick', side: 'radiant', heroId: mars.id, slot: 2, position: 3 }).state!;
+    draft = executeCommand(draft, { type: 'pick', side: 'dire', heroId: storm.id, slot: 1, position: 2 }).state!;
+
+    const { container } = render(<Harness initial={draft} notify={vi.fn()} />);
+
+    await user.click(screen.getByRole('tab', { name: /Counters/i }));
+    const globalSilenceImg = container.querySelector('.counter-line .ability-chip img[src*="silencer_global_silence.png"]');
+    expect(globalSilenceImg).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Synergy/i }));
+    const dreamCoilImg = container.querySelector('.synergy-evidence .ability-chip img[src*="puck_dream_coil.png"]');
+    expect(dreamCoilImg).toBeInTheDocument();
   });
 
   it('returns to Board after picking on mobile, auto-assigns best free role, and lets Fit roles rebalance', async () => {
@@ -361,5 +386,86 @@ describe('LabPage', () => {
 
     await user.click(screen.getByRole('button', { name: /Axe,/i }));
     expect(await screen.findByRole('button', { name: /Practice timer/i })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('filters heroes by mechanic capability in HeroPicker and updates the filter counter', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={createDraftState('quick', 'radiant')} notify={vi.fn()} />);
+
+    await user.click(screen.getByRole('combobox', { name: 'Mechanic' }));
+    await user.click(screen.getByRole('option', { name: 'Silence' }));
+
+    expect(screen.getByRole('button', { name: /Silencer,/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Anti-Mage,/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Filters/i }).textContent).toContain('1');
+  });
+
+  it('supports dragging heroes from HeroPicker to board slots and moving picks across teams', () => {
+    const { container } = render(<Harness initial={createDraftState('quick', 'radiant')} notify={vi.fn()} />);
+
+    const store = new Map<string, string>();
+    const dataTransfer = {
+      effectAllowed: 'all',
+      dropEffect: 'move',
+      setData: (type: string, val: string) => store.set(type, val),
+      getData: (type: string) => store.get(type) ?? '',
+    };
+
+    const viperCard = screen.getByRole('button', { name: /Viper,/i });
+    const direTeam = container.querySelector('.team--dire') as HTMLElement;
+    const direMidSlot = within(direTeam).getByRole('button', { name: /Add mid/i });
+
+    fireEvent.dragStart(viperCard, { dataTransfer });
+    fireEvent.dragOver(direMidSlot, { dataTransfer });
+    fireEvent.drop(direMidSlot, { dataTransfer });
+
+    expect(within(direTeam).getByRole('button', { name: /Target dire Mid: Viper/i })).toBeInTheDocument();
+
+    // Drag Viper from Dire Mid to Radiant Carry empty slot.
+    const viperRow = within(direTeam).getByRole('button', { name: /Target dire Mid: Viper/i }).closest('.pick-row')!;
+    const radiantTeam = container.querySelector('.team--radiant') as HTMLElement;
+    const radiantCarrySlot = within(radiantTeam).getByRole('button', { name: /Add carry/i });
+
+    fireEvent.dragStart(viperRow, { dataTransfer });
+    fireEvent.dragOver(radiantCarrySlot, { dataTransfer });
+    fireEvent.drop(radiantCarrySlot, { dataTransfer });
+
+    expect(within(direTeam).queryByRole('button', { name: /Viper/i })).toBeNull();
+    expect(within(radiantTeam).getByRole('button', { name: /Target radiant Carry: Viper/i })).toBeInTheDocument();
+  });
+
+  it('supports Ctrl+Z / Ctrl+Y undo-redo shortcuts and two-tap Swap between slots', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness initial={createDraftState('quick', 'radiant')} notify={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: /Abaddon, Universal/i }));
+    const radiantTeam = container.querySelector('.team--radiant') as HTMLElement;
+    expect(within(radiantTeam).getByRole('button', { name: /^Target radiant .*Abaddon/i })).toBeInTheDocument();
+
+    // Two-tap swap: select Move or swap Abaddon, then tap Dire Mid slot.
+    await user.click(within(radiantTeam).getByRole('button', { name: /Move or swap Abaddon/i }));
+    expect(screen.getByRole('status')).toHaveTextContent(/Moving Abaddon/i);
+
+    const direTeam = container.querySelector('.team--dire') as HTMLElement;
+    await user.click(within(direTeam).getByRole('button', { name: /P2.*Move Abaddon here/i }));
+    expect(within(radiantTeam).queryByRole('button', { name: /Remove Abaddon/i })).toBeNull();
+    expect(within(direTeam).getByRole('button', { name: /^Target dire Mid: Abaddon/i })).toBeInTheDocument();
+
+    // Ctrl+Z undoes move back to Radiant; Ctrl+Y redoes move back to Dire.
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    expect(within(radiantTeam).getByRole('button', { name: /^Target radiant .*Abaddon/i })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
+    expect(within(direTeam).getByRole('button', { name: /^Target dire Mid: Abaddon/i })).toBeInTheDocument();
+
+    // Non-Latin keyboard layouts (e.g. Persian) trigger the same shortcuts via event.code.
+    fireEvent.keyDown(window, { key: 'ض', code: 'KeyZ', ctrlKey: true });
+    expect(within(radiantTeam).getByRole('button', { name: /^Target radiant .*Abaddon/i })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'غ', code: 'KeyY', ctrlKey: true });
+    expect(within(direTeam).getByRole('button', { name: /^Target dire Mid: Abaddon/i })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: '؟', code: 'Slash' });
+    expect(screen.getByRole('searchbox', { name: /Search heroes/i })).toHaveFocus();
   });
 });

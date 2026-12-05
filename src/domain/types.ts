@@ -209,6 +209,7 @@ export interface RecommendationReason {
     | 'data';
   text: string;
   weight: number;
+  ability?: string;
   evidence?: 'statistical' | 'modelled' | 'curated';
   confidence?: Confidence;
 }

@@ -402,17 +402,26 @@ export const DIMENSIONS: DimensionDef[] = [
   { key: 'objective', label: 'Objective control', weights: { towerPressure: 2, roshan: 2, summons: 1, waveClear: 1 }, cap: 12, target: 40, note: 'Buildings, Roshan and the map pressure around them.' },
 ];
 
-function heroDimensionContribution(hero: Hero, def: DimensionDef): { raw: number; traits: string[] } {
+function heroDimensionContribution(hero: Hero, def: DimensionDef): { raw: number; traits: string[]; topAbility?: string } {
   const profile = heroProfile(hero);
   let raw = 0;
   const traits: string[] = [];
+  let topScore = 0;
+  let topAbility: string | undefined;
   for (const trait of profile.traits) {
     const weight = def.weights[trait.key];
     if (!weight) continue;
-    raw += trait.strength * weight;
-    if (trait.ability) traits.push(`${hero.name}: ${trait.ability}`);
+    const weighted = trait.strength * weight;
+    raw += weighted;
+    if (trait.ability) {
+      traits.push(`${hero.name}: ${trait.ability}`);
+      if (weighted > topScore) {
+        topScore = weighted;
+        topAbility = trait.ability;
+      }
+    }
   }
-  return { raw, traits };
+  return { raw, traits, topAbility };
 }
 
 /**
@@ -701,6 +710,7 @@ function dimensionGapFit(
         kind: 'composition',
         text: `Adds ${def.label.toLowerCase()}: ${contribution.traits[0] ?? candidate.name}.`,
         weight: value,
+        ability: contribution.topAbility,
         evidence: 'modelled',
       });
     }
@@ -868,6 +878,7 @@ function evaluateCandidate(
           ? `${evidence.label}: ${Math.round((evidence.winRate ?? 0) * 100)}% across ${evidence.games?.toLocaleString()} games (${evidence.confidence} sample).`
           : `${evidence.ability ?? 'Mechanical answer'}: ${evidence.detail}`,
       weight,
+      ability: evidence.ability,
       evidence: evidence.kind === 'statistical' ? 'statistical' : 'curated',
       confidence: evidence.confidence,
     });
@@ -882,6 +893,7 @@ function evaluateCandidate(
       kind: 'synergy',
       text: `${evidence.label}: ${evidence.detail}`,
       weight,
+      ability: evidence.ability,
       evidence: evidence.kind === 'curated' ? 'curated' : 'modelled',
     });
   }
@@ -1141,6 +1153,7 @@ export function banRecommendations(
           kind: 'mechanical',
           text: `${evidence.ability ?? 'Mechanical answer'} threatens ${ours.name}: ${evidence.detail}`,
           weight: evidence.edge,
+          ability: evidence.ability,
           evidence: 'curated',
         });
       }
@@ -1156,6 +1169,7 @@ export function banRecommendations(
           kind: 'synergy',
           text: `Fits their draft: ${evidence.detail}`,
           weight: evidence.edge * 0.7,
+          ability: evidence.ability,
           evidence: evidence.kind === 'curated' ? 'curated' : 'modelled',
         });
       }

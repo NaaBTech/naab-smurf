@@ -59,7 +59,7 @@ jobs:
           REFRESH_CACHE: '1'
         run: |
           npm run data:update
-          if [ -n "$(git status --porcelain -- src/data/generated public/heroes)" ]; then
+          if [ -n "$(git status --porcelain -- src/data/generated public/heroes public/abilities)" ]; then
             echo "dirty=true" >> "$GITHUB_OUTPUT"
           else
             echo "dirty=false" >> "$GITHUB_OUTPUT"

@@ -69,6 +69,7 @@ export type DraftCommand =
   | { type: 'ban'; side: Side; heroId: number }
   | { type: 'remove'; side: Side; heroId: number }
   | { type: 'replace'; side: Side; heroId: number; newHeroId: number }
+  | { type: 'movePick'; fromSide: Side; fromPosition: Position; toSide: Side; toPosition: Position }
   | { type: 'assignPosition'; side: Side; heroId: number; position: Position }
   | { type: 'fitPositions'; side: Side }
   | { type: 'swapSides' }
@@ -290,6 +291,28 @@ export function commandError(state: DraftState, command: DraftCommand): string |
       if (!team.picks.some((pick) => pick?.heroId === command.heroId)) return 'That hero is not on this side.';
       return null;
     }
+    case 'movePick': {
+      if (!isPosition(command.fromPosition) || !isPosition(command.toPosition)) return 'Invalid position.';
+      const fromTeam = getTeam(state, command.fromSide);
+      if (!fromTeam.picks.some((pick) => pick?.position === command.fromPosition)) return 'That lineup slot is empty.';
+      if (command.fromSide !== command.toSide) {
+        if (state.mode === 'captains') return 'Captains Mode picks cannot be moved to the other team.';
+        const toTeam = getTeam(state, command.toSide);
+        const targetOccupied = toTeam.picks.some((pick) => pick?.position === command.toPosition);
+        if (!targetOccupied) {
+          if (state.mode === 'quick' && getTeamPicks(state, command.toSide).length >= 5) {
+            return 'That team already has five picks.';
+          }
+          if (state.mode === 'allpick') {
+            const max = rapMaxPerTeam(state.allPick.phase);
+            if (getTeamPicks(state, command.toSide).length >= max) {
+              return `Ranked All Pick phase ${state.allPick.phase} allows ${max} revealed picks per team. Advance the phase after the round is revealed.`;
+            }
+          }
+        }
+      }
+      return null;
+    }
     case 'fitPositions': {
       if (!getTeamPicks(state, command.side).length) return 'No heroes picked on this side yet.';
       return null;
@@ -504,6 +527,58 @@ export function executeCommand(state: DraftState, command: DraftCommand): Comman
             if (entry.heroId === command.heroId) return { ...entry, position: command.position };
             if (swappedHeroId !== null && entry.heroId === swappedHeroId) {
               return { ...entry, position: oldPosition };
+            }
+            return entry;
+          }),
+        }),
+        ok: true,
+      };
+    }
+    case 'movePick': {
+      if (command.fromSide === command.toSide) {
+        if (command.fromPosition === command.toPosition) return { state, ok: true };
+        const source = getTeam(state, command.fromSide).picks.find((pick) => pick?.position === command.fromPosition);
+        if (!source) return { state, ok: false, error: 'That lineup slot is empty.' };
+        return executeCommand(state, {
+          type: 'assignPosition',
+          side: command.fromSide,
+          heroId: source.heroId,
+          position: command.toPosition,
+        });
+      }
+
+      const radiant = cloneTeam(state.radiant);
+      const dire = cloneTeam(state.dire);
+      const fromTeam = command.fromSide === 'radiant' ? radiant : dire;
+      const toTeam = command.toSide === 'radiant' ? radiant : dire;
+      const fromIndex = fromTeam.picks.findIndex((pick) => pick?.position === command.fromPosition);
+      if (fromIndex === -1) return { state, ok: false, error: 'That lineup slot is empty.' };
+      const fromPick = fromTeam.picks[fromIndex]!;
+      const toIndex = toTeam.picks.findIndex((pick) => pick?.position === command.toPosition);
+      const toPick = toIndex !== -1 ? toTeam.picks[toIndex]! : null;
+
+      if (toPick) {
+        fromTeam.picks[fromIndex] = { heroId: toPick.heroId, position: command.fromPosition };
+        toTeam.picks[toIndex] = { heroId: fromPick.heroId, position: command.toPosition };
+      } else {
+        const empty = nextEmptySlot(toTeam);
+        if (empty === null) return { state, ok: false, error: 'That team already has five picks.' };
+        fromTeam.picks[fromIndex] = null;
+        toTeam.picks[empty] = { heroId: fromPick.heroId, position: command.toPosition };
+      }
+
+      return {
+        state: commit(state, {
+          ...state,
+          radiant,
+          dire,
+          log: state.log.map((entry) => {
+            if (entry.kind !== 'pick') return entry;
+            if (entry.side === command.fromSide && entry.heroId === fromPick.heroId) {
+              return { ...entry, side: command.toSide, position: command.toPosition };
+            }
+            if (toPick && entry.side === command.toSide && entry.heroId === toPick.heroId) {
+              return { ...entry, side: command.fromSide, position: command.fromPosition };
             }
             return entry;
           }),
