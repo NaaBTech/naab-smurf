@@ -290,4 +290,15 @@ describe('Draft Advantage', () => {
     expect(advMars.radiant).toBeGreaterThanOrEqual(48);
     expect(advMars.leader).not.toBe('dire');
   });
+
+  it('evaluates candidates in their primary role when lineup is already full and position is null', () => {
+    const full = quickDraft(
+      ['antimage', 'storm_spirit', 'mars', 'dark_willow', 'crystal_maiden'],
+      ['medusa'],
+    );
+    const picks = recommendPicks(full, 'radiant', context, { position: null, limit: 127 });
+    const oracle = picks.find((pick) => pick.hero.slug === 'oracle');
+    expect(oracle).toBeDefined();
+    expect(oracle!.primaryPosition).toBe(5);
+  });
 });

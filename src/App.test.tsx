@@ -341,4 +341,25 @@ describe('App routing and restore', () => {
     expect(document.title).toContain('Draft Blitz');
     expect(screen.getByRole('button', { name: /Start Draft Blitz/i })).toBeInTheDocument();
   });
+
+  it('consumes legacy #/lab migration state when returning to home and opening /lab again', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/#/lab');
+    render(<App />);
+
+    expect(
+      await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/lab');
+    expect(window.location.hash).toBe('');
+
+    await user.click(screen.getByRole('button', { name: /Back to NaaB Smurf home/i }));
+    expect(screen.getByRole('heading', { name: /Read the draft/i })).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole('button', { name: /Open Draft Lab/i })[0]);
+    expect(
+      await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/lab');
+  });
 });

@@ -723,7 +723,7 @@ export function restoreDraftCore(input: unknown): DraftState | null {
   if (allPickRaw.userSide !== 'radiant' && allPickRaw.userSide !== 'dire') return null;
   if (!isPosition(allPickRaw.userPosition)) return null;
   const cleanBans = Array.isArray(allPickRaw.bans)
-    ? allPickRaw.bans.filter((id) => HERO_BY_ID.has(id)).slice(0, RAP_BAN_TOTAL)
+    ? Array.from(new Set(allPickRaw.bans.filter((id) => HERO_BY_ID.has(id)))).slice(0, RAP_BAN_TOTAL)
     : [];
   const core: DraftCore = {
     version: 1,
@@ -736,7 +736,7 @@ export function restoreDraftCore(input: unknown): DraftState | null {
       phase: allPickRaw.phase as RapRound,
       userSide: allPickRaw.userSide,
       userPosition: allPickRaw.userPosition,
-      bans: Array.from(new Set(cleanBans)),
+      bans: cleanBans,
     },
     log: [],
   };

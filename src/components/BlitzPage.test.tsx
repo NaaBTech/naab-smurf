@@ -77,4 +77,32 @@ describe('BlitzPage', () => {
     expect(screen.getByRole('region', { name: /Draft Blitz results/i })).toBeInTheDocument();
     expect(screen.getByText('0 points')).toBeInTheDocument();
   });
+
+  it('does not hijack Enter or Space on enabled buttons outside feedback after answering', async () => {
+    const user = userEvent.setup();
+    const onOpenLab = vi.fn();
+    render(
+      <BlitzPage
+        onHome={vi.fn()}
+        onOpenLab={onOpenLab}
+        onOpenMeta={vi.fn()}
+        onOpenBlitz={vi.fn()}
+        onOpenData={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Start Draft Blitz/i }));
+    const buttons = within(screen.getByRole('group', { name: /Candidate heroes/i })).getAllByRole('button');
+    await user.click(buttons[0]);
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    const nav = screen.getByRole('navigation', { name: /Draft tools/i });
+    const labNavBtn = within(nav).getByRole('button', { name: 'Draft Lab' });
+    labNavBtn.focus();
+    fireEvent.keyDown(labNavBtn, { key: 'Enter' });
+    expect(screen.getByRole('button', { name: /Next Prompt/i })).toBeInTheDocument();
+
+    fireEvent.keyDown(document.body, { key: ' ', code: 'Space' });
+    expect(screen.queryByRole('status')).toBeNull();
+  });
 });

@@ -399,6 +399,14 @@ describe('Draft sharing', () => {
     expect(restoreDraftCore({ version: 99 })).toBeNull();
     expect(restoreDraftCore(null)).toBeNull();
 
+    // Duplicate bans in an untrusted core are deduplicated before enforcing the 16-ban cap.
+    const dupBans = exportDraftCore(freshDraft('allpick'));
+    const unique16 = pool.slice(0, 16).map((h) => h.id);
+    dupBans.allPick.bans = [unique16[0], unique16[0], unique16[0], ...unique16.slice(1)];
+    const restoredBans = restoreDraftCore(dupBans)!;
+    expect(restoredBans.allPick.bans).toHaveLength(16);
+    expect(restoredBans.allPick.bans).toEqual(unique16);
+
     const collision = exportDraftCore(freshDraft('quick'));
     collision.log = [
       { side: 'radiant', kind: 'pick', heroId: 1, position: 1 },

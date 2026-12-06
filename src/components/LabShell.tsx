@@ -183,7 +183,7 @@ export function LabShell({
   const touched = useRef(false);
 
   useEffect(() => {
-    if (initialMode) onConsumedInitialMode();
+    if (initialMode || hadLegacyLabMigration) onConsumedInitialMode();
     if (initialSeed) onConsumedInitialSeed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

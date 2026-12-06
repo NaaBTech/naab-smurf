@@ -428,13 +428,16 @@ export function LabPage({
       return;
     }
 
+    const usedSlot = state[toSide].picks.findIndex((pick) => pick === null);
     if (apply({ type: 'pick', side: toSide, heroId: hero.id, position: toPosition })) {
       notify(`${hero.name} joins ${sideLabel} at ${POSITION_LABELS[toPosition]}.`, 'success');
       if (state.mode === 'quick') {
-        const upcoming = firstTarget(state, toSide);
-        if (upcoming) setTarget(upcoming);
+        const upcoming = usedSlot >= 0 ? nextTarget(state, toSide, usedSlot, toPosition) : firstTarget(state, toSide);
+        setTarget(upcoming);
+        setAnalysisSide(upcoming?.side ?? toSide);
+      } else {
+        setAnalysisSide(toSide);
       }
-      setAnalysisSide(toSide);
     }
   };
 

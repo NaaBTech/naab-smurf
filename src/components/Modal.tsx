@@ -30,7 +30,12 @@ export function Modal({
     const target = panel?.querySelector<HTMLElement>('[data-autofocus]') ?? panel;
     const focusTimer = window.setTimeout(() => target?.focus(), 20);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeRef.current();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeRef.current();
+        return;
+      }
       if (event.key !== 'Tab' || !panel) return;
       const focusable = panel.querySelectorAll<HTMLElement>(
         'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -51,7 +56,7 @@ export function Modal({
       window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = bodyOverflow;
-      previous?.focus?.();
+      if (previous?.isConnected) previous.focus();
     };
   }, []);
 

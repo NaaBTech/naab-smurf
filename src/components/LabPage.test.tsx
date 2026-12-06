@@ -468,4 +468,41 @@ describe('LabPage', () => {
     fireEvent.keyDown(window, { key: '؟', code: 'Slash' });
     expect(screen.getByRole('searchbox', { name: /Search heroes/i })).toHaveFocus();
   });
+
+  it('keeps swap mode intact when Escape closes a modal and advances target on 5th-slot drop', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness initial={createDraftState('quick', 'radiant')} notify={vi.fn()} />);
+
+    const store = new Map<string, string>();
+    const dataTransfer = {
+      effectAllowed: 'all',
+      dropEffect: 'move',
+      setData: (type: string, val: string) => store.set(type, val),
+      getData: (type: string) => store.get(type) ?? '',
+    };
+
+    // Place 4 heroes on Radiant first, then drag-drop the 5th hero onto Radiant P5.
+    for (const name of [/Abaddon, Universal/i, /Axe,/i, /Bane,/i, /Crystal Maiden,/i]) {
+      await user.click(screen.getByRole('button', { name }));
+    }
+    const radiantTeam = container.querySelector('.team--radiant') as HTMLElement;
+    const emptyRadRow = within(radiantTeam).getAllByRole('button', { name: /^P\d/i })[0];
+    const lichCard = screen.getByRole('button', { name: /Lich,/i });
+    fireEvent.dragStart(lichCard, { dataTransfer });
+    fireEvent.dragOver(emptyRadRow, { dataTransfer });
+    fireEvent.drop(emptyRadRow, { dataTransfer });
+
+    // Target should advance to Dire rather than sticking on the newly filled Radiant slot.
+    expect(screen.getByText(/Auto role · Add to Dire/i)).toBeInTheDocument();
+
+    // Start two-tap swap on Abaddon, open Share modal, press Escape -> closes modal only, swap stays active.
+    await user.click(within(radiantTeam).getByRole('button', { name: /Move or swap Abaddon/i }));
+    expect(screen.getByRole('status')).toHaveTextContent(/Moving Abaddon/i);
+
+    await user.click(screen.getByRole('button', { name: 'Share draft' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(/Moving Abaddon/i);
+  });
 });

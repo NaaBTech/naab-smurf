@@ -197,7 +197,7 @@ export function BlitzPage({
           handleAnswer(option);
         }
       } else if (chosenId !== null && (event.key === ' ' || event.code === 'Space' || event.key === 'Enter')) {
-        if (target?.tagName === 'BUTTON' && target.closest('.blitz-hud')) return;
+        if (target?.closest('a, button:not(:disabled)') && !target.closest('.blitz-feedback')) return;
         event.preventDefault();
         advanceQuestion();
       }

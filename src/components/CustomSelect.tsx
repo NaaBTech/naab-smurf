@@ -143,6 +143,7 @@ export function CustomSelect({
       return;
     }
 
+    if (options.length === 0) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       const next = (focusIndex + 1) % options.length;

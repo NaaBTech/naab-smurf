@@ -17,6 +17,7 @@ import {
 import {
   getTeamPicks,
   openPositions,
+  preferredPositionsFor,
   unavailableHeroIds,
   type DraftState,
 } from './draft';
@@ -216,7 +217,7 @@ export function countersAgainst(hero: Hero, enemies: Hero[]): CounterEvidence[] 
     }
   }
   evidence.push(...mechanicalCountersFor(hero, enemies));
-  return evidence.sort((a, b) => Math.abs(b.edge) - Math.abs(a.edge)).slice(0, 5);
+  return evidence.sort((a, b) => Math.abs(b.edge) - Math.abs(a.edge)).slice(0, 8);
 }
 
 export function threatsAgainst(hero: Hero, targets: Hero[]): CounterEvidence[] {
@@ -668,7 +669,8 @@ function roleFit(hero: Hero, position: Position) {
   const weight = heroProfile(hero).positions[position] ?? 0;
   const score = weight >= 1 ? 10 : weight >= 0.5 ? 7 : weight >= 0.25 ? 4 : 1;
   const preferred = (Object.entries(heroProfile(hero).positions) as Array<[string, number]>)
-    .sort((a, b) => b[1] - a[1])
+    .filter(([, value]) => value > 0)
+    .sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]))
     .map(([pos]) => Number(pos) as Position);
   return { score, preferred, isNatural: weight >= 0.5 };
 }
@@ -1076,7 +1078,9 @@ export function rankCandidates(
     antiLabels: new Set(analyzeAntiSynergy(allies, positions).map((finding) => finding.label)),
   };
   const evaluations = candidates.map((candidate) => {
-    const targetPosition = fixedPosition ?? bestOpenPositionFor(candidate, open);
+    const targetPosition =
+      fixedPosition ??
+      (open.length > 0 ? bestOpenPositionFor(candidate, open) : (preferredPositionsFor(candidate.id)[0] ?? 1));
     return evaluateCandidate(candidate, targetPosition, allies, enemies, enemyPicks, positions, context, pool)
       .recommendation;
   });

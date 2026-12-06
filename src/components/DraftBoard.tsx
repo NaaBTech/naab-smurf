@@ -94,7 +94,9 @@ export function DraftBoard({
   useEffect(() => {
     if (!swapSource) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSwapSource(null);
+      if (event.key !== 'Escape') return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      setSwapSource(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -517,6 +519,7 @@ function TeamPanel({
           const hero = entry ? heroOf(entry.heroId) : null;
           const isDropOver = dropOver?.side === side && dropOver.position === position;
           const isDraggingSource = draggingPick?.side === side && draggingPick.position === position;
+          const isCrossTeamCmDrag = Boolean(draggingPick && state.mode === 'captains' && draggingPick.side !== side);
           const isSwapOrigin = swapSource?.side === side && swapSource.position === position;
           const canReceiveSwap = Boolean(
             swapSource &&
@@ -531,6 +534,7 @@ function TeamPanel({
                 type="button"
                 className={`pick-row pick-row--empty${targetIsEmpty && activeTarget?.position === position ? ' is-target' : ''}${isDropOver ? ' is-drop-over' : ''}${canReceiveSwap ? ' is-swap-target' : ''}`}
                 onDragOver={(event) => {
+                  if (isCrossTeamCmDrag) return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = draggingPick ? 'move' : 'copy';
                   onDragOverSlot(side, position);
@@ -585,7 +589,7 @@ function TeamPanel({
               }}
               onDragEnd={onDragEndPick}
               onDragOver={(event) => {
-                if (isDraggingSource) return;
+                if (isDraggingSource || isCrossTeamCmDrag) return;
                 event.preventDefault();
                 event.dataTransfer.dropEffect = draggingPick ? 'move' : 'copy';
                 onDragOverSlot(side, position);
