@@ -26,8 +26,10 @@ jobs:
     name: Check and Update Dataset
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    env:
-      GH_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN || github.token }}
+    # NOTE: no job-level GH_TOKEN. The write token (possibly a long-lived PAT)
+    # must not sit in the environment of `npm ci` lifecycle scripts or the
+    # data-fetch scripts processing remote payloads; it is scoped to the
+    # publish steps below only.
 
     steps:
       - name: Check out repository
@@ -78,14 +80,19 @@ jobs:
           build_ec=$?
           npm run build:draft > .tmp/verify-build-draft.log 2>&1
           draft_ec=$?
+          # Browser sweep against the draft-base dist (this closes the image/payload
+          # validation gap: broken hero/ability images fail here before merge).
+          npm run test:browser > .tmp/verify-browser.log 2>&1
+          browser_ec=$?
           set -e
 
           cat .tmp/verify-lint.log
           cat .tmp/verify-test.log
           cat .tmp/verify-build.log
           cat .tmp/verify-build-draft.log
+          cat .tmp/verify-browser.log
 
-          if [ "$lint_ec" -eq 0 ] && [ "$test_ec" -eq 0 ] && [ "$build_ec" -eq 0 ] && [ "$draft_ec" -eq 0 ]; then
+          if [ "$lint_ec" -eq 0 ] && [ "$test_ec" -eq 0 ] && [ "$build_ec" -eq 0 ] && [ "$draft_ec" -eq 0 ] && [ "$browser_ec" -eq 0 ]; then
             echo "passed=true" >> "$GITHUB_OUTPUT"
           else
             echo "passed=false" >> "$GITHUB_OUTPUT"
@@ -98,6 +105,7 @@ jobs:
           steps.check.outputs.breaking_review_needed != 'true' &&
           steps.verify.outputs.passed == 'true'
         env:
+          GH_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN || github.token }}
           BASE_BRANCH: ${{ github.event.repository.default_branch }}
           LATEST_PATCH: ${{ steps.check.outputs.latest_patch }}
           HAS_CUSTOM_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN != '' }}
@@ -110,7 +118,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git checkout -B "$BRANCH"
-          git add -A -- src/data/generated public/heroes
+          git add -A -- src/data/generated public/heroes public/abilities
           git commit -m "$TITLE"
           git push --force origin "HEAD:refs/heads/$BRANCH"
 
@@ -146,6 +154,8 @@ jobs:
           steps.check.outputs.needs_update == 'true' &&
           (steps.check.outputs.breaking_review_needed == 'true' ||
            (steps.refresh.outputs.dirty == 'true' && steps.verify.outputs.passed != 'true'))
+        env:
+          GH_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN || github.token }}
         run: |
           TITLE="[Data Update] Manual review required (patch / roster / test failure)"
           {

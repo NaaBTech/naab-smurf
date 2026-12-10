@@ -29,10 +29,12 @@ Options -Indexes
 <FilesMatch "^\.ht">
   Require all denied
 </FilesMatch>
-RedirectMatch 404 /\.git
-RedirectMatch 404 /\.env(\.|$)
-RedirectMatch 404 /\.DS_Store$
-RedirectMatch 404 (\.(bak|swp|log)|~)$
+<IfModule mod_alias.c>
+  RedirectMatch 404 /\.git
+  RedirectMatch 404 /\.env(\.|$)
+  RedirectMatch 404 /\.DS_Store$
+  RedirectMatch 404 (\.(bak|swp|log)|~)$
+</IfModule>
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
@@ -47,6 +49,14 @@ RedirectMatch 404 (\.(bak|swp|log)|~)$
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
 
+  # Missing file-like requests are real 404s, never the HTML shell: returning
+  # index.html with HTTP 200 is a soft-404 that nosniff turns into a blank
+  # page for a stale hashed chunk. Client routes have no extension, so they
+  # are unaffected.
+  RewriteCond %{REQUEST_URI} \.(js|mjs|css|png|jpe?g|svg|gif|ico|woff2?|ttf|json|webmanifest|map|txt|xml)$ [NC,OR]
+  RewriteCond %{REQUEST_URI} /assets/ [NC]
+  RewriteRule ^ - [R=404,L]
+
   # Everything else is a client route (/lab, ?mode=..., ?d=...); hand it to the app shell.
   RewriteRule ^index\.html$ - [L]
   RewriteRule . index.html [L]
@@ -56,10 +66,13 @@ RedirectMatch 404 (\.(bak|swp|log)|~)$
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "SAMEORIGIN"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
-  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=(), serial=(), midi=(), screen-wake-lock=(), xr-spatial-tracking=()"
   Header always set X-Permitted-Cross-Domain-Policies "none"
   Header always set Cross-Origin-Opener-Policy "same-origin"
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self';"
+  Header always set Cross-Origin-Resource-Policy "same-origin"
+  # Inline style ATTRIBUTES (React style props) need style-src-attr; inline
+  # style ELEMENTS are never emitted by the production build.
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; style-src-elem 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self';"
   Header always set Strict-Transport-Security "max-age=31536000" env=HTTPS
   Header always unset X-Powered-By
 
@@ -73,19 +86,22 @@ RedirectMatch 404 (\.(bak|swp|log)|~)$
   </FilesMatch>
 </IfModule>
 
-# Enable gzip / brotli compression where supported by the host.
-<IfModule mod_deflate.c>
-  AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml
-</IfModule>
+# Compression: brotli where available, gzip otherwise — never both for the
+# same response (double-encoding is wasteful and mishandled by some proxies).
 <IfModule mod_brotli.c>
   AddOutputFilterByType BROTLI_COMPRESS text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml
 </IfModule>
+<IfModule !mod_brotli.c>
+  <IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml
+  </IfModule>
+</IfModule>
 
 # Cache hashed bundles aggressively and unhashed hero/brand assets moderately.
+# HTML and the webmanifest are governed by the mod_headers Cache-Control rules
+# above (single mechanism, no duplicate headers).
 <IfModule mod_expires.c>
   ExpiresActive On
-  ExpiresByType text/html "access plus 0 seconds"
-  ExpiresByType application/manifest+json "access plus 1 hour"
   ExpiresByType font/woff2 "access plus 1 year"
   ExpiresByType text/css "access plus 1 year"
   ExpiresByType text/javascript "access plus 1 year"

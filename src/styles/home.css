@@ -30,17 +30,17 @@
   align-items: center;
   gap: 22px;
 }
-.site-nav a {
+.site-nav > a {
   position: relative;
   font-size: 11px;
   font-weight: 500;
   color: var(--muted);
   transition: color 0.18s var(--ease);
 }
-.site-nav a:hover {
+.site-nav > a:hover {
   color: var(--text);
 }
-.site-nav a::after {
+.site-nav > a::after {
   content: '';
   position: absolute;
   left: 0;
@@ -50,7 +50,7 @@
   background: var(--red);
   transition: right 0.22s var(--ease);
 }
-.site-nav a:hover::after {
+.site-nav > a:hover::after {
   right: 0;
 }
 .site-nav__tools {
@@ -551,6 +551,11 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
+}
+.mode-card,
+.companion-card {
+  text-decoration: none;
+  color: inherit;
 }
 .mode-card {
   position: relative;
@@ -1303,7 +1308,7 @@
 }
 
 @media (max-width: 960px) {
-  .site-nav a {
+  .site-nav > a {
     display: none;
   }
   .site-nav__tools {
@@ -2028,14 +2033,14 @@
 /* Header links and the footer's short labels are controls, not prose. Padding
    lifts them to the 24px minimum target while keeping the underline offset and
    the column alignment exactly where they were. */
-.site-nav a {
+.site-nav > a {
   /* Padding expands the hit area without changing the inline box, so the
      desktop nav keeps its line height and the mobile `display: none` still
      wins. Do not set `display` here. */
   padding-block: 5px;
   margin-block: -5px;
 }
-.site-nav a::after {
+.site-nav > a::after {
   bottom: 0;
 }
 .footer-col > a,

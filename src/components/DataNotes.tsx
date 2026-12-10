@@ -17,7 +17,12 @@ export function DataNotes({ onClose }: { onClose: () => void }) {
           <h3>What powers the numbers</h3>
           <p>
             Hero metadata and directional matchup outcomes come from{' '}
-            <a href={DATASET.providerUrl} target="_blank" rel="noreferrer">
+            <a
+              href={DATASET.providerUrl}
+              target="_blank"
+              rel="noreferrer"
+              aria-label="OpenDota (opens in a new tab)"
+            >
               OpenDota <Icon name="external" size={12} />
             </a>
             . For every hero pair, the shipped file records how many parsed public matches the
@@ -162,7 +167,12 @@ export function DataNotes({ onClose }: { onClose: () => void }) {
           <p>{DATASET.attribution}</p>
           <p className="fine-print">
             Mechanical notes are editorial content reviewed against the{' '}
-            <a href={DATASET.patchNotesUrl} target="_blank" rel="noreferrer">
+            <a
+              href={DATASET.patchNotesUrl}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`${DATASET.gamePatch} patch notes (opens in a new tab)`}
+            >
               {DATASET.gamePatch} patch notes <Icon name="external" size={12} />
             </a>{' '}
             on {formatDate(DATASET.patchVerifiedAt)}. They are not extracted from Valve&apos;s game files

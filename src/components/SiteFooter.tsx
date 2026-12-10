@@ -9,6 +9,7 @@ import {
 import { DATASET } from '../data/dataset';
 import type { DraftMode } from '../domain/types';
 import { formatDate } from '../lib/format';
+import { interceptSpaClick, labHrefWithMode, routeHref } from '../lib/router';
 import { BrandLockup } from './BrandMark';
 import { Icon } from './Icon';
 import { SocialIcon } from './SocialIcon';
@@ -89,11 +90,31 @@ export function SiteFooter({
         <div className="site-footer__nav">
           <nav className="footer-col" aria-label="Draft Lab modes">
             <h2 className="footer-title">Draft Lab</h2>
-            <button onClick={() => onOpenLab()}>Quick Draft</button>
-            <button onClick={() => onOpenLab('captains')}>Captains Mode</button>
-            <button onClick={() => onOpenLab('allpick')}>Ranked All Pick</button>
-            {onOpenMeta ? <button onClick={onOpenMeta}>Meta Snapshot</button> : null}
-            {onOpenBlitz ? <button onClick={onOpenBlitz}>Draft Blitz</button> : null}
+            <a href={routeHref('lab')} onClick={(event) => interceptSpaClick(event, () => onOpenLab())}>
+              Quick Draft
+            </a>
+            <a
+              href={labHrefWithMode('captains')}
+              onClick={(event) => interceptSpaClick(event, () => onOpenLab('captains'))}
+            >
+              Captains Mode
+            </a>
+            <a
+              href={labHrefWithMode('allpick')}
+              onClick={(event) => interceptSpaClick(event, () => onOpenLab('allpick'))}
+            >
+              Ranked All Pick
+            </a>
+            {onOpenMeta ? (
+              <a href={routeHref('meta')} onClick={(event) => interceptSpaClick(event, onOpenMeta)}>
+                Meta Snapshot
+              </a>
+            ) : null}
+            {onOpenBlitz ? (
+              <a href={routeHref('blitz')} onClick={(event) => interceptSpaClick(event, onOpenBlitz)}>
+                Draft Blitz
+              </a>
+            ) : null}
           </nav>
           <nav className="footer-col" aria-label="Site sections">
             <h2 className="footer-title">Site</h2>
@@ -135,7 +156,12 @@ export function SiteFooter({
         <span className="site-footer__powered">
           Powered by{' '}
           {isConfiguredUrl(parent.url) ? (
-            <a href={parent.url.trim()} target="_blank" rel="noopener noreferrer">
+            <a
+              href={parent.url.trim()}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`${parent.name} (opens in a new tab)`}
+            >
               {parent.name}
             </a>
           ) : (

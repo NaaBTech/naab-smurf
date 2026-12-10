@@ -74,7 +74,13 @@ export function ShareDialog({
       </p>
       <div className="share-actions">
         <button className="btn btn--ghost" onClick={onClose}>Close</button>
-        <a className="btn btn--secondary" href={url} target="_blank" rel="noreferrer">
+        <a
+          className="btn btn--secondary"
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Open link (opens in a new tab)"
+        >
           <Icon name="external" size={15} />
           Open link
         </a>

@@ -202,10 +202,16 @@ export function HeroScene() {
 
     const draw = () => {
       if (!ctx || !canvas.width || !canvas.height) return;
-      const scale = canvas.width / 1000;
+      // Match the SVG frame's xMidYMid-meet letterboxing: uniform scale from
+      // the smaller backing dimension, centered. (The scene box is square via
+      // aspect-ratio + min-height on tall columns, where this reduces to the
+      // plain width scale.)
+      const scale = Math.min(canvas.width, canvas.height) / 1000;
+      const offsetX = (canvas.width - 1000 * scale) / 2;
+      const offsetY = (canvas.height - 1000 * scale) / 2;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      ctx.setTransform(scale, 0, 0, scale, offsetX, offsetY);
       // Additive blending is what turns overlapping embers into heat instead
       // of stacked flat circles.
       ctx.globalCompositeOperation = 'lighter';
@@ -290,6 +296,7 @@ export function HeroScene() {
 
     let raf = 0;
     let running = true;
+    let inView = true;
     let last = 0;
     let pointerWasActive = false;
     let frames = 0;
@@ -304,8 +311,15 @@ export function HeroScene() {
       scene.style.setProperty('--scene-py', `${parallaxY.toFixed(2)}px`);
       scene.style.setProperty('--scene-px-2', `${(parallaxX * -0.8).toFixed(2)}px`);
       scene.style.setProperty('--scene-py-2', `${(parallaxY * -0.8).toFixed(2)}px`);
-      scene.style.setProperty('--cursor-x', `${(field.pointer.x / 10).toFixed(2)}%`);
-      scene.style.setProperty('--cursor-y', `${(field.pointer.y / 10).toFixed(2)}%`);
+      // Cursor glow is positioned in % of the full scene box; map the field
+      // point through the same meet transform draw() uses.
+      const boxW = canvas.clientWidth || 1000;
+      const boxH = canvas.clientHeight || 1000;
+      const boxScale = Math.min(boxW, boxH) / 1000;
+      const cursorXPct = (((boxW - 1000 * boxScale) / 2 + field.pointer.x * boxScale) / boxW) * 100;
+      const cursorYPct = (((boxH - 1000 * boxScale) / 2 + field.pointer.y * boxScale) / boxH) * 100;
+      scene.style.setProperty('--cursor-x', `${cursorXPct.toFixed(2)}%`);
+      scene.style.setProperty('--cursor-y', `${cursorYPct.toFixed(2)}%`);
       scene.style.setProperty('--cursor-o', pointerActive ? '1' : '0');
       pointerWasActive = pointerActive;
     };
@@ -333,28 +347,31 @@ export function HeroScene() {
       raf = window.requestAnimationFrame(frame);
     };
 
-    const setPointer = (event: PointerEvent) => {
+    // Client coords → field coords through the meet transform (uniform scale,
+    // centered), matching both the SVG frame and draw().
+    const toFieldPoint = (clientX: number, clientY: number) => {
       const rect = canvas.getBoundingClientRect();
       const width = rect.width || 1000;
       const height = rect.height || 1000;
-      const x = ((event.clientX - rect.left) / width) * 1000;
-      const y = ((event.clientY - rect.top) / height) * 1000;
-      field.setPointer(
-        Math.max(0, Math.min(1000, x)),
-        Math.max(0, Math.min(1000, y)),
-        true,
-      );
+      const scale = Math.min(width, height) / 1000;
+      const offsetX = (width - 1000 * scale) / 2;
+      const offsetY = (height - 1000 * scale) / 2;
+      return {
+        x: Math.max(0, Math.min(1000, (clientX - rect.left - offsetX) / scale)),
+        y: Math.max(0, Math.min(1000, (clientY - rect.top - offsetY) / scale)),
+      };
+    };
+
+    const setPointer = (event: PointerEvent) => {
+      const { x, y } = toFieldPoint(event.clientX, event.clientY);
+      field.setPointer(x, y, true);
     };
 
     const clearPointer = () => field.setPointer(CENTER_X, CENTER_Y, false);
 
     // `burst()` owns the cooldown, so a rapid second click is simply ignored.
     const onPointerDown = (event: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      const width = rect.width || 1000;
-      const height = rect.height || 1000;
-      const x = Math.max(0, Math.min(1000, ((event.clientX - rect.left) / width) * 1000));
-      const y = Math.max(0, Math.min(1000, ((event.clientY - rect.top) / height) * 1000));
+      const { x, y } = toFieldPoint(event.clientX, event.clientY);
       field.setPointer(x, y, true);
       if (field.burst(x, y, event.timeStamp)) {
         // Paint the burst state immediately; the CSS flash keys off it.
@@ -398,7 +415,7 @@ export function HeroScene() {
       if (document.hidden) {
         running = false;
         window.cancelAnimationFrame(raf);
-      } else if (env.animate && !running) {
+      } else if (env.animate && inView && !running) {
         running = true;
         last = 0;
         raf = window.requestAnimationFrame(frame);
@@ -415,6 +432,29 @@ export function HeroScene() {
     };
     reduceQuery.addEventListener('change', onReduceChange);
 
+    // Off-screen scenes do not step or draw (the homepage is long, and a
+    // modal backdrop still leaves the canvas animating behind the blur).
+    let viewObserver: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver === 'function') {
+      viewObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          inView = entry.isIntersecting;
+          if (!inView) {
+            running = false;
+            window.cancelAnimationFrame(raf);
+          } else if (env.animate && !document.hidden && !reduceQuery.matches && !running) {
+            running = true;
+            last = 0;
+            raf = window.requestAnimationFrame(frame);
+          }
+        },
+        { threshold: 0.02 },
+      );
+      viewObserver.observe(scene);
+    }
+
     return () => {
       running = false;
       window.cancelAnimationFrame(raf);
@@ -425,6 +465,7 @@ export function HeroScene() {
       scene.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('visibilitychange', onVisibility);
       reduceQuery.removeEventListener('change', onReduceChange);
+      viewObserver?.disconnect();
     };
   }, [env]);
 
@@ -527,18 +568,18 @@ export function HeroScene() {
 
       <canvas ref={canvasRef} className="hero-scene__embers" aria-hidden="true" />
 
-      <div className="hero-scene__brand">
+      <div className="hero-scene__brand" aria-hidden="true">
         <div className="hero-scene__wordmark">
           <strong>NaaB Smurf</strong>
           <span>DOTA 2 DRAFT LAB</span>
         </div>
       </div>
 
-      <span className="scene-tag scene-tag--top">PICK WINDOW</span>
-      <span className="scene-tag scene-tag--right">DIRE</span>
-      <span className="scene-tag scene-tag--bottom">BAN PHASE</span>
-      <span className="scene-tag scene-tag--left">RADIANT</span>
-      <span className="scene-caption">
+      <span className="scene-tag scene-tag--top" aria-hidden="true">PICK WINDOW</span>
+      <span className="scene-tag scene-tag--right" aria-hidden="true">DIRE</span>
+      <span className="scene-tag scene-tag--bottom" aria-hidden="true">BAN PHASE</span>
+      <span className="scene-tag scene-tag--left" aria-hidden="true">RADIANT</span>
+      <span className="scene-caption" aria-hidden="true">
         {env.interactive
           ? 'MOVE THE CURSOR · CLICK TO SCATTER THE EMBERS'
           : env.animate

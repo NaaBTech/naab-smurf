@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HERO_BY_SLUG, DATASET } from '../data';
+import { HEROES, HERO_BY_SLUG, DATASET, heroProfile } from '../data';
 import {
   analyzeAntiSynergy,
   banRecommendations,
@@ -30,6 +30,11 @@ function add(state: DraftState, side: 'radiant' | 'dire', slug: string, slot?: n
     heroId: hero(slug).id,
     slot,
   });
+  if (!result.ok) throw new Error(result.error);
+  return result.state;
+}
+
+function expectOkState(result: ReturnType<typeof executeCommand>): DraftState {
   if (!result.ok) throw new Error(result.error);
   return result.state;
 }
@@ -89,6 +94,20 @@ describe('composition and lane analysis', () => {
     const empty = compositionFor([], 'radiant');
     expect(empty.dimensions.find((dimension) => dimension.key === 'damageBalance')?.value).toBe(0);
     expect(empty.identities).not.toContain('Strong damage balance');
+  });
+
+  it('exports damage mix shares that partition the lineup and sum to 100', () => {
+    const byDamage = (kind: 'physical' | 'magical' | 'mixed') => {
+      const found = HEROES.find((candidate) => heroProfile(candidate).damage === kind);
+      if (!found) throw new Error(`No ${kind} hero in roster`);
+      return found;
+    };
+    const composition = compositionFor([byDamage('physical'), byDamage('magical'), byDamage('mixed')], 'radiant');
+    expect(composition.damageMix.physical + composition.damageMix.magical + composition.damageMix.mixed).toBe(100);
+    expect(composition.damageMix.mixed).toBe(33);
+
+    const soloMixed = compositionFor([byDamage('mixed')], 'radiant');
+    expect(soloMixed.identities).not.toContain('Strong damage balance');
   });
 
   it('flags greedy overlap and missing reliable disable', () => {
@@ -279,16 +298,88 @@ describe('Draft Advantage', () => {
     expect(roleReason!.weight).toBeLessThan(0);
   });
 
+  it('penalizes anti-synergy severity escalation from a third greedy candidate', () => {
+    const greedy = HEROES.filter((candidate) => heroProfile(candidate).vulnerabilities.includes('greedyTiming'));
+    expect(greedy.length).toBeGreaterThanOrEqual(3);
+    let state = createDraftState('quick', 'radiant');
+    state = add(state, 'radiant', greedy[0].slug, 0);
+    state = add(state, 'radiant', greedy[1].slug, 1);
+    const picks = recommendPicks(state, 'radiant', context, { limit: 127 });
+    const third = picks.find((pick) => pick.hero.slug === greedy[2].slug);
+    expect(third).toBeDefined();
+    const escalation = third!.reasons.find(
+      (reason) => reason.kind === 'antiSynergy' && /Greedy timing overlap/.test(reason.text),
+    );
+    expect(escalation).toBeDefined();
+    expect(escalation!.weight).toBeLessThan(0);
+  });
+
+  it('only cites lane tools owned by the outlook side', () => {
+    let state = createDraftState('quick', 'radiant');
+    state = expectOkState(
+      executeCommand(state, { type: 'pick', side: 'radiant', heroId: hero('antimage').id, position: 1 }),
+    );
+    state = expectOkState(
+      executeCommand(state, { type: 'pick', side: 'dire', heroId: hero('crystal_maiden').id, position: 3 }),
+    );
+    for (const lane of teamAnalysis(state, 'radiant').lanes) {
+      const ownAbilities = new Set(
+        lane.own.flatMap((teamHero) => heroProfile(teamHero).traits.flatMap((trait) => (trait.ability ? [trait.ability] : []))),
+      );
+      for (const note of lane.notes) {
+        const match = /Lane tools include (.+)\.$/.exec(note);
+        if (match) expect(ownAbilities.has(match[1])).toBe(true);
+      }
+    }
+  });
+
+  it('has no unnamed trait shadowing a named trait for the same key', () => {
+    for (const candidate of HEROES) {
+      const byKey = new Map<string, { ability?: string; strength: number }[]>();
+      for (const trait of heroProfile(candidate).traits) {
+        byKey.set(trait.key, [...(byKey.get(trait.key) ?? []), trait]);
+      }
+      for (const [key, traits] of byKey) {
+        const top = [...traits].sort((a, b) => b.strength - a.strength)[0];
+        if (top && !top.ability) {
+          expect(
+            traits.some((trait) => trait.ability),
+            `${candidate.slug} ${key}: unnamed top trait shadows a named weaker trait`,
+          ).toBe(false);
+        }
+      }
+    }
+  });
+
   it('does not hand a phantom Draft Advantage to an empty 0-hero team after one pick', () => {
     const onePick = quickDraft(['abaddon'], []);
     const advAbaddon = draftAdvantage(onePick, context);
     expect(advAbaddon.radiant).toBeGreaterThanOrEqual(45);
     expect(advAbaddon.leader).not.toBe('dire');
 
+    const lowCoverage = draftAdvantage(quickDraft(['phantom_assassin'], []), context);
+    expect(lowCoverage.radiant).toBeGreaterThanOrEqual(50);
+    expect(lowCoverage.leader).not.toBe('dire');
+
     const oneUtilityPick = quickDraft(['mars'], []);
     const advMars = draftAdvantage(oneUtilityPick, context);
     expect(advMars.radiant).toBeGreaterThanOrEqual(48);
     expect(advMars.leader).not.toBe('dire');
+
+    // When real enemies are present, a disadvantaged 4-hero lineup must not get
+    // pinned to 50 and then drop below 50 when a helpful 5th hero is added.
+    const fourVsFive = quickDraft(
+      ['phantom_assassin', 'sniper', 'drow_ranger', 'medusa'],
+      ['axe', 'earthshaker', 'mars', 'oracle', 'centaur'],
+    );
+    const fiveVsFive = quickDraft(
+      ['phantom_assassin', 'sniper', 'drow_ranger', 'medusa', 'magnataur'],
+      ['axe', 'earthshaker', 'mars', 'oracle', 'centaur'],
+    );
+    const adv4 = draftAdvantage(fourVsFive, context);
+    const adv5 = draftAdvantage(fiveVsFive, context);
+    expect(adv4.radiant).toBeLessThan(50);
+    expect(adv5.radiant).toBeGreaterThanOrEqual(adv4.radiant);
   });
 
   it('evaluates candidates in their primary role when lineup is already full and position is null', () => {

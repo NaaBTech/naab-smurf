@@ -355,7 +355,10 @@ export function HeroPicker({
               key={hero.id}
               type="button"
               className={`hero-card${usedState ? ` is-${usedState}` : ''}${draggingHeroId === hero.id ? ' is-dragging' : ''}`}
-              disabled={Boolean(usedState) || cmBlocked}
+              // aria-disabled (not disabled): activating a card must not drop
+              // focus to <body> when the picked hero becomes unavailable.
+              // The click handler below guards the unavailable case.
+              aria-disabled={Boolean(usedState) || cmBlocked || undefined}
               draggable={canDrag}
               onDragStart={(event) => {
                 if (!canDrag) {
@@ -367,6 +370,7 @@ export function HeroPicker({
               }}
               onDragEnd={() => setDraggingHeroId(null)}
               onClick={() => {
+                if (usedState || cmBlocked) return;
                 onSelect(hero);
                 if (query) setQuery('');
               }}

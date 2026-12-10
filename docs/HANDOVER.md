@@ -1,6 +1,6 @@
 # Handover — NaaB Smurf Draft Lab
 
-Last verified: **2026-11-25**. This document describes the repository as it actually is, not an earlier plan. Everything below was checked against the current source, the generated dataset and a fresh production build.
+Last verified: **2026-12-10**. This document describes the repository as it actually is, not an earlier plan. Everything below was checked against the current source, the generated dataset and a fresh production build.
 
 ---
 
@@ -105,17 +105,17 @@ Runtime dependencies are only `react` and `react-dom`. Everything else is a dev 
 
 | Field | Value |
 |---|---|
-| Dataset ID | `naab-2026.12.03` |
+| Dataset ID | `naab-2026.12.04` |
 | Statistical patch | `7.42`, released 2026-11-18 |
-| Source retrieved | 2026-12-03 |
+| Source retrieved | 2026-12-04 |
 | Game version | `7.42a`, released **2026-11-24** 23:39 UTC |
 | Curated/patch review | **2026-11-25** |
 | Heroes / CM pool | 127 / 127 |
 | Directional matchup rows | 15,960 |
-| Matchup games | 906,200 |
-| Pairs with >= 50 games | 6,436 |
+| Matchup games | 903,700 |
+| Pairs with >= 50 games | 6,424 |
 
-Read `gamePatch` (rules + curated mechanics) and `patch` (statistics) as **different things**. OpenDota matchup and hero-stat aggregates are rolling rather than patch-filtered (the `2026-12-03` pull blends matches across `7.42` and `7.42a` without isolating either cohort). The UI therefore says `7.42a · stats 7.42 rolling` and never claims a 7.42a-only win rate. Tests assert both patch values, both dates and that the release date precedes the review date (`src/data/mechanics.test.ts`).
+Read `gamePatch` (rules + curated mechanics) and `patch` (statistics) as **different things**. OpenDota matchup and hero-stat aggregates are rolling rather than patch-filtered (the `2026-12-04` pull blends matches across `7.42` and `7.42a` without isolating either cohort). The UI therefore says `7.42a · stats 7.42 rolling` and never claims a 7.42a-only win rate. Tests assert both patch values, both dates and that the release date precedes the review date (`src/data/mechanics.test.ts`).
 
 Patch 7.42a added no Captains Mode rule change; the 24-action order is unchanged. Its only draft-relevant curated addition was **Timbersaw Reactive Armor** gaining a stack from missed attacks, which was added as a counter to Phantom Assassin. Item/neutral changes are not modelled.
 
@@ -154,7 +154,7 @@ Generated files (`src/data/generated/*.json`) are committed on purpose: the buil
 
 ## 7. Install, run, test, build
 
-Requires Node.js 20+ and npm. There is no `.env` and no API key.
+Requires Node.js `^20.19.0 || >=22.12.0` (the Vite 8 floor, also enforced by `engines` in `package.json`) and npm. There is no `.env` and no API key.
 
 ```bash
 npm ci                 # or npm install
@@ -179,7 +179,7 @@ npm run data:update    # both
 
 `npm run data:build` writes a **new dataset ID from today's date**. If you regenerate, update the patch metadata block in `scripts/build-dataset.mjs` and the docs table above, then re-run tests.
 
-Verification conventions used in this repo: exact test count from the run (currently **157 tests in 20 files**, plus 0 lint warnings/errors across 70 files), real command exit codes, and browser checks against the *production build*, not the dev server.
+Verification conventions used in this repo: exact test count from the run (currently **196 tests in 21 files**, plus 0 lint warnings/errors across 70 files), real command exit codes, and browser checks against the *production build*, not the dev server.
 
 ---
 
@@ -232,7 +232,7 @@ For a release package, zip the *contents* of `dist/` with hidden files included.
 
 **Recommendations, not defects:**
 
-- Set `VITE_SITE_URL` and add `og:url` plus a canonical link once the host is known, then rebuild.
+- Set `VITE_SITE_URL` once the host is known and rebuild (the build warns loudly when it is unset, and `og:url`/canonical are emitted automatically with it). Release builds should always set it.
 - If the dataset is refreshed, re-review curated mechanics and update the dataset/patch dates together.
 - Moving draft ownership into the lazy lab route would shrink the initial chunk, but it is an architectural change, not a bug fix.
 

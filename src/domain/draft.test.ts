@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HEROES, HERO_BY_SLUG } from '../data';
+import { HEROES, HERO_BY_SLUG, heroProfile } from '../data';
 import {
   commandError,
   createDraftState,
@@ -8,12 +8,13 @@ import {
   exportDraftCore,
   getTeamBans,
   getTeamPicks,
+  hasDraftContent,
   openPositions,
   optimalPositionsForTeam,
   restoreDraftCore,
   type DraftState,
 } from './draft';
-import { CM_SEQUENCE_LENGTH, buildCmSequence } from './rules';
+import { CM_SEQUENCE_LENGTH, buildCmSequence, matchesMechanicFilter, rapRoundInfo } from './rules';
 import { decodeDraft, encodeDraft } from './share';
 
 const pool = HEROES.filter((hero) => hero.cmEnabled);
@@ -464,6 +465,227 @@ describe('Draft sharing', () => {
     state = expectOk(executeCommand(state, { type: 'undo' }));
     expect(getTeamPicks(state, 'radiant').find((p) => p.heroId === a.id)?.position).toBe(2);
     expect(getTeamPicks(state, 'dire').find((p) => p.heroId === c.id)?.position).toBe(3);
+  });
+
+  it('ignores allPick.bans when restoring Captains Mode or Quick Draft payloads', () => {
+    const blockedHero = heroAt(0);
+    const cmCore = exportDraftCore(freshDraft('captains'));
+    cmCore.allPick.bans = [blockedHero.id];
+    const restoredCm = restoreDraftCore(cmCore)!;
+    expect(restoredCm.allPick.bans).toEqual([]);
+    expect(commandError(restoredCm, { type: 'ban', side: 'radiant', heroId: blockedHero.id })).toBeNull();
+
+    const quickCore = exportDraftCore(freshDraft('quick'));
+    quickCore.allPick.bans = [blockedHero.id];
+    const restoredQuick = restoreDraftCore(quickCore)!;
+    expect(restoredQuick.allPick.bans).toEqual([]);
+    expect(commandError(restoredQuick, { type: 'pick', side: 'radiant', heroId: blockedHero.id })).toBeNull();
+  });
+
+  it('ignores team bans from a log-less Quick Draft payload (no command can create them)', () => {
+    const blockedHero = heroAt(1);
+    const core = exportDraftCore(freshDraft('quick'));
+    core.radiant.picks[0] = { heroId: heroAt(0).id, position: 1 };
+    core.radiant.bans = [blockedHero.id];
+    core.log = [];
+    const restored = restoreDraftCore(core)!;
+    expect(restored.radiant.bans).toEqual([]);
+    expect(commandError(restored, { type: 'pick', side: 'radiant', heroId: blockedHero.id })).toBeNull();
+  });
+
+  it('rejects out-of-range or occupied pick slots in every mode', () => {
+    let cm = freshDraft('captains');
+    for (let i = 0; i < 7; i += 1) {
+      const action = currentCmAction(cm)!;
+      cm = expectOk(executeCommand(cm, { type: 'ban', side: action.side, heroId: heroAt(i).id }));
+    }
+    const pickTurn = currentCmAction(cm)!;
+    expect(commandError(cm, { type: 'pick', side: pickTurn.side, heroId: heroAt(12).id, slot: 99 })).toMatch(/slot/i);
+    expect(commandError(cm, { type: 'pick', side: pickTurn.side, heroId: heroAt(12).id, slot: -1 })).toMatch(/slot/i);
+    expect(commandError(cm, { type: 'pick', side: pickTurn.side, heroId: heroAt(12).id, slot: 0.5 })).toMatch(/slot/i);
+    cm = expectOk(executeCommand(cm, { type: 'pick', side: pickTurn.side, heroId: heroAt(12).id, slot: 0 }));
+    expect(cm[pickTurn.side].picks).toHaveLength(5);
+    // Slot validation runs before the turn check, so naming the occupied slot
+    // on the side that just picked reports the slot, not the turn order.
+    expect(commandError(cm, { type: 'pick', side: pickTurn.side, heroId: heroAt(13).id, slot: 0 })).toMatch(/occupied/i);
+
+    const rap = freshDraft('allpick');
+    expect(commandError(rap, { type: 'pick', side: 'radiant', heroId: heroAt(0).id, slot: 5 })).toMatch(/slot/i);
+  });
+
+  it('treats no-change Ranked All Pick config and ban-clearing as no-ops (redo history survives)', () => {
+    let rap = freshDraft('allpick');
+    rap = expectOk(executeCommand(rap, { type: 'pick', side: 'radiant', heroId: heroAt(0).id, position: 1 }));
+    rap = expectOk(executeCommand(rap, { type: 'undo' }));
+    expect(rap.future).toHaveLength(1);
+
+    // Re-selecting the already-active phase/side/role must not push a snapshot.
+    const sameConfig = executeCommand(rap, { type: 'rapConfig', phase: 1, userSide: 'radiant', userPosition: 1 });
+    expect(sameConfig.ok).toBe(true);
+    expect(sameConfig.state).toBe(rap);
+    expect(sameConfig.state.future).toHaveLength(1);
+
+    // Clearing an already-empty ban list must not push a snapshot either.
+    const cleared = executeCommand(rap, { type: 'rapClearBans' });
+    expect(cleared.ok).toBe(true);
+    expect(cleared.state).toBe(rap);
+
+    // Redo still works after those no-ops.
+    rap = expectOk(executeCommand(rap, { type: 'redo' }));
+    expect(getTeamPicks(rap, 'radiant')).toHaveLength(1);
+  });
+
+  it('preserves fallback-imported picks across a later edit, re-restore, and share', () => {
+    const core = exportDraftCore(freshDraft('quick'));
+    core.radiant.picks[0] = { heroId: heroAt(0).id, position: 1 };
+    core.radiant.picks[2] = { heroId: heroAt(1).id, position: 3 };
+    core.dire.picks[1] = { heroId: heroAt(2).id, position: 2 };
+    core.log = [];
+
+    let restored = restoreDraftCore(core)!;
+    expect(getTeamPicks(restored, 'radiant')).toHaveLength(2);
+    restored = expectOk(executeCommand(restored, { type: 'pick', side: 'radiant', heroId: heroAt(3).id }));
+
+    const again = restoreDraftCore(exportDraftCore(restored))!;
+    expect(getTeamPicks(again, 'radiant').map((p) => p.heroId).sort((a, b) => a - b)).toEqual(
+      [heroAt(0).id, heroAt(1).id, heroAt(3).id].sort((a, b) => a - b),
+    );
+    expect(getTeamPicks(again, 'dire').map((p) => p.heroId)).toEqual([heroAt(2).id]);
+
+    const shared = decodeDraft(encodeDraft(restored))!;
+    expect(getTeamPicks(shared.state, 'radiant')).toHaveLength(3);
+    expect(getTeamPicks(shared.state, 'dire')).toHaveLength(1);
+  });
+
+  it('preserves Quick board slot indices through a share round-trip', () => {
+    let state = freshDraft('quick');
+    state = expectOk(
+      executeCommand(state, { type: 'pick', side: 'dire', heroId: heroAt(5).id, slot: 3, position: 4 }),
+    );
+    const decoded = decodeDraft(encodeDraft(state))!;
+    expect(decoded.state.dire.picks[3]?.heroId).toBe(heroAt(5).id);
+    expect(decoded.state.dire.picks[3]?.position).toBe(4);
+  });
+
+  it('rejects tampered share payloads whose teams or turn counter disagree with the log', () => {
+    const fromBase64Url = (value: string) =>
+      new TextDecoder().decode(
+        Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=')), (c) => c.charCodeAt(0)),
+      );
+    const toBase64Url = (text: string) =>
+      btoa(String.fromCharCode(...new TextEncoder().encode(text)))
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+    const tamper = (payload: string, mutate: (env: { s: Record<string, unknown> }) => void) => {
+      const env = JSON.parse(fromBase64Url(payload)) as { s: Record<string, unknown> };
+      mutate(env);
+      return toBase64Url(JSON.stringify(env));
+    };
+
+    let cm = freshDraft('captains');
+    for (let i = 0; i < 8; i += 1) {
+      const action = currentCmAction(cm)!;
+      cm = expectOk(executeCommand(cm, { type: action.kind, side: action.side, heroId: heroAt(i).id }));
+    }
+    const payload = encodeDraft(cm);
+    expect(decodeDraft(payload)).not.toBeNull();
+    // Turn counter lying about progress.
+    expect(
+      decodeDraft(
+        tamper(payload, (env) => {
+          env.s.t = 3;
+        }),
+      ),
+    ).toBeNull();
+    // Team array naming a hero the log never picked.
+    expect(
+      decodeDraft(
+        tamper(payload, (env) => {
+          const s = env.s as unknown as { r: { p: Array<[number, number] | 0> } };
+          s.r.p[0] = [heroAt(50).id, 1];
+        }),
+      ),
+    ).toBeNull();
+    // Captains payload with populated teams but an erased log must not decode as a silent blank draft.
+    expect(
+      decodeDraft(
+        tamper(payload, (env) => {
+          env.s.l = [];
+        }),
+      ),
+    ).toBeNull();
+
+    // Non-Captains payloads must carry t=0.
+    const quickPayload = encodeDraft(freshDraft('quick'));
+    expect(
+      decodeDraft(
+        tamper(quickPayload, (env) => {
+          env.s.t = 2;
+        }),
+      ),
+    ).toBeNull();
+
+    // Unknown or non-allpick Ranked All Pick bans must fail the consistency check.
+    expect(
+      decodeDraft(
+        tamper(quickPayload, (env) => {
+          const ap = env.s.ap as [number, number, number, number[]];
+          ap[3] = [heroAt(0).id];
+        }),
+      ),
+    ).toBeNull();
+    const rapPayload = encodeDraft(freshDraft('allpick'));
+    expect(
+      decodeDraft(
+        tamper(rapPayload, (env) => {
+          const ap = env.s.ap as [number, number, number, number[]];
+          ap[3] = [999_999];
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('treats non-default config alone as content and rejects invalid runtime enums', () => {
+    expect(hasDraftContent(createDraftState('captains', 'dire'))).toBe(true);
+    expect(hasDraftContent(createDraftState('quick', 'radiant'))).toBe(false);
+    let rap = freshDraft('allpick');
+    rap = expectOk(executeCommand(rap, { type: 'rapConfig', phase: 2 }));
+    expect(hasDraftContent(rap)).toBe(true);
+
+    expect(commandError(rap, { type: 'pick', side: 'mid' as never, heroId: heroAt(0).id })).toMatch(/Invalid side/);
+    expect(commandError(rap, { type: 'setMode', mode: 'bogus' as never })).toMatch(/Invalid mode/);
+    expect(() => createDraftState('bogus' as never)).toThrow();
+    expect(() => rapRoundInfo(9 as never)).toThrow();
+    expect(matchesMechanicFilter(heroProfile(HEROES[0]), 'bogus' as never)).toBe(false);
+  });
+
+  it('does not commit a reset on a blank draft or a setMode to the current mode', () => {
+    let state = freshDraft('quick');
+    state = expectOk(executeCommand(state, { type: 'pick', side: 'radiant', heroId: heroAt(0).id }));
+    state = expectOk(executeCommand(state, { type: 'undo' }));
+    expect(state.future).toHaveLength(1);
+
+    const reset = executeCommand(state, { type: 'reset' });
+    expect(reset.ok).toBe(true);
+    expect(reset.state).toBe(state);
+    const sameMode = executeCommand(state, { type: 'setMode', mode: 'quick' });
+    expect(sameMode.ok).toBe(true);
+    expect(sameMode.state).toBe(state);
+
+    state = expectOk(executeCommand(state, { type: 'redo' }));
+    expect(getTeamPicks(state, 'radiant')).toHaveLength(1);
+
+    // A Captains draft with only firstPick='dire' has nothing resettable; reset must be a no-op and keep future intact.
+    let cm = freshDraft('captains');
+    cm = expectOk(executeCommand(cm, { type: 'setFirstPick', side: 'dire' }));
+    cm = expectOk(executeCommand(cm, { type: 'ban', side: 'dire', heroId: heroAt(0).id }));
+    cm = expectOk(executeCommand(cm, { type: 'undo' }));
+    expect(cm.future).toHaveLength(1);
+    const cmReset = executeCommand(cm, { type: 'reset' });
+    expect(cmReset.ok).toBe(true);
+    expect(cmReset.state).toBe(cm);
+    expect(cmReset.state.future).toHaveLength(1);
   });
 
   it('rejects cross-team movePick in Captains Mode and honors Ranked All Pick round caps', () => {

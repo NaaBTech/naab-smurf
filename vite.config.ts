@@ -13,7 +13,25 @@ import react from '@vitejs/plugin-react';
 // build cannot guess the production host, so those tags stay base-relative
 // (correct for every route in both deployments) until the origin is supplied:
 //   VITE_SITE_URL=https://example.com npm run build:draft
-const siteOrigin = (process.env.VITE_SITE_URL ?? '').trim().replace(/\/+$/, '');
+function normalizeSiteOrigin(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new Error(`VITE_SITE_URL is not a valid absolute URL: ${trimmed}`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`VITE_SITE_URL must use http(s): ${trimmed}`);
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error(`VITE_SITE_URL must be a bare origin without credentials, query, or fragment: ${trimmed}`);
+  }
+  return url.origin;
+}
+
+const siteOrigin = normalizeSiteOrigin(process.env.VITE_SITE_URL ?? '');
 
 function absoluteSocialImages(): Plugin {
   let base = '/';
@@ -21,6 +39,15 @@ function absoluteSocialImages(): Plugin {
     name: 'naab-smurf-social-images',
     configResolved(config) {
       base = config.base;
+      if (config.command === 'build' && !siteOrigin) {
+        // Loud but non-failing: local/CI builds legitimately run without an
+        // origin, but a release artifact shipped this way gets relative
+        // og:image URLs that social crawlers cannot resolve.
+        console.warn(
+          '[naab-smurf] VITE_SITE_URL is not set: og:image/twitter:image stay base-relative ' +
+            'and no og:url/canonical is emitted. Set VITE_SITE_URL=https://<production-origin> for release builds.',
+        );
+      }
     },
     transformIndexHtml: {
       order: 'post',
@@ -38,7 +65,32 @@ function absoluteSocialImages(): Plugin {
           `    <meta property="og:url" content="${root}" />\n` +
           `    <link rel="canonical" href="${root}" />\n` +
           '  </head>';
-        return withImages.replace('</head>', head);
+        return withImages.replace('</head>', () => head);
+      },
+    },
+  };
+}
+
+// Defense-in-depth copy of the .htaccess CSP for hosts that ignore .htaccess.
+// Build-only: a source-level meta CSP would break Vite dev/HMR. frame-ancestors
+// is intentionally absent (browsers ignore it in meta tags); the .htaccess
+// header remains authoritative for framing.
+const META_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; " +
+  "style-src-elem 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; " +
+  "worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'";
+
+function buildOnlyMetaCsp(): Plugin {
+  return {
+    name: 'naab-smurf-meta-csp',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html: string) {
+        return html.replace(
+          /<meta name="theme-color"[^>]*>/,
+          (match) => `${match}\n    <meta http-equiv="Content-Security-Policy" content="${META_CSP}" />`,
+        );
       },
     },
   };
@@ -60,21 +112,24 @@ function htaccessBase(): Plugin {
     },
     async closeBundle() {
       const file = resolve(outDir, '.htaccess');
-      try {
-        const source = await readFile(file, 'utf8');
-        const next = source.replace(/^(\s*RewriteBase\s+).*$/m, `$1${base}`);
-        if (next !== source) await writeFile(file, next);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      }
+      // A build without .htaccess ships broken deep links silently; fail the
+      // build instead so the missing SPA fallback is never deployed.
+      const source = await readFile(file, 'utf8').catch(() => {
+        throw new Error(
+          `Expected ${file} after the build (public/.htaccess copy). Refusing to ship without the SPA fallback.`,
+        );
+      });
+      const next = source.replace(/^(\s*RewriteBase\s+).*$/m, (_match, prefix: string) => `${prefix}${base}`);
+      if (next !== source) await writeFile(file, next);
     },
   };
 }
 
 export default defineConfig({
   base: process.env.VITE_BASE || '/',
-  plugins: [react(), absoluteSocialImages(), htaccessBase()],
+  plugins: [react(), absoluteSocialImages(), buildOnlyMetaCsp(), htaccessBase()],
   build: {
+    sourcemap: false,
     target: 'es2020',
     cssCodeSplit: true,
     assetsInlineLimit: 2048,

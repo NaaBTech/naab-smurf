@@ -39,7 +39,7 @@ describe('HomePage', () => {
     // The footer also has a Quick Draft shortcut, so scope this to the mode deck.
     const deck = document.querySelector('#draft-lab') as HTMLElement;
     expect(deck).not.toBeNull();
-    await user.click(within(deck).getByRole('button', { name: /Quick Draft/i }));
+    await user.click(within(deck).getByRole('link', { name: /Quick Draft/i }));
     expect(onOpenLab).toHaveBeenCalledWith('quick');
     await user.click(screen.getByRole('button', { name: /Read data & method/i }));
     expect(onOpenData).toHaveBeenCalled();
@@ -49,7 +49,7 @@ describe('HomePage', () => {
     const user = userEvent.setup();
     const onOpenLab = vi.fn();
     render(<HomePage onOpenLab={onOpenLab} onOpenData={vi.fn()} />);
-    await user.click(screen.getAllByRole('button', { name: /Open Draft Lab/i })[0]);
+    await user.click(screen.getAllByRole('link', { name: /Open Draft Lab/i })[0]);
     expect(onOpenLab).toHaveBeenLastCalledWith();
     expect(screen.getByText(/Opens in Quick Draft/i)).toBeInTheDocument();
   });
@@ -76,9 +76,9 @@ describe('HomePage', () => {
     );
     const hero = container.querySelector('.home-hero') as HTMLElement;
     expect(hero).not.toBeNull();
-    await user.click(within(hero).getByRole('button', { name: /Meta Snapshot/i }));
+    await user.click(within(hero).getByRole('link', { name: /Meta Snapshot/i }));
     expect(onOpenMeta).toHaveBeenCalledTimes(1);
-    await user.click(within(hero).getByRole('button', { name: /Draft Blitz/i }));
+    await user.click(within(hero).getByRole('link', { name: /Draft Blitz/i }));
     expect(onOpenBlitz).toHaveBeenCalledTimes(1);
   });
 

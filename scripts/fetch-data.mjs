@@ -11,7 +11,7 @@
  * The downloaded raw material is cached in data/cache so the pipeline is
  * resumable and the generated dataset can be rebuilt without network access.
  */
-import { mkdir, readFile, writeFile, access } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, access, open, rename } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
 
@@ -42,6 +42,47 @@ const exists = async (file) => {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const MAX_IMAGE_BYTES = 2_000_000;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function isPngBuffer(buffer) {
+  return buffer.length >= PNG_SIGNATURE.length && buffer.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE);
+}
+
+async function isValidPngFile(file) {
+  let handle;
+  try {
+    handle = await open(file, 'r');
+    const buffer = Buffer.alloc(PNG_SIGNATURE.length);
+    const { bytesRead } = await handle.read(buffer, 0, PNG_SIGNATURE.length, 0);
+    return bytesRead === PNG_SIGNATURE.length && buffer.equals(PNG_SIGNATURE);
+  } catch {
+    return false;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
+/** Write via a temp sibling + rename so an interrupted run never leaves a truncated cache file behind. */
+async function writeFileAtomic(file, data) {
+  const tmp = `${file}.tmp-${process.pid}`;
+  await writeFile(tmp, data);
+  await rename(tmp, file);
+}
+
+/**
+ * Basename of a remote image path, or null when it is not a plain safe
+ * filename. Both `/` and `\` are treated as separators: on Windows a
+ * backslash segment would otherwise survive `split('/').pop()` and traverse
+ * out of the target directory via path.join.
+ */
+function safeImageFilename(rawPath) {
+  if (typeof rawPath !== 'string') return null;
+  const name = rawPath.split('?')[0].split(/[\\/]/).pop() ?? '';
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || name.includes('..')) return null;
+  return name;
+}
+
 async function getJson(url, { retries = 4 } = {}) {
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -53,15 +94,23 @@ async function getJson(url, { retries = 4 } = {}) {
       if (response.status === 429) {
         const retryHeader = response.headers.get('retry-after');
         const retryAfter = retryHeader ? Number(retryHeader) : NaN;
-        const cooldownMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 62_000;
+        const cooldownMs =
+          Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 120_000) : 62_000;
         const err = new Error(`HTTP 429 for ${url}`);
+        err.status = 429;
         err.waitMs = cooldownMs;
         throw err;
       }
       if (response.status >= 500) {
-        throw new Error(`HTTP ${response.status} for ${url}`);
+        const err = new Error(`HTTP ${response.status} for ${url}`);
+        err.status = response.status;
+        throw err;
       }
-      if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+      if (!response.ok) {
+        const err = new Error(`HTTP ${response.status} for ${url}`);
+        err.status = response.status;
+        throw err;
+      }
       const remHeader = response.headers.get('x-rate-limit-remaining-minute');
       const remainingMin = remHeader !== null ? Number(remHeader) : NaN;
       if (Number.isFinite(remainingMin) && remainingMin <= 2) {
@@ -71,7 +120,12 @@ async function getJson(url, { retries = 4 } = {}) {
       return await response.json();
     } catch (error) {
       lastError = error;
-      const wait = error.waitMs ?? 1500 * (attempt + 1) ** 2;
+      // Only transient failures retry: 429/5xx responses, timeouts and network
+      // errors (no HTTP status). Deterministic 4xx fails immediately, and no
+      // sleep happens after the final attempt.
+      const retryable = error.status === undefined || error.status === 429 || error.status >= 500;
+      if (!retryable || attempt === retries) throw error;
+      const wait = error.waitMs ?? Math.min(1500 * (attempt + 1) ** 2, 30_000);
       console.warn(`  retry ${attempt + 1}/${retries} in ${wait}ms: ${error.message}`);
       await sleep(wait);
     }
@@ -80,7 +134,9 @@ async function getJson(url, { retries = 4 } = {}) {
 }
 
 async function download(url, destination, fallbackUrl = null) {
-  if (await exists(destination)) return false;
+  // A cached file is only trusted when it is actually a PNG; a truncated or
+  // HTML-body download from an earlier run is re-fetched (REFRESH also forces).
+  if (!REFRESH && (await exists(destination)) && (await isValidPngFile(destination))) return false;
   const targets = fallbackUrl ? [url, fallbackUrl] : [url];
   let lastError;
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -88,12 +144,24 @@ async function download(url, destination, fallbackUrl = null) {
     try {
       const response = await fetch(target, { signal: AbortSignal.timeout(15_000) });
       if (!response.ok) throw new Error(`HTTP ${response.status} downloading ${target}`);
+      const contentType = response.headers.get('content-type') ?? '';
+      if (contentType && !contentType.toLowerCase().includes('image/png')) {
+        throw new Error(`Unexpected content-type "${contentType}" downloading ${target}`);
+      }
+      const declared = Number(response.headers.get('content-length'));
+      if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) {
+        throw new Error(`Image exceeds ${MAX_IMAGE_BYTES} bytes downloading ${target}`);
+      }
       const buffer = Buffer.from(await response.arrayBuffer());
-      await writeFile(destination, buffer);
+      if (buffer.length === 0 || buffer.length > MAX_IMAGE_BYTES) {
+        throw new Error(`Image size ${buffer.length} out of range downloading ${target}`);
+      }
+      if (!isPngBuffer(buffer)) throw new Error(`Response is not a PNG downloading ${target}`);
+      await writeFileAtomic(destination, buffer);
       return true;
     } catch (error) {
       lastError = error;
-      await sleep(500 * (attempt + 1));
+      if (attempt < 2) await sleep(500 * (attempt + 1));
     }
   }
   throw lastError;
@@ -116,11 +184,15 @@ async function mapLimit(items, limit, worker) {
 async function cachedJson(name, url) {
   const file = path.join(CACHE, name);
   if (!REFRESH && (await exists(file))) {
-    console.log(`  cache ${name}`);
-    return JSON.parse(await readFile(file, 'utf8'));
+    try {
+      console.log(`  cache ${name}`);
+      return JSON.parse(await readFile(file, 'utf8'));
+    } catch {
+      console.warn(`  cache ${name} is corrupt; refetching`);
+    }
   }
   const data = await getJson(url);
-  await writeFile(file, JSON.stringify(data));
+  await writeFileAtomic(file, JSON.stringify(data));
   return data;
 }
 
@@ -129,7 +201,9 @@ console.log('1/5 roster + ability constants');
 const heroConstants = await cachedJson('heroes.json', `${API}/constants/heroes`);
 const heroAbilities = await cachedJson('hero_abilities.json', `${API}/constants/hero_abilities`);
 const abilityConstants = await cachedJson('abilities.json', `${API}/constants/abilities`);
-const heroes = Object.values(heroConstants).sort((a, b) => a.localized_name.localeCompare(b.localized_name));
+const heroes = Object.values(heroConstants)
+  .filter((hero) => hero && typeof hero === 'object')
+  .sort((a, b) => String(a.localized_name ?? '').localeCompare(String(b.localized_name ?? '')));
 console.log(`  ${heroes.length} heroes`);
 
 console.log('2/5 public meta');
@@ -139,13 +213,25 @@ console.log('3/5 pairwise matchups (rate limited, resumable)');
 let fetched = 0;
 const matchups = {};
 for (const hero of heroes) {
+  if (!Number.isInteger(hero.id) || hero.id <= 0) {
+    throw new Error(`Invalid hero id in OpenDota constants: ${hero.id}`);
+  }
   const cacheFile = path.join(CACHE, `matchups_${hero.id}.json`);
   let rows;
+  let cacheOk = false;
   if (!REFRESH && (await exists(cacheFile))) {
-    rows = JSON.parse(await readFile(cacheFile, 'utf8'));
-  } else {
+    try {
+      rows = JSON.parse(await readFile(cacheFile, 'utf8'));
+      cacheOk = Array.isArray(rows);
+    } catch {
+      cacheOk = false;
+    }
+    if (!cacheOk) console.warn(`  cache matchups_${hero.id}.json is corrupt; refetching`);
+  }
+  if (!cacheOk) {
     rows = await getJson(`${API}/heroes/${hero.id}/matchups`);
-    await writeFile(cacheFile, JSON.stringify(rows));
+    if (!Array.isArray(rows)) throw new Error(`Matchup payload for hero ${hero.id} is not a list`);
+    await writeFileAtomic(cacheFile, JSON.stringify(rows));
     fetched += 1;
     process.stdout.write(`  fetched ${hero.localized_name} (${fetched}/${heroes.length} downloaded)\n`);
     // OpenDota's free tier allows ~60 requests/minute.
@@ -189,8 +275,11 @@ async function collectReferencedAbilities() {
 console.log('4/5 hero portraits, icons + ability icons');
 const imageJobs = [];
 for (const hero of heroes) {
-  const portrait = hero.img.split('?')[0].split('/').pop();
-  const icon = hero.icon.split('?')[0].split('/').pop();
+  const portrait = safeImageFilename(hero.img);
+  const icon = safeImageFilename(hero.icon);
+  if (!portrait || !icon) {
+    throw new Error(`Refusing unsafe hero image path for ${hero.localized_name}: img=${hero.img} icon=${hero.icon}`);
+  }
   imageJobs.push({
     url: `${CDN}${hero.img.split('?')[0]}`,
     fallback: `${CDN_FALLBACK}${hero.img.split('?')[0]}`,
@@ -225,7 +314,7 @@ for (const [key, ability] of orderedAbilityEntries) {
   if (!normalized || !referencedAbilities.has(normalized) || seenAbilityNames.has(normalized)) continue;
   seenAbilityNames.add(normalized);
   const cleanImg = ability.img.split('?')[0];
-  const filename = cleanImg.split('/').pop();
+  const filename = safeImageFilename(cleanImg);
   if (!filename) continue;
   abilityImages[key] = cleanImg;
   imageJobs.push({
@@ -271,5 +360,5 @@ const raw = {
   abilityImages,
   heroAbilities,
 };
-await writeFile(path.join(CACHE, 'raw.json'), JSON.stringify(raw));
+await writeFileAtomic(path.join(CACHE, 'raw.json'), JSON.stringify(raw));
 console.log('Done. Run `npm run data:build` to generate the typed dataset.');

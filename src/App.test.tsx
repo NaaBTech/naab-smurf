@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import { DATASET } from './data/dataset';
@@ -24,6 +24,13 @@ function quickDraftWith(slug: string): DraftState {
   });
   if (!result.ok) throw new Error(result.error);
   return result.state;
+}
+
+function fireStorageEvent(newValue: string) {
+  act(() => {
+    const event = new StorageEvent('storage', { key: STORAGE_KEY, newValue });
+    window.dispatchEvent(event);
+  });
 }
 
 function captainsDraftWithBan(slug: string): DraftState {
@@ -71,7 +78,7 @@ describe('App routing and restore', () => {
     render(<App />);
     expect(screen.getByRole('heading', { name: /Read the draft/i })).toBeInTheDocument();
 
-    await user.click(screen.getAllByRole('button', { name: /Open Draft Lab/i })[0]);
+    await user.click(screen.getAllByRole('link', { name: /Open Draft Lab/i })[0]);
 
     expect(window.location.pathname).toBe('/lab');
     expect(window.location.hash).toBe('');
@@ -193,7 +200,7 @@ describe('App routing and restore', () => {
 
     render(<App />);
     const deck = document.querySelector('#draft-lab') as HTMLElement;
-    await user.click(deck.querySelector('button.mode-card')!);
+    await user.click(deck.querySelector('a.mode-card')!);
     expect(
       await screen.findByRole('heading', { name: /Turn 1 · Radiant ban/i }, { timeout: 5000 }),
     ).toBeInTheDocument();
@@ -281,7 +288,7 @@ describe('App routing and restore', () => {
     // Navigating back to Draft Blitz and launching another Practice in Lab
     // must not leave an untouched phantom draft banner behind.
     const nav = screen.getByRole('navigation', { name: /Draft tools/i });
-    await user.click(nav.querySelector('button:nth-child(3)')!);
+    await user.click(within(nav).getByRole('link', { name: /Draft Blitz/i }));
     expect(await screen.findByRole('heading', { name: 'Draft Blitz' }, { timeout: 5000 })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Start Draft Blitz/i }));
     await user.click(screen.getByRole('group', { name: /Candidate heroes/i }).querySelectorAll('button')[0]);
@@ -325,11 +332,13 @@ describe('App routing and restore', () => {
     const nav = screen.getByRole('navigation', { name: /Draft tools/i });
     expect(nav).toBeInTheDocument();
 
-    await user.click(nav.querySelector('button:nth-child(2)')!);
+    await user.click(within(nav).getByRole('link', { name: /^Meta$/ }));
     expect(await screen.findByRole('heading', { name: 'Meta Snapshot' }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: /Draft tools/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('navigation', { name: /Draft tools/i }).querySelector('button:nth-child(3)')!);
+    await user.click(
+      within(screen.getByRole('navigation', { name: /Draft tools/i })).getByRole('link', { name: /Draft Blitz/i }),
+    );
     expect(await screen.findByRole('heading', { name: 'Draft Blitz' }, { timeout: 5000 })).toBeInTheDocument();
   });
 
@@ -353,13 +362,151 @@ describe('App routing and restore', () => {
     expect(window.location.pathname).toBe('/lab');
     expect(window.location.hash).toBe('');
 
-    await user.click(screen.getByRole('button', { name: /Back to NaaB Smurf home/i }));
+    await user.click(screen.getByRole('link', { name: /Back to NaaB Smurf home/i }));
     expect(screen.getByRole('heading', { name: /Read the draft/i })).toBeInTheDocument();
 
-    await user.click(screen.getAllByRole('button', { name: /Open Draft Lab/i })[0]);
+    await user.click(screen.getAllByRole('link', { name: /Open Draft Lab/i })[0]);
     expect(
       await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 }),
     ).toBeInTheDocument();
     expect(window.location.pathname).toBe('/lab');
+  });
+
+  it('protects an existing saved draft and offers Restore when opening a shared link', async () => {
+    const user = userEvent.setup();
+    const saved = {
+      dataset: DATASET.id,
+      patch: DATASET.gamePatch,
+      core: exportDraftCore(quickDraftWith('invoker')),
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+
+    const payload = encodeDraft(quickDraftWith('abaddon'));
+    window.history.replaceState(null, '', `/lab?d=${payload}`);
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 })).toBeInTheDocument();
+    expect((await screen.findAllByText('Abaddon')).length).toBeGreaterThan(0);
+    expect(screen.getByText(/A saved Quick Draft draft is still on this device/i)).toBeInTheDocument();
+    expect(screen.getByText(/You opened a shared draft link/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Restore' }));
+    expect((await screen.findAllByText('Invoker')).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the saved draft intact when the saved-draft banner is dismissed without editing', async () => {
+    const user = userEvent.setup();
+    const invoker = HERO_BY_SLUG.get('invoker')!;
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        dataset: DATASET.id,
+        patch: DATASET.gamePatch,
+        core: exportDraftCore(quickDraftWith('invoker')),
+      }),
+    );
+
+    const payload = encodeDraft(quickDraftWith('abaddon'));
+    window.history.replaceState(null, '', `/lab?d=${payload}`);
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Dismiss saved draft notice' }));
+    // Past the autosave debounce the saved Invoker draft must still be there,
+    // not overwritten by the shared Abaddon view the user merely looked at.
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as {
+      core?: { radiant?: { picks?: Array<{ heroId: number } | null> } };
+    };
+    const picks = (stored.core?.radiant?.picks ?? []).filter(Boolean);
+    expect(picks.map((pick) => pick!.heroId)).toContain(invoker.id);
+    expect(picks).toHaveLength(1);
+  });
+
+  it('offers the externally saved draft when another tab writes to storage', async () => {
+    window.history.replaceState(null, '', '/lab');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 })).toBeInTheDocument();
+
+    const externalCore = exportDraftCore(quickDraftWith('invoker'));
+    const newValue = JSON.stringify({ dataset: DATASET.id, patch: DATASET.gamePatch, core: externalCore });
+    fireStorageEvent(newValue);
+
+    expect(await screen.findByText(/A saved Quick Draft draft is still on this device/i)).toBeInTheDocument();
+  });
+
+  it('pauses autosave after a cross-tab write even if this tab already edited, and does not overwrite on unmount', async () => {
+    const user = userEvent.setup();
+    const axe = HERO_BY_SLUG.get('axe')!;
+    const invoker = HERO_BY_SLUG.get('invoker')!;
+    window.history.replaceState(null, '', '/lab');
+    const view = render(<App />);
+    expect(await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Axe,/i }));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    const externalCore = exportDraftCore(quickDraftWith('invoker'));
+    const newValue = JSON.stringify({ dataset: DATASET.id, patch: DATASET.gamePatch, core: externalCore });
+    localStorage.setItem(STORAGE_KEY, newValue);
+    fireStorageEvent(newValue);
+
+    expect(await screen.findByText(/A saved Quick Draft draft is still on this device/i)).toBeInTheDocument();
+
+    // Unmount and wait past debounce: Invoker from the other tab must survive, not be overwritten by Axe.
+    view.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as {
+      core?: { radiant?: { picks?: Array<{ heroId: number } | null> } };
+    };
+    const pickIds = (stored.core?.radiant?.picks ?? []).filter(Boolean).map((p) => p!.heroId);
+    expect(pickIds).toContain(invoker.id);
+    expect(pickIds).not.toContain(axe.id);
+  });
+
+  it('keeps the local saved draft protected when navigating back via popstate to a shared link after editing', async () => {
+    const user = userEvent.setup();
+    const axe = HERO_BY_SLUG.get('axe')!;
+    const abaddon = HERO_BY_SLUG.get('abaddon')!;
+    window.history.replaceState(null, '', '/lab');
+    const view = render(<App />);
+    expect(await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Axe,/i }));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    const payload = encodeDraft(quickDraftWith('abaddon'));
+    act(() => {
+      window.history.pushState(null, '', `/lab?d=${payload}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+
+    expect((await screen.findAllByText('Abaddon')).length).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    view.unmount();
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as {
+      core?: { radiant?: { picks?: Array<{ heroId: number } | null> } };
+    };
+    const pickIds = (stored.core?.radiant?.picks ?? []).filter(Boolean).map((p) => p!.heroId);
+    expect(pickIds).toContain(axe.id);
+    expect(pickIds).not.toContain(abaddon.id);
+  });
+
+  it('places both combo partners on Radiant when practicing a Combo Partner from Draft Blitz', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/blitz');
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Draft Blitz' }, { timeout: 5000 })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Combo Partners/i }));
+    await user.click(screen.getByRole('button', { name: /Start Draft Blitz/i }));
+    await user.click(screen.getByRole('group', { name: /Candidate heroes/i }).querySelectorAll('button')[0]);
+    await user.click(screen.getByRole('button', { name: 'Finish' }));
+    await user.click(screen.getByRole('button', { name: /Practice in Lab/i }));
+
+    expect(await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 })).toBeInTheDocument();
+    const radiantTeam = document.querySelector('.team--radiant') as HTMLElement;
+    expect(radiantTeam.querySelectorAll('.pick-hero')).toHaveLength(2);
   });
 });

@@ -433,6 +433,12 @@ select:focus {
   border-color: rgba(226, 57, 76, 0.55);
   background: #0b0e14;
 }
+/* The plain :focus rule above must not swallow the keyboard focus ring. */
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--red-hi);
+  outline-offset: 2px;
+}
 
 select {
   appearance: none;
@@ -1231,4 +1237,16 @@ kbd {
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 8px;
+}
+.crash--compact {
+  max-width: 480px;
+  margin: 24px auto;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-1);
+}
+.crash--compact h2 {
+  font-size: 18px;
+  font-weight: 650;
 }

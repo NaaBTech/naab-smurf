@@ -54,7 +54,7 @@ describe('SiteFooter', () => {
     expect(
       screen.getByText(`© ${year} NaaB Smurf. All rights reserved.`),
     ).toBeInTheDocument();
-    const link = screen.getByRole('link', { name: 'NaaB Tech' });
+    const link = screen.getByRole('link', { name: /NaaB Tech \(opens in a new tab\)/ });
     expect(link).toHaveAttribute('href', 'https://naabtech.ir');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link.getAttribute('rel')).toContain('noopener');
@@ -98,11 +98,11 @@ describe('SiteFooter', () => {
     const onOpenData = vi.fn();
     render(<SiteFooter onOpenLab={onOpenLab} onOpenData={onOpenData} />);
 
-    await user.click(screen.getByRole('button', { name: 'Quick Draft' }));
+    await user.click(screen.getByRole('link', { name: 'Quick Draft' }));
     expect(onOpenLab).toHaveBeenCalledWith();
-    await user.click(screen.getByRole('button', { name: 'Captains Mode' }));
+    await user.click(screen.getByRole('link', { name: 'Captains Mode' }));
     expect(onOpenLab).toHaveBeenCalledWith('captains');
-    await user.click(screen.getByRole('button', { name: 'Ranked All Pick' }));
+    await user.click(screen.getByRole('link', { name: 'Ranked All Pick' }));
     expect(onOpenLab).toHaveBeenCalledWith('allpick');
     await user.click(screen.getByRole('button', { name: 'Limitations' }));
     expect(onOpenData).toHaveBeenCalled();

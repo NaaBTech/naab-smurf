@@ -424,11 +424,11 @@
   filter: saturate(0.85) contrast(1.02);
   transition: transform 0.3s var(--ease), filter 0.3s var(--ease);
 }
-.hero-card:hover:not(:disabled) .hero-card__art {
+.hero-card:hover:not(:disabled):not([aria-disabled='true']) .hero-card__art {
   border-color: rgba(255, 255, 255, 0.25);
   transform: translateY(-1px);
 }
-.hero-card:hover:not(:disabled) .hero-card__art img {
+.hero-card:hover:not(:disabled):not([aria-disabled='true']) .hero-card__art img {
   transform: scale(1.045);
   filter: saturate(1.05) contrast(1.03);
 }
@@ -507,7 +507,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.hero-card:hover:not(:disabled) .hero-card__name {
+.hero-card:hover:not(:disabled):not([aria-disabled='true']) .hero-card__name {
   color: var(--text);
 }
 .hero-card.is-picked .hero-card__art,
@@ -518,10 +518,12 @@
 .hero-card.is-banned .hero-card__state {
   color: #f0a29d;
 }
-.hero-card:disabled {
+.hero-card:disabled,
+.hero-card[aria-disabled='true'] {
   cursor: not-allowed;
 }
-.hero-card:disabled .hero-card__name {
+.hero-card:disabled .hero-card__name,
+.hero-card[aria-disabled='true'] .hero-card__name {
   color: var(--faint);
 }
 .hero-card[draggable='true'] {

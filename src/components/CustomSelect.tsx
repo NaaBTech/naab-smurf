@@ -50,7 +50,10 @@ export function CustomSelect({
   const [menuPos, setMenuPos] = useState<MenuPosition | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const swallowCleanupRef = useRef<(() => void) | null>(null);
   const listboxId = useId();
+
+  useEffect(() => () => swallowCleanupRef.current?.(), []);
 
   const selectedIndex = Math.max(
     0,
@@ -98,12 +101,41 @@ export function CustomSelect({
       if (!target) return;
       if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) return;
       setOpen(false);
+      // Only a primary mousedown produces a follow-up click to swallow;
+      // right-clicks never emit click, so arming a 2s swallower would eat
+      // the user's next genuine click.
+      if (event.button !== 0) return;
+      // The menu unmounts before mouseup, so the click that follows this
+      // pointerdown would land on the underlying control (e.g. picking the
+      // hero card the user clicked). Swallow exactly that next click.
+      swallowCleanupRef.current?.();
+      const swallow = (clickEvent: MouseEvent) => {
+        clickEvent.preventDefault();
+        clickEvent.stopPropagation();
+        cleanup();
+      };
+      const timerId = window.setTimeout(() => cleanup(), 2000);
+      const cleanup = () => {
+        window.removeEventListener('click', swallow, true);
+        window.clearTimeout(timerId);
+        if (swallowCleanupRef.current === cleanup) swallowCleanupRef.current = null;
+      };
+      swallowCleanupRef.current = cleanup;
+      window.addEventListener('click', swallow, true);
     };
     const onWindowChange = (event: Event) => {
       if (event.type === 'scroll' && menuRef.current && event.target instanceof Node && menuRef.current.contains(event.target)) {
         return;
       }
-      setOpen(false);
+      // Scrolling/resizing repositions the menu instead of dismissing it
+      // (wheeling the sticky picker column must not lose the open select);
+      // close only once the trigger itself has left the viewport.
+      setMenuPos(computePosition());
+      const trigger = triggerRef.current;
+      if (trigger) {
+        const rect = trigger.getBoundingClientRect();
+        if (rect.bottom < 0 || rect.top > window.innerHeight) setOpen(false);
+      }
     };
     const onWindowKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -163,6 +195,13 @@ export function CustomSelect({
       const last = Math.max(0, options.length - 1);
       setFocusIndex(last);
       menuRef.current?.querySelector<HTMLElement>(`[data-index="${last}"]`)?.scrollIntoView?.({ block: 'nearest' });
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      // Checked before type-ahead: Space is also a length-1 key, and routing
+      // it into type-ahead would close the menu via the trigger's click
+      // activation instead of committing the highlighted option.
+      event.preventDefault();
+      const picked = options[focusIndex];
+      if (picked) commit(picked);
     } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const char = event.key.toLowerCase();
       const start = (focusIndex + 1) % options.length;
@@ -174,10 +213,6 @@ export function CustomSelect({
         setFocusIndex(offset);
         menuRef.current?.querySelector<HTMLElement>(`[data-index="${offset}"]`)?.scrollIntoView?.({ block: 'nearest' });
       }
-    } else if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      const picked = options[focusIndex];
-      if (picked) commit(picked);
     } else if (event.key === 'Tab') {
       setOpen(false);
     }
@@ -198,7 +233,13 @@ export function CustomSelect({
         aria-activedescendant={activeDescendantId}
         aria-label={ariaLabel}
         className={`cselect__trigger ${open ? 'is-open' : ''} ${triggerToneClass}`.trim()}
-        onClick={() => setOpen((curr) => !curr)}
+        onClick={() => {
+          const willOpen = !open;
+          setOpen(willOpen);
+          // Safari does not focus a button on click; without this the
+          // trigger-keyboard handling below never sees arrow keys.
+          if (willOpen) triggerRef.current?.focus({ preventScroll: true });
+        }}
         onKeyDown={handleTriggerKeyDown}
       >
         {activeOption?.tone ? <i className={`cselect__dot is-${activeOption.tone}`} aria-hidden="true" /> : null}

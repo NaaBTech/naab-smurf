@@ -11,6 +11,7 @@ import {
   readBlitzBest,
   recordBlitzRun,
 } from './blitz';
+import { mechanicalCountersFor, synergiesFor } from './analysis';
 
 describe('Draft Blitz engine', () => {
   afterEach(() => {
@@ -49,11 +50,40 @@ describe('Draft Blitz engine', () => {
     }
   });
 
+  it('never offers a distractor the engine itself rates as a correct answer', () => {
+    for (const mode of ['counters', 'combos'] as const) {
+      const seen = new Set<string>();
+      for (let i = 0; i < blitzPoolSize(mode); i += 1) {
+        const question = generateBlitzQuestion(mode, seen);
+        for (const distractor of question.options.filter((option) => option.id !== question.answer.id)) {
+          if (question.kind === 'counter') {
+            expect(mechanicalCountersFor(distractor, [question.anchor])).toHaveLength(0);
+          } else {
+            expect(synergiesFor(distractor, [question.anchor])).toHaveLength(0);
+          }
+        }
+      }
+    }
+  });
+
+  it('survives hostile RNG outputs without undefined options', () => {
+    for (const rng of [() => 1, () => Number.NaN, () => -5, () => 0.999999, () => 0]) {
+      const question = generateBlitzQuestion('counters', new Set(), rng);
+      expect(question.options).toHaveLength(4);
+      expect(question.options.every((option) => option && Number.isInteger(option.id))).toBe(true);
+      expect(new Set(question.options.map((option) => option.id)).size).toBe(4);
+    }
+  });
+
   it('applies bounded timer deltas and streak multipliers', () => {
     expect(nextClockSeconds(BLITZ_START_SECONDS, true)).toBe(BLITZ_START_SECONDS + BLITZ_CORRECT_BONUS_SEC);
     expect(nextClockSeconds(BLITZ_MAX_SECONDS - 1, true)).toBe(BLITZ_MAX_SECONDS);
     expect(nextClockSeconds(20, false)).toBe(20 - BLITZ_WRONG_PENALTY_SEC);
     expect(nextClockSeconds(2, false)).toBe(0);
+    expect(nextClockSeconds(100, true)).toBe(BLITZ_MAX_SECONDS);
+    expect(nextClockSeconds(100, false)).toBe(BLITZ_MAX_SECONDS - BLITZ_WRONG_PENALTY_SEC);
+    expect(nextClockSeconds(Number.NaN, true)).toBe(BLITZ_CORRECT_BONUS_SEC);
+    expect(nextClockSeconds(Number.NaN, false)).toBe(0);
 
     expect(blitzPointsForAnswer(1)).toBe(100);
     expect(blitzPointsForAnswer(3)).toBe(150);

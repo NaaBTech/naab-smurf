@@ -349,7 +349,7 @@ export class EmberField {
   }
 
   /** Returns false while the previous shockwave is still cooling down. */
-  burst(x: number, y: number, stamp = 0): boolean {
+  burst(x: number, y: number, stamp = performance.now()): boolean {
     if (stamp - this.lastBurst < BURST_COOLDOWN) return false;
     this.lastBurst = stamp;
     this.setPointer(x, y, true);

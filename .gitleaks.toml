@@ -5,10 +5,10 @@ useDefault = true
 
 [allowlist]
 description = "The known false positives of this repository."
+# NOTE: no path allowlist for .env* files. They are already gitignored; a
+# path allowlist would suppress real secrets in a force-added file.
 paths = [
   '''(^|/)\.git(/|$)''',
-  '''(^|/)\.env(\.[^/]*)?\.local$''',
-  '''(^|/)\.env\.local$''',
 ]
 regexTarget = "secret"
 regexes = [

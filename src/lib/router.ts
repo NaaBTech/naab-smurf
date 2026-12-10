@@ -29,7 +29,10 @@ export function basePath(): string {
 
 /** Clean, absolute href for a static asset in `public/`. */
 export function assetHref(path: string, base: string = basePath()): string {
-  if (/^(https?:)?\//i.test(path)) return path;
+  // Truly absolute URLs (scheme or protocol-relative) pass through. A single
+  // leading slash is app-relative shorthand, not a domain-root escape hatch:
+  // under the /draft/ base it must still resolve inside the base.
+  if (/^(https?:)?\/\//i.test(path)) return path;
   return `${normalizeBase(base)}${path.replace(/^\/+/, '')}`;
 }
 
@@ -58,12 +61,23 @@ function normalizedPath(pathname: string): string {
   return pathname.endsWith('/') ? pathname : `${pathname}/`;
 }
 
+/** Route named by a legacy hash link (`#/lab`, `#/meta`, `#/blitz`), segment-exact. */
+export function legacyHashRoute(hash: string): Route | null {
+  if (!hash.startsWith('#/')) return null;
+  const segment = hash.slice(2).split(/[/?#]/)[0];
+  if (segment === LAB_SEGMENT) return 'lab';
+  if (segment === META_SEGMENT) return 'meta';
+  if (segment === BLITZ_SEGMENT) return 'blitz';
+  return null;
+}
+
 /** Read the route from a URL, including legacy `#/lab` links. */
 export function readRoute(
   location: Pick<Location, 'pathname' | 'hash'>,
   base: string = basePath(),
 ): Route {
-  if (location.hash.startsWith('#/lab')) return 'lab';
+  const legacy = legacyHashRoute(location.hash);
+  if (legacy) return legacy;
   const root = normalizeBase(base);
   const path = normalizedPath(location.pathname || '/');
   if (path === root || !path.startsWith(root)) return 'home';
@@ -89,7 +103,15 @@ export function legacyRedirect(
   const root = normalizeBase(base);
   const search = location.search ?? '';
 
-  if (location.hash.startsWith('#/lab')) return `${routeHref('lab', root)}${search}`;
+  const hashRoute = legacyHashRoute(location.hash);
+  if (hashRoute) {
+    // A payload may live inside the hash itself (`#/lab?d=…`); merge it with
+    // any real query string instead of dropping it.
+    const hashQueryIndex = location.hash.indexOf('?');
+    const hashSearch = hashQueryIndex >= 0 ? location.hash.slice(hashQueryIndex) : '';
+    const merged = search && hashSearch ? `${search}&${hashSearch.slice(1)}` : search || hashSearch;
+    return `${routeHref(hashRoute, root)}${merged}`;
+  }
 
   const route = readRoute(location, root);
   const path = normalizedPath(location.pathname || '/');
@@ -112,10 +134,34 @@ export interface NavigateOptions {
   search?: string;
 }
 
+/**
+ * SPA click interception for real <a href> navigation: only an unmodified
+ * primary click is intercepted (keeping in-app routing); modified clicks
+ * (Ctrl/Cmd/shift/middle) fall through so the link opens in a new tab and
+ * the status bar shows the destination, like any link.
+ */
+export function interceptSpaClick(
+  event: {
+    button: number;
+    metaKey: boolean;
+    ctrlKey: boolean;
+    shiftKey: boolean;
+    altKey: boolean;
+    preventDefault: () => void;
+  },
+  intent: () => void,
+): void {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  intent();
+}
+
 export function navigate(route: Route, options: NavigateOptions = {}, base: string = basePath()): void {
   const search = options.search ?? '';
   const href = `${routeHref(route, base)}${search}`;
-  const current = `${window.location.pathname}${window.location.search}`;
+  // Include the hash: navigating to the current route while a #main fragment
+  // is present must still push the clean URL instead of silently keeping it.
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   if (current === href) return;
   if (options.replace) window.history.replaceState(null, '', href);
   else window.history.pushState(null, '', href);

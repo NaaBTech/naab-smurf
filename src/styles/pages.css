@@ -786,11 +786,13 @@
   font-size: 9.5px;
 }
 
-.subpage-footer__links button {
+.subpage-footer__links button,
+.subpage-footer__links > a {
   color: var(--text-2);
 }
 
-.subpage-footer__links button:hover {
+.subpage-footer__links button:hover,
+.subpage-footer__links > a:hover {
   color: var(--gold);
 }
 

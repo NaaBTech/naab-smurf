@@ -158,7 +158,8 @@ export function DraftBoard({
     <section className="board" aria-label="Draft board">
       <header className="board__head">
         <div className="board__head-copy">
-          <h1>{title}</h1>
+          {/* LabPage provides the page <h1>; the board title is a section heading. */}
+          <h2>{title}</h2>
         </div>
         <span className="board__mode-tag">{modeName}</span>
       </header>
@@ -179,6 +180,7 @@ export function DraftBoard({
               >
                 <span>{index + 1}</span>
                 {hero ? <img src={assetHref(hero.icon)} alt="" width="32" height="32" /> : <i>{entry.kind === 'pick' ? 'P' : 'B'}</i>}
+                {hero ? <span className="sr-only">{hero.name}</span> : null}
               </div>
             );
           })}
@@ -477,6 +479,10 @@ function TeamPanel({
     if (pick) byPosition.set(pick.position, { ...pick, slot });
   });
   const isActive = (slot: number) => activeTarget?.side === side && activeTarget.slot === slot;
+  // A hero dragged from the picker during Captains Mode is only legal on the
+  // acting side while a turn remains; other slots must not highlight as drop targets.
+  const cmAction = currentCmAction(state);
+  const heroDropBlocked = state.mode === 'captains' && (!cmAction || cmAction.side !== side);
   const targetIsEmpty =
     activeTarget?.side === side &&
     (activeTarget.slot === undefined ? activeTarget.position !== undefined : !team.picks[activeTarget.slot]);
@@ -532,9 +538,10 @@ function TeamPanel({
               <button
                 key={position}
                 type="button"
+                data-slot-focus={`${side}-${position}`}
                 className={`pick-row pick-row--empty${targetIsEmpty && activeTarget?.position === position ? ' is-target' : ''}${isDropOver ? ' is-drop-over' : ''}${canReceiveSwap ? ' is-swap-target' : ''}`}
                 onDragOver={(event) => {
-                  if (isCrossTeamCmDrag) return;
+                  if (isCrossTeamCmDrag || (!draggingPick && heroDropBlocked)) return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = draggingPick ? 'move' : 'copy';
                   onDragOverSlot(side, position);
@@ -546,6 +553,7 @@ function TeamPanel({
                 }}
                 onDrop={(event) => {
                   event.preventDefault();
+                  if (!draggingPick && heroDropBlocked) return;
                   onDropSlot(readDraftDrag(event.dataTransfer), side, position);
                 }}
                 onClick={() => {
@@ -584,12 +592,21 @@ function TeamPanel({
               key={position}
               draggable={Boolean(onMovePick)}
               onDragStart={(event) => {
+                // Drags that start on the row's own controls (remove, swap,
+                // position select) are clicks on those controls, not row drags.
+                const fromControl = (event.target as HTMLElement).closest(
+                  'button:not(.pick-hero), select, input, a, textarea, label',
+                );
+                if (fromControl) {
+                  event.preventDefault();
+                  return;
+                }
                 writeDraftDrag(event.dataTransfer, { kind: 'pick', side, position, heroId: hero.id });
                 onDragStartPick({ side, position });
               }}
               onDragEnd={onDragEndPick}
               onDragOver={(event) => {
-                if (isDraggingSource || isCrossTeamCmDrag) return;
+                if (isDraggingSource || isCrossTeamCmDrag || (!draggingPick && heroDropBlocked)) return;
                 event.preventDefault();
                 event.dataTransfer.dropEffect = draggingPick ? 'move' : 'copy';
                 onDragOverSlot(side, position);
@@ -601,6 +618,7 @@ function TeamPanel({
               }}
               onDrop={(event) => {
                 event.preventDefault();
+                if (!draggingPick && heroDropBlocked) return;
                 onDropSlot(readDraftDrag(event.dataTransfer), side, position);
               }}
               className={`pick-row pick-row--filled${isActive(entry.slot) ? ' is-target' : ''}${isDropOver && !isDraggingSource ? ' is-drop-over' : ''}${isDraggingSource ? ' is-dragging' : ''}${isSwapOrigin ? ' is-swap-source' : ''}${canReceiveSwap ? ' is-swap-target' : ''}`}
@@ -689,7 +707,16 @@ function TeamPanel({
                   <button
                     type="button"
                     className="icon-button"
-                    onClick={() => onRemove(side, hero.id)}
+                    onClick={() => {
+                      onRemove(side, hero.id);
+                      // The remove button unmounts with the filled row; move
+                      // focus to the empty slot that replaces it.
+                      window.requestAnimationFrame(() => {
+                        document
+                          .querySelector<HTMLElement>(`[data-slot-focus="${side}-${position}"]`)
+                          ?.focus({ preventScroll: true });
+                      });
+                    }}
                     aria-label={`Remove ${hero.name} from ${side}`}
                     title="Remove hero"
                   >

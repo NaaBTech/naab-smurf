@@ -1,5 +1,6 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { DraftMode, LabSeed } from './domain/types';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { HomePage } from './components/HomePage';
 import { ToastViewport, useToasts } from './components/Toast';
 import { migrateLegacyUrl, navigate, readRoute, type Route } from './lib/router';
@@ -26,8 +27,12 @@ interface BootRoute {
 
 function bootstrapRoute(): BootRoute {
   if (typeof window === 'undefined') return { route: 'home', migratedToLab: false };
+  // One derivation for cold load and back/forward: migrate legacy URLs first,
+  // then read the route from the result. A ?d= payload on a non-home route
+  // (e.g. /meta?d=…) is ignored identically in both paths instead of cold-load
+  // hijacking meta/blitz into the lab while the URL disagrees.
   const migrated = migrateLegacyUrl();
-  const route = new URLSearchParams(window.location.search).has('d') ? 'lab' : readRoute(window.location);
+  const route = readRoute(window.location);
   return { route, migratedToLab: migrated && route === 'lab' };
 }
 
@@ -39,7 +44,8 @@ const ROUTE_TITLES: Record<Route, string> = {
 };
 
 export default function App() {
-  const { toasts, notify, dismiss } = useToasts();
+  const { toasts, notify, dismiss, pause, resume } = useToasts();
+  const focusMainOnRoute = useRef(false);
   const [boot] = useState(bootstrapRoute);
   const [route, setRoute] = useState<Route>(boot.route);
   const [migratedToLab, setMigratedToLab] = useState<boolean>(boot.migratedToLab);
@@ -65,7 +71,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let anchorTimer: number | undefined;
+    let focusRaf: number | undefined;
     const hash = window.location.hash;
+    let anchored = false;
     if (hash && !hash.startsWith('#/')) {
       let target: HTMLElement | null = null;
       try {
@@ -74,15 +83,39 @@ export default function App() {
         target = document.getElementById(hash.slice(1));
       }
       if (target) {
-        window.setTimeout(() => target.scrollIntoView({ behavior: 'auto' }), 30);
-        return;
+        anchored = true;
+        anchorTimer = window.setTimeout(() => target.scrollIntoView({ behavior: 'auto' }), 30);
       }
     }
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (!anchored) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+    // Programmatic navigation unmounts the clicked control, which would drop
+    // focus to <body> and restart tabbing at the skip link. Move focus to the
+    // destination <main> (retrying briefly while a lazy chunk mounts). This
+    // only runs for our own nav actions, never for initial load or popstate.
+    if (focusMainOnRoute.current) {
+      focusMainOnRoute.current = false;
+      let attempts = 0;
+      const tryFocus = () => {
+        const main = document.querySelector<HTMLElement>('main#main, main[tabindex="-1"]');
+        if (main) {
+          main.focus({ preventScroll: true });
+          return;
+        }
+        if (attempts++ < 120) focusRaf = window.requestAnimationFrame(tryFocus);
+      };
+      focusRaf = window.requestAnimationFrame(tryFocus);
+    }
+    return () => {
+      if (anchorTimer !== undefined) window.clearTimeout(anchorTimer);
+      if (focusRaf !== undefined) window.cancelAnimationFrame(focusRaf);
+    };
   }, [route]);
 
   const openLab = (mode?: DraftMode, seed?: LabSeed) => {
     const resolvedMode = seed ? 'quick' : mode;
+    focusMainOnRoute.current = true;
     setInitialMode(resolvedMode ?? null);
     setInitialSeed(seed ?? null);
     navigate('lab', { search: resolvedMode && resolvedMode !== 'quick' ? `?mode=${resolvedMode}` : '' });
@@ -90,16 +123,19 @@ export default function App() {
   };
 
   const openMeta = () => {
+    focusMainOnRoute.current = true;
     navigate('meta');
     setRoute('meta');
   };
 
   const openBlitz = () => {
+    focusMainOnRoute.current = true;
     navigate('blitz');
     setRoute('blitz');
   };
 
   const goHome = () => {
+    focusMainOnRoute.current = true;
     navigate('home');
     setRoute('home');
   };
@@ -127,28 +163,33 @@ export default function App() {
           onOpenData={() => setDataOpen(true)}
         />
       ) : route === 'meta' ? (
-        <Suspense fallback={routeFallback}>
-          <MetaPage
-            onHome={goHome}
-            onOpenLab={() => openLab()}
-            onOpenMeta={openMeta}
-            onOpenBlitz={openBlitz}
-            onOpenData={() => setDataOpen(true)}
-          />
-        </Suspense>
+        <AppErrorBoundary resetKey={route}>
+          <Suspense fallback={routeFallback}>
+            <MetaPage
+              onHome={goHome}
+              onOpenLab={() => openLab()}
+              onOpenMeta={openMeta}
+              onOpenBlitz={openBlitz}
+              onOpenData={() => setDataOpen(true)}
+            />
+          </Suspense>
+        </AppErrorBoundary>
       ) : route === 'blitz' ? (
-        <Suspense fallback={routeFallback}>
-          <BlitzPage
-            onHome={goHome}
-            onOpenLab={(seed) => openLab('quick', seed)}
-            onOpenMeta={openMeta}
-            onOpenBlitz={openBlitz}
-            onOpenData={() => setDataOpen(true)}
-          />
-        </Suspense>
+        <AppErrorBoundary resetKey={route}>
+          <Suspense fallback={routeFallback}>
+            <BlitzPage
+              onHome={goHome}
+              onOpenLab={(seed) => openLab('quick', seed)}
+              onOpenMeta={openMeta}
+              onOpenBlitz={openBlitz}
+              onOpenData={() => setDataOpen(true)}
+            />
+          </Suspense>
+        </AppErrorBoundary>
       ) : (
-        <Suspense fallback={routeFallback}>
-          <LabShell
+        <AppErrorBoundary resetKey={route}>
+          <Suspense fallback={routeFallback}>
+            <LabShell
             initialMode={initialMode}
             initialSeed={initialSeed}
             hadLegacyLabMigration={migratedToLab}
@@ -162,15 +203,18 @@ export default function App() {
             onOpenData={() => setDataOpen(true)}
             onOpenMeta={openMeta}
             onOpenBlitz={openBlitz}
-          />
-        </Suspense>
+            />
+          </Suspense>
+        </AppErrorBoundary>
       )}
       {dataOpen ? (
-        <Suspense fallback={null}>
-          <DataNotes onClose={() => setDataOpen(false)} />
-        </Suspense>
+        <AppErrorBoundary compact resetKey="data-notes" onClose={() => setDataOpen(false)}>
+          <Suspense fallback={null}>
+            <DataNotes onClose={() => setDataOpen(false)} />
+          </Suspense>
+        </AppErrorBoundary>
       ) : null}
-      <ToastViewport toasts={toasts} onDismiss={dismiss} />
+      <ToastViewport toasts={toasts} onDismiss={dismiss} onPause={pause} onResume={resume} />
     </div>
   );
 }

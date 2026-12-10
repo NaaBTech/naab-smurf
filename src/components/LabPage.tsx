@@ -9,10 +9,11 @@ import {
   defaultPositionFor,
   getTeamPicks,
   openPositions,
+  rapMaxPerTeam,
   type DraftCommand,
   type DraftState,
 } from '../domain/draft';
-import { POSITION_LABELS, rapRoundInfo, RAP_BAN_TOTAL } from '../domain/rules';
+import { POSITION_LABELS, RAP_BAN_TOTAL } from '../domain/rules';
 import type { DraftMode, Hero, Position, Side } from '../domain/types';
 import { AnalysisPanel } from './AnalysisPanel';
 import { CustomSelect } from './CustomSelect';
@@ -25,7 +26,7 @@ import { SubpageHeader } from './SubpageChrome';
 import type { ToastTone } from './Toast';
 import { formatDate } from '../lib/format';
 import { shortcutLetter } from '../lib/keyboard';
-import { assetHref } from '../lib/router';
+import { assetHref, interceptSpaClick, routeHref } from '../lib/router';
 
 interface Target {
   side: Side;
@@ -229,7 +230,7 @@ export function LabPage({
           : 'Lineup full · switch sides or click a filled slot to replace.'
         : banEntry
           ? `${state.allPick.bans.length} of ${RAP_BAN_TOTAL} visible system bans.`
-          : `Phase ${state.allPick.phase} · up to ${rapRoundInfo(state.allPick.phase).perTeam}/team · enemy picks auto-fit.`;
+          : `Phase ${state.allPick.phase} · up to ${rapMaxPerTeam(state.allPick.phase)}/team · enemy picks auto-fit.`;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -752,6 +753,8 @@ export function LabPage({
       ) : null}
 
       <main className="lab-layout" id="main" tabIndex={-1}>
+        {/* Page title first in heading order; the board title below is a section heading. */}
+        <h1 className="sr-only">Draft Lab</h1>
         <aside className="lab-col lab-col--picker" data-active={mobileTab === 'heroes'}>
           <HeroPicker
             state={state}
@@ -779,6 +782,8 @@ export function LabPage({
                   setTarget(null);
                 } else if (removed && target?.side === side && target.locked && target.position === removed.position) {
                   setTarget((curr) => (curr ? { ...curr, locked: false } : null));
+                } else if (!target && state.mode === 'quick') {
+                  setAnalysisSide(side);
                 }
                 notify('Hero removed from the lineup.', 'info');
               }
@@ -836,18 +841,18 @@ export function LabPage({
         </div>
         <div className="lab-footnote__bar">
           <div className="lab-footnote__links">
-            <button type="button" onClick={onHome}>
+            <a href={routeHref('home')} onClick={(event) => interceptSpaClick(event, onHome)}>
               NaaB Smurf Home
-            </button>
+            </a>
             {onOpenMeta ? (
-              <button type="button" onClick={onOpenMeta}>
+              <a href={routeHref('meta')} onClick={(event) => interceptSpaClick(event, onOpenMeta)}>
                 Meta Snapshot
-              </button>
+              </a>
             ) : null}
             {onOpenBlitz ? (
-              <button type="button" onClick={onOpenBlitz}>
+              <a href={routeHref('blitz')} onClick={(event) => interceptSpaClick(event, onOpenBlitz)}>
                 Draft Blitz
-              </button>
+              </a>
             ) : null}
             <button type="button" onClick={onOpenData}>
               Data &amp; limits
@@ -856,7 +861,12 @@ export function LabPage({
             <span className="lab-footnote__powered">
               <span>Powered by</span>
               {isConfiguredUrl(SITE.parent.url) ? (
-                <a href={SITE.parent.url.trim()} target="_blank" rel="noopener noreferrer">
+                <a
+                  href={SITE.parent.url.trim()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`${SITE.parent.name} (opens in a new tab)`}
+                >
                   {SITE.parent.name}
                 </a>
               ) : (

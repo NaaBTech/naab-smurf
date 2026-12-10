@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CustomSelect } from './CustomSelect';
 
@@ -52,5 +52,77 @@ describe('CustomSelect', () => {
     await user.keyboard('{ArrowDown}{Escape}');
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(trigger).toHaveFocus();
+  });
+
+  it('swallows the click that dismisses the menu so it cannot fall through, and stays open through scrolling', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onOther = vi.fn();
+
+    render(
+      <>
+        <CustomSelect ariaLabel="Click-through select" value="0" options={options} onChange={onChange} />
+        <button type="button" onClick={onOther}>
+          Underlying control
+        </button>
+      </>,
+    );
+
+    const trigger = screen.getByRole('combobox', { name: 'Click-through select' });
+    await user.click(trigger);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    // Scrolling the page repositions rather than dismisses (jsdom rects are
+    // all zero-size, so the trigger is still "in viewport").
+    fireEvent.scroll(window);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    // The outside click closes the menu and must NOT activate what is beneath.
+    await user.click(screen.getByRole('button', { name: 'Underlying control' }));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(onOther).not.toHaveBeenCalled();
+
+    // A subsequent genuine click works normally.
+    await user.click(screen.getByRole('button', { name: 'Underlying control' }));
+    expect(onOther).toHaveBeenCalledTimes(1);
+  });
+
+  it('selects the highlighted option with Space when the menu is open', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+
+    render(<CustomSelect ariaLabel="Space select" value="0" options={options} onChange={onChange} />);
+    const trigger = screen.getByRole('combobox', { name: 'Space select' });
+    trigger.focus();
+
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    await user.keyboard('{ArrowDown}{ }');
+    expect(onChange).toHaveBeenCalledWith('1');
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('does not arm a click-swallower when dismissed with a right-click', async () => {
+    const user = userEvent.setup();
+    const onOther = vi.fn();
+
+    render(
+      <>
+        <CustomSelect ariaLabel="Right-click select" value="0" options={options} onChange={vi.fn()} />
+        <button type="button" onClick={onOther}>
+          Underlying control
+        </button>
+      </>,
+    );
+
+    await user.click(screen.getByRole('combobox', { name: 'Right-click select' }));
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Underlying control' }), { button: 2 });
+    expect(screen.queryByRole('listbox')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Underlying control' }));
+    expect(onOther).toHaveBeenCalledTimes(1);
   });
 });

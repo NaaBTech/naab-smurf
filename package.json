@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "license": "AGPL-3.0-only",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "type": "module",
   "description": "NaaB Smurf — Dota 2 Draft Lab, explainable draft intelligence",
   "scripts": {

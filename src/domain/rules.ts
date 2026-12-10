@@ -1,4 +1,4 @@
-import type { ActionKind, Capability, HeroProfile, Position, Side } from './types';
+import type { ActionKind, Capability, DraftMode, HeroProfile, Position, Side } from './types';
 
 export interface CmAction {
   turn: number;
@@ -121,6 +121,14 @@ export function isPosition(value: unknown): value is Position {
   return value === 1 || value === 2 || value === 3 || value === 4 || value === 5;
 }
 
+export function isSide(value: unknown): value is Side {
+  return value === 'radiant' || value === 'dire';
+}
+
+export function isDraftMode(value: unknown): value is DraftMode {
+  return value === 'captains' || value === 'quick' || value === 'allpick';
+}
+
 export const RAP_ROUNDS = [
   { round: 1, perTeam: 2, seconds: 25, note: 'Two players per team pick simultaneously; picks are hidden until the round ends.' },
   { round: 2, perTeam: 2, seconds: 25, note: 'Two more players per team pick simultaneously; the previous round is now revealed.' },
@@ -130,7 +138,9 @@ export const RAP_ROUNDS = [
 export type RapRound = (typeof RAP_ROUNDS)[number]['round'];
 
 export function rapRoundInfo(round: RapRound) {
-  return RAP_ROUNDS.find((entry) => entry.round === round) ?? RAP_ROUNDS[0];
+  const found = RAP_ROUNDS.find((entry) => entry.round === round);
+  if (!found) throw new RangeError(`Invalid Ranked All Pick round: ${round}`);
+  return found;
 }
 
 export const RAP_BAN_TOTAL = 16;
@@ -198,6 +208,8 @@ const MECHANIC_KEYS_BY_ID = new Map<MechanicFilterId, readonly Capability[]>(
 export function matchesMechanicFilter(profile: HeroProfile, filter: MechanicFilterId): boolean {
   if (filter === 'any') return true;
   const keys = MECHANIC_KEYS_BY_ID.get(filter);
-  if (!keys || keys.length === 0) return true;
+  // Unknown filter ids (runtime casts) fail closed instead of matching everything.
+  if (!keys) return false;
+  if (keys.length === 0) return true;
   return profile.traits.some((trait) => keys.includes(trait.key));
 }

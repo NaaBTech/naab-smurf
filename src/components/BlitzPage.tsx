@@ -85,6 +85,22 @@ export function BlitzPage({
 
   const seenRef = useRef<Set<string>>(new Set());
   const finishedRef = useRef(false);
+  // Wall-clock deadline for the current prompt (epoch ms). null while feedback
+  // is showing (the clock is explicitly paused then) and between prompts.
+  const deadlineRef = useRef<number | null>(null);
+  const timeLeftRef = useRef(timeLeft);
+  const feedbackRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    timeLeftRef.current = timeLeft;
+  }, [timeLeft]);
+
+  // Answering disables the focused option; move focus to the feedback panel.
+  useEffect(() => {
+    if (chosenId !== null) {
+      feedbackRef.current?.focus({ preventScroll: true });
+    }
+  }, [chosenId]);
 
   const finishRun = useCallback(
     (finalScore: number, finalMaxStreak: number, entries: AnsweredEntry[]) => {
@@ -104,6 +120,7 @@ export function BlitzPage({
   const startRun = useCallback(() => {
     seenRef.current = new Set();
     finishedRef.current = false;
+    deadlineRef.current = null;
     setScore(0);
     setStreak(0);
     setMaxStreak(0);
@@ -123,8 +140,15 @@ export function BlitzPage({
       const nextMaxStreak = Math.max(maxStreak, nextStreak);
       const earned = correct ? blitzPointsForAnswer(nextStreak) : 0;
       const nextScore = score + earned;
-      const nextTime = nextClockSeconds(timeLeft, correct);
-      const timeDelta = nextTime - timeLeft;
+      // Score against the wall-clock deadline, not the last painted second:
+      // a throttled background tab must not refund thinking time.
+      const remainingNow =
+        deadlineRef.current !== null
+          ? Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000))
+          : timeLeft;
+      deadlineRef.current = null;
+      const nextTime = nextClockSeconds(remainingNow, correct);
+      const timeDelta = nextTime - remainingNow;
 
       setChosenId(option.id);
       setStreak(nextStreak);
@@ -141,12 +165,8 @@ export function BlitzPage({
       };
       const updatedHistory = [...history, entry];
       setHistory(updatedHistory);
-
-      if (nextTime <= 0) {
-        finishRun(nextScore, nextMaxStreak, updatedHistory);
-      }
     },
-    [phase, question, chosenId, streak, maxStreak, score, timeLeft, history, finishRun],
+    [phase, question, chosenId, streak, maxStreak, score, timeLeft, history],
   );
 
   const advanceQuestion = useCallback(() => {
@@ -159,32 +179,37 @@ export function BlitzPage({
     setQuestion(generateBlitzQuestion(mode, seenRef.current));
   }, [phase, chosenId, timeLeft, finishRun, score, maxStreak, history, mode]);
 
-  // Tick once per second while waiting for an answer; pause while feedback is visible.
+  // Wall-clock countdown while waiting for an answer; the deadline is set
+  // when a prompt opens and cleared while feedback pauses the clock, so
+  // interval throttling in a background tab cannot stretch a run.
   useEffect(() => {
     if (phase !== 'playing' || chosenId !== null) return;
+    if (deadlineRef.current === null) {
+      deadlineRef.current = Date.now() + timeLeftRef.current * 1000;
+    }
     const timer = window.setInterval(() => {
-      setTimeLeft((curr) => {
-        if (curr <= 1) {
-          window.clearInterval(timer);
-          return 0;
-        }
-        return curr - 1;
-      });
-    }, 1000);
+      const deadline = deadlineRef.current;
+      if (deadline === null) return;
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setTimeLeft((curr) => (curr === remaining ? curr : remaining));
+      if (remaining <= 0) window.clearInterval(timer);
+    }, 200);
     return () => window.clearInterval(timer);
   }, [phase, chosenId]);
 
-  // Finish automatically when the countdown hits 0.
+  // Finish automatically when the countdown expires while waiting for an answer.
   useEffect(() => {
-    if (phase === 'playing' && timeLeft === 0 && !finishedRef.current) {
+    if (phase === 'playing' && timeLeft === 0 && chosenId === null && !finishedRef.current) {
       finishRun(score, maxStreak, history);
     }
-  }, [phase, timeLeft, finishRun, score, maxStreak, history]);
+  }, [phase, timeLeft, chosenId, finishRun, score, maxStreak, history]);
 
   // Keyboard shortcuts: 1-4 picks an option, Space/Enter advances (unless Finish button is focused).
   useEffect(() => {
     if (phase !== 'playing') return;
     const onKey = (event: KeyboardEvent) => {
+      // Holding a key down must not answer/advance repeatedly and skip prompts.
+      if (event.repeat) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
@@ -215,7 +240,7 @@ export function BlitzPage({
     if (entry.question.kind === 'counter') {
       onOpenLab({ allySlug: entry.question.answer.slug, enemySlug: entry.question.anchor.slug });
     } else {
-      onOpenLab({ allySlug: entry.question.anchor.slug });
+      onOpenLab({ allySlug: entry.question.anchor.slug, partnerSlug: entry.question.answer.slug });
     }
   };
 
@@ -313,6 +338,7 @@ export function BlitzPage({
 
         {phase === 'playing' && question ? (
           <section className="blitz-arena" aria-label="Active Draft Blitz round">
+            <h1 className="sr-only">Draft Blitz</h1>
             <div className="blitz-hud">
               <div className={timeLeft <= 10 ? 'blitz-clock is-low' : 'blitz-clock'}>
                 <Icon name="clock" size={16} />
@@ -444,6 +470,8 @@ export function BlitzPage({
 
             {chosenId !== null && lastAnswer ? (
               <div
+                ref={feedbackRef}
+                tabIndex={-1}
                 className={lastAnswer.correct ? 'blitz-feedback is-correct' : 'blitz-feedback is-wrong'}
                 role="status"
               >

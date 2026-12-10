@@ -2,6 +2,9 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 
+// Stack of open modals: only the topmost responds to Escape.
+const modalStack: symbol[] = [];
+
 export function Modal({
   title,
   subtitle,
@@ -18,35 +21,72 @@ export function Modal({
   eyebrow?: string;
 }) {
   const titleId = useId();
+  const subtitleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
   useEffect(() => {
+    const token = Symbol('modal');
+    modalStack.push(token);
+
     const previous = document.activeElement as HTMLElement | null;
     const bodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+
+    // Inert every sibling of the portal backdrop so neither keyboard nor
+    // assistive-technology browse mode can wander into the background.
+    // ToastViewport stays live so feedback from inside the dialog (e.g. "Copied")
+    // is still announced and dismissible.
+    const backdrop = backdropRef.current;
+    const inerted: Array<[HTMLElement, boolean]> = [];
+    if (backdrop) {
+      for (const el of Array.from(document.body.children) as HTMLElement[]) {
+        if (el === backdrop || el.contains(backdrop) || el.hasAttribute('data-toast-viewport')) continue;
+        inerted.push([el, el.inert]);
+        el.inert = true;
+      }
+    }
+
     const panel = panelRef.current;
     const target = panel?.querySelector<HTMLElement>('[data-autofocus]') ?? panel;
-    const focusTimer = window.setTimeout(() => target?.focus(), 20);
+    const focusTimer = window.setTimeout(() => {
+      // Only steal focus if the user has not already moved it somewhere real.
+      const active = document.activeElement;
+      if (active === document.body || active === previous) target?.focus();
+    }, 20);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (modalStack[modalStack.length - 1] !== token) return;
         event.preventDefault();
         event.stopPropagation();
         closeRef.current();
         return;
       }
       if (event.key !== 'Tab' || !panel) return;
-      const focusable = panel.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      if (focusable.length === 0) return;
+      const focusable = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => el.getClientRects().length > 0);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        panel.focus();
+        return;
+      }
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
+      const active = document.activeElement;
+      // Focus anywhere outside the panel (body, background control) wraps in
+      // as well; only bouncing at the boundary would let Tab escape.
+      if (!panel.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && (active === first || active === panel)) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && active === last) {
         event.preventDefault();
         first.focus();
       }
@@ -55,6 +95,9 @@ export function Modal({
     return () => {
       window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', onKey);
+      const index = modalStack.indexOf(token);
+      if (index >= 0) modalStack.splice(index, 1);
+      for (const [el, wasInert] of inerted) el.inert = wasInert;
       document.body.style.overflow = bodyOverflow;
       if (previous?.isConnected) previous.focus();
     };
@@ -62,6 +105,7 @@ export function Modal({
 
   return createPortal(
     <div
+      ref={backdropRef}
       className="modal-backdrop"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -73,6 +117,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={subtitle ? subtitleId : undefined}
         tabIndex={-1}
       >
         <button className="modal__close btn btn--icon btn--ghost" onClick={onClose} aria-label="Close dialog">
@@ -81,7 +126,11 @@ export function Modal({
         <header className="modal__head">
           {eyebrow ? <span className="eyebrow">{eyebrow}</span> : null}
           <h2 id={titleId}>{title}</h2>
-          {subtitle ? <p>{subtitle}</p> : null}
+          {subtitle ? (
+            <p id={subtitleId} className="modal__subtitle">
+              {subtitle}
+            </p>
+          ) : null}
         </header>
         <div className="modal__body">{children}</div>
       </div>

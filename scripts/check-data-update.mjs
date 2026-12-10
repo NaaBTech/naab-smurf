@@ -6,9 +6,10 @@
  * all 127 pairwise matchup endpoints unless patch, roster, abilities, sample
  * volume or dataset age crossed a meaningful threshold.
  */
+import { realpathSync } from 'node:fs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const API = 'https://api.opendota.com/api';
 const DEFAULT_MAX_AGE_DAYS = 7;
@@ -178,6 +179,15 @@ export function evaluateDataUpdate({
   };
 }
 
+/**
+ * Values written to $GITHUB_OUTPUT come from a remote payload (patch names);
+ * a embedded newline would forge additional step outputs that downstream
+ * gating (auto-merge!) trusts. Collapse CR/LF before writing.
+ */
+export function sanitizeGithubOutputValue(value) {
+  return String(value ?? '').replace(/[\r\n]+/g, '_');
+}
+
 async function fetchJson(url, retries = 3) {
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -186,13 +196,25 @@ async function fetchJson(url, retries = 3) {
         headers: { 'User-Agent': 'NaaB-Smurf-Draft-Lab/1.0 (daily dataset check)' },
         signal: AbortSignal.timeout(30_000),
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+      if (response.status === 429) {
+        const retryAfter = Number(response.headers.get('retry-after'));
+        const err = new Error(`HTTP 429 for ${url}`);
+        err.status = 429;
+        err.waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 60_000) : 60_000;
+        throw err;
+      }
+      if (!response.ok) {
+        const err = new Error(`HTTP ${response.status} for ${url}`);
+        err.status = response.status;
+        throw err;
+      }
       return await response.json();
     } catch (error) {
       lastError = error;
-      if (attempt < retries) {
-        await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
-      }
+      const retryable = error.status === undefined || error.status === 429 || error.status >= 500;
+      if (!retryable || attempt === retries) throw error;
+      const wait = error.waitMs ?? 1500 * (attempt + 1);
+      await new Promise((resolve) => setTimeout(resolve, wait));
     }
   }
   throw lastError;
@@ -248,15 +270,23 @@ async function runCli() {
     const lines = [
       `needs_update=${result.needsUpdate}`,
       `breaking_review_needed=${result.breakingReviewNeeded}`,
-      `latest_patch=${result.latestPatch}`,
-      `latest_patch_released=${result.latestPatchReleased}`,
+      `latest_patch=${sanitizeGithubOutputValue(result.latestPatch)}`,
+      `latest_patch_released=${sanitizeGithubOutputValue(result.latestPatchReleased)}`,
     ];
     await appendFile(args.githubOutput, `${lines.join('\n')}\n`, 'utf8');
   }
 }
 
-const isEntrypoint =
-  Boolean(process.argv[1]) && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+const isEntrypoint = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    // realpath on both sides so a symlinked invocation (macOS /tmp ->
+    // /private/tmp) cannot silently no-op and read as "no update needed".
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+  }
+})();
 
 if (isEntrypoint) {
   await runCli();

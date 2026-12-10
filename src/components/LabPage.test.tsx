@@ -201,12 +201,15 @@ describe('LabPage', () => {
     expect(container.querySelector('.advantage-mini')).not.toBeNull();
 
     const footer = screen.getByRole('contentinfo', { name: /Draft Lab footer/i });
-    expect(within(footer).getByRole('button', { name: /NaaB Smurf Home/i })).toBeInTheDocument();
+    expect(within(footer).getByRole('link', { name: /NaaB Smurf Home/i })).toBeInTheDocument();
     expect(within(footer).getByRole('button', { name: /Data & limits/i })).toBeInTheDocument();
-    expect(within(footer).getByRole('link', { name: 'NaaB Tech' })).toHaveAttribute('href', 'https://naabtech.ir');
+    expect(within(footer).getByRole('link', { name: /NaaB Tech \(opens in a new tab\)/ })).toHaveAttribute(
+      'href',
+      'https://naabtech.ir',
+    );
     expect(within(footer).getAllByRole('listitem')).toHaveLength(5);
 
-    fireEvent.click(within(footer).getByRole('button', { name: /NaaB Smurf Home/i }));
+    fireEvent.click(within(footer).getByRole('link', { name: /NaaB Smurf Home/i }));
     expect(onHome).toHaveBeenCalledTimes(1);
     fireEvent.click(within(footer).getByRole('button', { name: /Data & limits/i }));
     expect(onOpenData).toHaveBeenCalledTimes(1);
@@ -504,5 +507,37 @@ describe('LabPage', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent(/Moving Abaddon/i);
+  });
+
+  it('displays cumulative Ranked All Pick per-team caps across phases', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={createDraftState('allpick', 'radiant')} notify={vi.fn()} />);
+
+    expect(screen.getByText(/Phase 1 · up to 2\/team/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Phase 2/i }));
+    expect(screen.getByText(/Phase 2 · up to 4\/team/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Phase 3/i }));
+    expect(screen.getByText(/Phase 3 · up to 5\/team/i)).toBeInTheDocument();
+  });
+
+  it('re-targets the vacated side when removing a hero from a full 10-hero Quick Draft', async () => {
+    const user = userEvent.setup();
+    const { HEROES } = await import('../data');
+    let full = createDraftState('quick', 'radiant');
+    for (let i = 0; i < 5; i += 1) {
+      full = executeCommand(full, { type: 'pick', side: 'radiant', heroId: HEROES[i].id, slot: i }).state;
+    }
+    for (let i = 0; i < 5; i += 1) {
+      full = executeCommand(full, { type: 'pick', side: 'dire', heroId: HEROES[i + 5].id, slot: i }).state;
+    }
+
+    const { container } = render(<Harness initial={full} notify={vi.fn()} />);
+    expect(screen.getByText('Both lineups full')).toBeInTheDocument();
+
+    const direTeam = container.querySelector('.team--dire') as HTMLElement;
+    const firstDireRemove = within(direTeam).getAllByRole('button', { name: /Remove .* from dire/i })[0];
+    await user.click(firstDireRemove);
+
+    expect(container.querySelector('.picker-target')).toHaveTextContent(/Add to Dire/i);
   });
 });

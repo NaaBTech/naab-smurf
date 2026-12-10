@@ -42,6 +42,11 @@ describe('router', () => {
   it('still resolves the legacy hash route', () => {
     expect(readRoute(at('/', '', '#/lab'), '/')).toBe('lab');
     expect(readRoute(at('/draft/', '', '#/lab'), '/draft/')).toBe('lab');
+    expect(readRoute(at('/', '', '#/meta'), '/')).toBe('meta');
+    expect(readRoute(at('/', '', '#/blitz'), '/')).toBe('blitz');
+    // Segment-exact: a longer word merely starting with a route name is not one.
+    expect(readRoute(at('/', '', '#/laboratory'), '/')).toBe('home');
+    expect(readRoute(at('/', '', '#/labyrinth'), '/')).toBe('home');
   });
 
   it('migrates legacy hash links and preserves the encoded draft', () => {
@@ -51,6 +56,12 @@ describe('router', () => {
     expect(legacyRedirect(at('/draft/', '?d=payload', '#/lab'), '/draft/')).toBe(
       '/draft/lab?d=payload',
     );
+    // Payload inside the hash itself, and meta/blitz hash links.
+    expect(legacyRedirect(at('/', '', '#/lab?d=payload'), '/')).toBe('/lab?d=payload');
+    expect(legacyRedirect(at('/', '?mode=quick', '#/lab?d=payload'), '/')).toBe('/lab?mode=quick&d=payload');
+    expect(legacyRedirect(at('/draft/', '', '#/meta'), '/draft/')).toBe('/draft/meta');
+    expect(legacyRedirect(at('/draft/', '', '#/blitz'), '/draft/')).toBe('/draft/blitz');
+    expect(legacyRedirect(at('/', '', '#/laboratory'), '/')).toBeNull();
   });
 
   it('moves a share payload dropped on the app root to the lab route', () => {
@@ -78,7 +89,10 @@ describe('router', () => {
   it('builds base-aware asset hrefs for root and /draft/ deployments', () => {
     expect(assetHref('heroes/abaddon.png', '/')).toBe('/heroes/abaddon.png');
     expect(assetHref('heroes/abaddon.png', '/draft/')).toBe('/draft/heroes/abaddon.png');
-    expect(assetHref('/heroes/abaddon.png', '/draft/')).toBe('/heroes/abaddon.png');
+    // A leading slash stays inside the deployment base instead of escaping it.
+    expect(assetHref('/heroes/abaddon.png', '/draft/')).toBe('/draft/heroes/abaddon.png');
+    expect(assetHref('https://cdn.example.com/x.png', '/draft/')).toBe('https://cdn.example.com/x.png');
+    expect(assetHref('//cdn.example.com/x.png', '/draft/')).toBe('//cdn.example.com/x.png');
   });
 
   it('reads and builds explicit Lab mode URLs cleanly', () => {

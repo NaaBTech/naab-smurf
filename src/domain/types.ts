@@ -7,6 +7,7 @@ export type ActionKind = 'pick' | 'ban';
 
 export interface LabSeed {
   allySlug?: string;
+  partnerSlug?: string;
   enemySlug?: string;
 }
 

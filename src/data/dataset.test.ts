@@ -81,6 +81,15 @@ describe('generated dataset integrity', () => {
     }
   });
 
+  it('has no duplicate matchup opponents per hero and no duplicate meta rows', () => {
+    for (const [heroId, rows] of Object.entries(matchups)) {
+      const opponents = rows.map(([opponentId]) => opponentId);
+      expect(new Set(opponents).size, `duplicate opponent rows for hero ${heroId}`).toBe(opponents.length);
+    }
+    const metaIds = meta.map((row) => row.id);
+    expect(new Set(metaIds).size, 'duplicate meta rows').toBe(metaIds.length);
+  });
+
   it('keeps every hero searchable, identifiable and mechanically described', () => {
     for (const hero of HEROES) {
       expect(hero.portrait, hero.slug).toContain(`/${hero.slug}.png`);

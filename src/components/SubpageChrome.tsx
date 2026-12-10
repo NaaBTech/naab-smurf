@@ -3,7 +3,7 @@ import '../styles/controls.css';
 import { SITE, copyrightLine, isConfiguredUrl } from '../config/site';
 import { DATASET } from '../data/dataset';
 import { formatDate } from '../lib/format';
-import type { Route } from '../lib/router';
+import { interceptSpaClick, routeHref, type Route } from '../lib/router';
 import { BrandLockup } from './BrandMark';
 import { Icon } from './Icon';
 import { SocialButtons } from './SiteFooter';
@@ -29,40 +29,45 @@ export function SubpageHeader({
 }) {
   return (
     <header className={`subpage-header ${className}`.trim()}>
-      <button className="brand-button" onClick={onHome} aria-label="Back to NaaB Smurf home">
+      <a
+        className="brand-button"
+        href={routeHref('home')}
+        onClick={(event) => interceptSpaClick(event, onHome)}
+        aria-label="Back to NaaB Smurf home"
+      >
         <BrandLockup compact />
-      </button>
+      </a>
       <nav className="subpage-nav" aria-label="Draft tools">
-        <button
-          type="button"
+        <a
+          href={routeHref('lab')}
           className={activeRoute === 'lab' ? 'is-active' : ''}
           aria-current={activeRoute === 'lab' ? 'page' : undefined}
-          onClick={onOpenLab}
+          onClick={(event) => interceptSpaClick(event, onOpenLab)}
         >
           <Icon name="crosshair" size={14} />
           <span>Draft Lab</span>
-        </button>
+        </a>
         {onOpenMeta ? (
-          <button
-            type="button"
+          <a
+            href={routeHref('meta')}
             className={activeRoute === 'meta' ? 'is-active' : ''}
             aria-current={activeRoute === 'meta' ? 'page' : undefined}
-            onClick={onOpenMeta}
+            onClick={(event) => interceptSpaClick(event, onOpenMeta)}
           >
             <Icon name="chart" size={14} />
             <span>Meta</span>
-          </button>
+          </a>
         ) : null}
         {onOpenBlitz ? (
-          <button
-            type="button"
+          <a
+            href={routeHref('blitz')}
             className={activeRoute === 'blitz' ? 'is-active' : ''}
             aria-current={activeRoute === 'blitz' ? 'page' : undefined}
-            onClick={onOpenBlitz}
+            onClick={(event) => interceptSpaClick(event, onOpenBlitz)}
           >
             <Icon name="bolt" size={14} />
             <span>Draft Blitz</span>
-          </button>
+          </a>
         ) : null}
       </nav>
       <div className="subpage-header__actions">
@@ -104,12 +109,12 @@ export function SubpageFooter({
       </div>
       <div className="subpage-footer__bar">
         <div className="subpage-footer__links">
-          <button type="button" onClick={onHome}>
+          <a href={routeHref('home')} onClick={(event) => interceptSpaClick(event, onHome)}>
             NaaB Smurf Home
-          </button>
-          <button type="button" onClick={onOpenLab}>
+          </a>
+          <a href={routeHref('lab')} onClick={(event) => interceptSpaClick(event, onOpenLab)}>
             Draft Lab
-          </button>
+          </a>
           <button type="button" onClick={onOpenData}>
             Data &amp; limits
           </button>
@@ -117,7 +122,12 @@ export function SubpageFooter({
           <span className="subpage-footer__powered">
             <span>Powered by</span>
             {isConfiguredUrl(SITE.parent.url) ? (
-              <a href={SITE.parent.url.trim()} target="_blank" rel="noopener noreferrer">
+              <a
+                href={SITE.parent.url.trim()}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`${SITE.parent.name} (opens in a new tab)`}
+              >
                 {SITE.parent.name}
               </a>
             ) : (

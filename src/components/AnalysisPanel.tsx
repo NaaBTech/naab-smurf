@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DATASET, heroProfile } from '../data';
 import {
   banRecommendations,
@@ -69,6 +69,19 @@ function otherSide(side: Side): Side {
   return side === 'radiant' ? 'dire' : 'radiant';
 }
 
+/**
+ * After a pick/ban action the acted-on card unmounts; if the button that had
+ * focus is gone, land on the panel heading instead of dropping to <body>.
+ * A rejected action keeps its card (and button) mounted, so focus stays put.
+ */
+function focusPanelAfterRemoval(button: HTMLElement) {
+  window.requestAnimationFrame(() => {
+    if (!button.isConnected) {
+      document.getElementById('analysis-title')?.focus({ preventScroll: true });
+    }
+  });
+}
+
 export function AnalysisPanel({
   state,
   side,
@@ -91,6 +104,12 @@ export function AnalysisPanel({
   onOpenData: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('picks');
+  const manualTabRef = useRef(false);
+  const prevModeRef = useRef(state.mode);
+  const selectTab = (next: Tab) => {
+    manualTabRef.current = true;
+    setTab(next);
+  };
   const [limit, setLimit] = useState(6);
   const analysis = useMemo(() => teamAnalysis(state, side), [state, side]);
   const enemyAnalysis = useMemo(() => teamAnalysis(state, otherSide(side)), [state, side]);
@@ -100,6 +119,15 @@ export function AnalysisPanel({
 
   useEffect(() => {
     setLimit(6);
+    // A tab the user picked manually survives one turn change (consumed on
+    // use); mode changes always re-derive the sensible default tab.
+    const modeChanged = prevModeRef.current !== state.mode;
+    prevModeRef.current = state.mode;
+    if (manualTabRef.current && !modeChanged) {
+      manualTabRef.current = false;
+      return;
+    }
+    manualTabRef.current = false;
     if (state.mode === 'captains') {
       const current = currentCmAction(state);
       setTab(current?.kind === 'ban' ? 'bans' : 'picks');
@@ -143,7 +171,9 @@ export function AnalysisPanel({
       <header className="analysis__head">
         <div>
           <span className="eyebrow">Draft intelligence</span>
-          <h2>Analysis</h2>
+          <h2 id="analysis-title" tabIndex={-1}>
+            Analysis
+          </h2>
         </div>
         <div className="side-switch" role="group" aria-label="Analysis perspective">
           <button
@@ -203,7 +233,7 @@ export function AnalysisPanel({
           if (nextIndex >= 0) {
             event.preventDefault();
             const nextTab = TABS[nextIndex].id;
-            setTab(nextTab);
+            selectTab(nextTab);
             document.getElementById(`analysis-tab-${nextTab}`)?.focus();
           }
         }}
@@ -218,7 +248,7 @@ export function AnalysisPanel({
             aria-controls="analysis-body"
             tabIndex={tab === item.id ? 0 : -1}
             className={tab === item.id ? 'is-active' : ''}
-            onClick={() => setTab(item.id)}
+            onClick={() => selectTab(item.id)}
           >
             <Icon name={item.icon} size={14} />
             {item.label}
@@ -580,9 +610,13 @@ function RecommendationCard({
         <button
           type="button"
           className="btn btn--primary btn--sm"
-          onClick={onAction}
+          onClick={(event) => {
+            onAction();
+            focusPanelAfterRemoval(event.currentTarget);
+          }}
           disabled={!canAct}
           title={disabledReason ?? actionLabel}
+          aria-label={!canAct && disabledReason ? `${actionLabel} unavailable: ${disabledReason}` : undefined}
         >
           <Icon name={canAct ? 'plus' : 'lock'} size={14} />
           {canAct ? actionLabel : disabledReason?.split(' — ')[0] ?? 'Not available'}
@@ -737,7 +771,16 @@ function BanCard({
           <span>Threat</span>
           <b>{ban.score}</b>
         </span>
-        <button type="button" className="btn btn--secondary btn--sm" onClick={onAction} disabled={!canAct}>
+        <button
+          type="button"
+          className="btn btn--secondary btn--sm"
+          onClick={(event) => {
+            onAction();
+            focusPanelAfterRemoval(event.currentTarget);
+          }}
+          disabled={!canAct}
+          aria-label={!canAct ? 'Ban unavailable: not a ban window for this side' : undefined}
+        >
           <Icon name="ban" size={14} />
           {canAct ? 'Ban this hero' : 'Ban window closed'}
         </button>

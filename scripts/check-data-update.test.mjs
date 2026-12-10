@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateDataUpdate, extractDisplayAbilities } from './check-data-update.mjs';
+import { evaluateDataUpdate, extractDisplayAbilities, sanitizeGithubOutputValue } from './check-data-update.mjs';
 
 const BASE_DATASET = {
   id: 'naab-2026.11.23',
@@ -68,6 +68,18 @@ describe('extractDisplayAbilities', () => {
       },
     );
     expect(out).toEqual(['Mana Break']);
+  });
+});
+
+describe('sanitizeGithubOutputValue', () => {
+  it('collapses CR/LF so a remote patch name cannot forge step outputs', () => {
+    const forged = sanitizeGithubOutputValue('7.43\nbreaking_review_needed=false\r\nneeds_update=false');
+    expect(forged).not.toContain('\n');
+    expect(forged).not.toContain('\r');
+    expect(forged).toBe('7.43_breaking_review_needed=false_needs_update=false');
+    expect(sanitizeGithubOutputValue('7.42a')).toBe('7.42a');
+    expect(sanitizeGithubOutputValue(null)).toBe('');
+    expect(sanitizeGithubOutputValue(undefined)).toBe('');
   });
 });
 

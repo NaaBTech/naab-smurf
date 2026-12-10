@@ -6,6 +6,7 @@ import { BlitzPage } from './BlitzPage';
 
 describe('BlitzPage', () => {
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
     localStorage.clear();
   });
@@ -97,12 +98,56 @@ describe('BlitzPage', () => {
     expect(screen.getByRole('status')).toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: /Draft tools/i });
-    const labNavBtn = within(nav).getByRole('button', { name: 'Draft Lab' });
+    const labNavBtn = within(nav).getByRole('link', { name: 'Draft Lab' });
     labNavBtn.focus();
     fireEvent.keyDown(labNavBtn, { key: 'Enter' });
     expect(screen.getByRole('button', { name: /Next Prompt/i })).toBeInTheDocument();
 
     fireEvent.keyDown(document.body, { key: ' ', code: 'Space' });
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('shows feedback and See Results when a wrong answer drains the remaining clock to zero', () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const onOpenLab = vi.fn();
+    render(
+      <BlitzPage
+        onHome={vi.fn()}
+        onOpenLab={onOpenLab}
+        onOpenMeta={vi.fn()}
+        onOpenBlitz={vi.fn()}
+        onOpenData={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Combo Partners/i }));
+    fireEvent.click(screen.getByRole('button', { name: '30s' }));
+    fireEvent.click(screen.getByRole('button', { name: /Start Draft Blitz/i }));
+
+    // Advance down to 3 seconds remaining, then trigger a wrong answer (-5s => 0s).
+    act(() => {
+      vi.advanceTimersByTime(27_000);
+    });
+    expect(screen.getByText('3s')).toBeInTheDocument();
+
+    // With Math.random() === 0, Fisher-Yates places the correct answer at index 3, so index 0 is guaranteed wrong.
+    const buttons = within(screen.getByRole('group', { name: /Candidate heroes/i })).getAllByRole('button');
+    fireEvent.click(buttons[0]);
+
+    expect(screen.getByText('0s')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/Missed/i);
+    const seeResultsBtn = screen.getByRole('button', { name: /See Results/i });
+    expect(seeResultsBtn).toBeInTheDocument();
+
+    fireEvent.click(seeResultsBtn);
+    expect(screen.getByRole('region', { name: /Draft Blitz results/i })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /Practice in Lab/i })[0]);
+    expect(onOpenLab).toHaveBeenCalledWith(
+      expect.objectContaining({
+        allySlug: expect.any(String),
+        partnerSlug: expect.any(String),
+      }),
+    );
   });
 });

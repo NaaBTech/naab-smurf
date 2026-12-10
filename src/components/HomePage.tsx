@@ -6,7 +6,7 @@ import { HeroScene } from './HeroScene';
 import { Icon } from './Icon';
 import { SiteFooter } from './SiteFooter';
 import { formatCompact, formatDate } from '../lib/format';
-import { assetHref } from '../lib/router';
+import { assetHref, interceptSpaClick, labHrefWithMode, routeHref } from '../lib/router';
 
 const MODES: Array<{
   mode: DraftMode;
@@ -108,21 +108,33 @@ export function HomePage({
           </span>
           <div className="site-nav__tools">
             {onOpenMeta ? (
-              <button type="button" className="btn btn--secondary btn--sm site-nav__tool" onClick={onOpenMeta}>
+              <a
+                href={routeHref('meta')}
+                className="btn btn--secondary btn--sm site-nav__tool"
+                onClick={(event) => interceptSpaClick(event, onOpenMeta)}
+              >
                 <Icon name="chart" size={14} />
                 Meta
-              </button>
+              </a>
             ) : null}
             {onOpenBlitz ? (
-              <button type="button" className="btn btn--secondary btn--sm site-nav__tool" onClick={onOpenBlitz}>
+              <a
+                href={routeHref('blitz')}
+                className="btn btn--secondary btn--sm site-nav__tool"
+                onClick={(event) => interceptSpaClick(event, onOpenBlitz)}
+              >
                 <Icon name="bolt" size={14} />
                 Draft Blitz
-              </button>
+              </a>
             ) : null}
-            <button className="btn btn--primary btn--sm" onClick={() => onOpenLab()}>
+            <a
+              href={routeHref('lab')}
+              className="btn btn--primary btn--sm"
+              onClick={(event) => interceptSpaClick(event, () => onOpenLab())}
+            >
               Open Draft Lab
               <Icon name="arrowRight" size={15} />
-            </button>
+            </a>
           </div>
         </nav>
       </header>
@@ -145,10 +157,14 @@ export function HomePage({
               just a win rate.
             </p>
             <div className="hero-actions">
-              <button className="btn btn--primary btn--lg" onClick={() => onOpenLab()}>
+              <a
+                href={routeHref('lab')}
+                className="btn btn--primary btn--lg"
+                onClick={(event) => interceptSpaClick(event, () => onOpenLab())}
+              >
                 Open Draft Lab
                 <Icon name="arrowRight" size={17} />
-              </button>
+              </a>
               <a className="btn btn--secondary btn--lg" href="#dota2">
                 <Icon name="layers" size={17} />
                 Explore Dota 2
@@ -157,16 +173,24 @@ export function HomePage({
             {onOpenMeta || onOpenBlitz ? (
               <div className="hero-tools" role="group" aria-label="Additional tools">
                 {onOpenMeta ? (
-                  <button type="button" className="btn btn--secondary btn--sm hero-tool" onClick={onOpenMeta}>
+                  <a
+                    href={routeHref('meta')}
+                    className="btn btn--secondary btn--sm hero-tool"
+                    onClick={(event) => interceptSpaClick(event, onOpenMeta)}
+                  >
                     <Icon name="chart" size={14} />
                     Meta Snapshot
-                  </button>
+                  </a>
                 ) : null}
                 {onOpenBlitz ? (
-                  <button type="button" className="btn btn--secondary btn--sm hero-tool" onClick={onOpenBlitz}>
+                  <a
+                    href={routeHref('blitz')}
+                    className="btn btn--secondary btn--sm hero-tool"
+                    onClick={(event) => interceptSpaClick(event, onOpenBlitz)}
+                  >
                     <Icon name="bolt" size={14} />
                     Draft Blitz
-                  </button>
+                  </a>
                 ) : null}
               </div>
             ) : null}
@@ -233,10 +257,14 @@ export function HomePage({
                 <span>Captains Mode actions</span>
               </div>
             </div>
-            <button className="btn btn--secondary" onClick={() => onOpenLab('captains')}>
+            <a
+              href={labHrefWithMode('captains')}
+              className="btn btn--secondary"
+              onClick={(event) => interceptSpaClick(event, () => onOpenLab('captains'))}
+            >
               See it in the Draft Lab
               <Icon name="arrowRight" size={15} />
-            </button>
+            </a>
           </div>
 
           <div className="dota-map" aria-hidden="true">
@@ -303,7 +331,12 @@ export function HomePage({
           </div>
           <div className="mode-grid">
             {MODES.map((mode) => (
-              <button key={mode.mode} className="mode-card" onClick={() => onOpenLab(mode.mode)}>
+              <a
+                key={mode.mode}
+                href={labHrefWithMode(mode.mode)}
+                className="mode-card"
+                onClick={(event) => interceptSpaClick(event, () => onOpenLab(mode.mode))}
+              >
                 <span className="mode-card__top">
                   <span className="mode-card__icon">
                     <Icon name={mode.icon} size={19} />
@@ -321,13 +354,17 @@ export function HomePage({
                   Open mode
                   <Icon name="arrowRight" size={15} />
                 </span>
-              </button>
+              </a>
             ))}
           </div>
           {onOpenMeta || onOpenBlitz ? (
             <div className="companion-grid">
               {onOpenMeta ? (
-                <button type="button" className="companion-card" onClick={onOpenMeta}>
+                <a
+                  href={routeHref('meta')}
+                  className="companion-card"
+                  onClick={(event) => interceptSpaClick(event, onOpenMeta)}
+                >
                   <span className="companion-card__icon">
                     <Icon name="chart" size={18} />
                   </span>
@@ -341,10 +378,14 @@ export function HomePage({
                     View Meta
                     <Icon name="arrowRight" size={15} />
                   </span>
-                </button>
+                </a>
               ) : null}
               {onOpenBlitz ? (
-                <button type="button" className="companion-card" onClick={onOpenBlitz}>
+                <a
+                  href={routeHref('blitz')}
+                  className="companion-card"
+                  onClick={(event) => interceptSpaClick(event, onOpenBlitz)}
+                >
                   <span className="companion-card__icon">
                     <Icon name="bolt" size={18} />
                   </span>
@@ -358,7 +399,7 @@ export function HomePage({
                     Play Blitz
                     <Icon name="arrowRight" size={15} />
                   </span>
-                </button>
+                </a>
               ) : null}
             </div>
           ) : null}
@@ -540,10 +581,14 @@ export function HomePage({
           <p className="eyebrow">The table is set</p>
           <h2>Your next draft starts here.</h2>
           <p>Build the lineup. Ask why. Make the pick with the evidence in front of you.</p>
-          <button className="btn btn--primary btn--lg" onClick={() => onOpenLab()}>
+          <a
+            href={routeHref('lab')}
+            className="btn btn--primary btn--lg"
+            onClick={(event) => interceptSpaClick(event, () => onOpenLab())}
+          >
             Open the Draft Lab
             <Icon name="arrowRight" size={17} />
-          </button>
+          </a>
         </section>
       </main>
 

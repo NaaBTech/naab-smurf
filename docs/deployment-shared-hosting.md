@@ -16,18 +16,23 @@ dist/
   .htaccess                  Apache: default document, SPA fallback, shell caching
   favicon.svg
   og-cover.png               1200×630 social preview image
+  favicon.ico
+  icon-192.png / icon-512.png / site.webmanifest / robots.txt
   assets/
     index-<hash>.js           homepage bundle
     index-<hash>.css          homepage styles
-    LabPage-<hash>.js         Draft Lab, lazy-loaded on /lab
-    LabPage-<hash>.css        Draft Lab styles
+    LabShell-<hash>.js/css    Draft Lab, lazy-loaded on /lab
+    MetaPage-<hash>.js        Meta Snapshot, lazy-loaded on /meta
+    BlitzPage-<hash>.js       Draft Blitz, lazy-loaded on /blitz
+    data-*.js                 roster/matchup/ability data chunks
     inter-latin-<hash>.woff2
     space-grotesk-latin-<hash>.woff2
   heroes/                    127 portraits (256×144 PNG)
   heroes/icons/              127 icons (32×32 PNG)
+  abilities/                 ability icons referenced by the dataset
 ```
 
-That is **~264 files, about 11 MB**. There is no PHP, Node.js, database, Docker container, cron job or background process. Apache only has to serve files.
+That is **~640 files, about 6.8 MB** (most files are the hero and ability images). There is no PHP, Node.js, database, Docker container, cron job or background process. Apache only has to serve files.
 
 Three facts drive every instruction below:
 
@@ -39,7 +44,7 @@ Three facts drive every instruction below:
 
 ## 2. Build on your own computer
 
-Node.js 20+ and npm are required **locally only**.
+Node.js `^20.19.0 || >=22.12.0` (the Vite 8 floor, also enforced by `engines` in `package.json`) and npm are required **locally only**.
 
 ```bash
 npm ci
@@ -52,12 +57,16 @@ npm run build:draft   # for https://example.com/draft/
 Both scripts run `tsc --noEmit` first, then Vite. Do not upload a `dist/` from a failed or interrupted build. The expected `/draft/` output is roughly:
 
 ```text
-dist/index.html                          2.8 kB │ gzip   1.1 kB
-dist/assets/index-<hash>.js            394.61 kB │ gzip 121.49 kB
-dist/assets/LabPage-<hash>.js          314.09 kB │ gzip 100.52 kB
-dist/assets/index-<hash>.css            47.86 kB │ gzip  10.51 kB
-dist/assets/LabPage-<hash>.css          45.64 kB │ gzip   8.56 kB
+dist/index.html                          ~4.7 kB │ gzip   1.7 kB
+dist/assets/index-<hash>.js             ~75 kB │ gzip    27 kB
+dist/assets/vendor-react-<hash>.js     ~218 kB │ gzip    68 kB
+dist/assets/LabShell-<hash>.js          ~75 kB │ gzip    21 kB
+dist/assets/data-matchups-<hash>.js    ~176 kB │ gzip    60 kB
+dist/assets/data-roster-<hash>.js       ~95 kB │ gzip    25 kB
+dist/assets/analysis-<hash>.js          ~65 kB │ gzip    21 kB
 ```
+
+Exact sizes move slightly between builds; the chunk names are the stable part. If you see one giant `index` bundle instead of the split above, you are on an old checkout.
 
 The final `dist/` is the only thing you upload. Never upload `src/`, `scripts/`, `data/`, `node_modules/`, `docs/`, `.tmp/` or any `.env` file.
 
@@ -95,10 +104,19 @@ Root of the upload must look exactly like this:
 .htaccess
 index.html
 favicon.svg
+favicon.ico
+icon-192.png
+icon-512.png
 og-cover.png
+robots.txt
+site.webmanifest
 assets/
 heroes/
+heroes/icons/
+abilities/
 ```
+
+Every root file matters: browsers request `icon-192.png` (apple-touch-icon) and `site.webmanifest` directly, so a partial upload that ships only `assets/` + `index.html` leaves `GET /draft/icon-192.png` at 404 even though the app itself boots. Upload the full `dist/` contents every time; `npm run test:browser` verifies these root assets resolve in the build before you zip it.
 
 Permissions on shared hosting: folders `755`, files `644`, `index.html` `644`.
 
@@ -148,7 +166,7 @@ npm run build:draft                 # --base=/draft/
 VITE_BASE=/some/folder/ npm run build   # any other subdirectory
 ```
 
-The `.htaccess` in the build assumes `/draft/`; if you deploy elsewhere, update its `RewriteBase` to match.
+Deploying elsewhere: build with the matching `VITE_BASE` — the build rewrites `RewriteBase` in the shipped `.htaccess` to that base automatically. Do not hand-edit the generated `.htaccess`.
 
 ---
 
@@ -184,6 +202,8 @@ DirectoryIndex index.html
 </IfModule>
 ```
 
+The snippet above is abbreviated: the shipped file also sets the security headers (CSP, `nosniff`, framing, HSTS on HTTPS) and returns real `404`s for missing file-like requests instead of the HTML shell. Always upload the shipped `.htaccess` as-is; never recreate it from this snippet. The host must honour `.htaccess` with at least `AllowOverride` covering `Options` and `Rewrite` (a restrictive `AllowOverride` makes the whole directory fail with a 500, not just the deep links).
+
 What each part is for:
 
 - **`RewriteBase /draft/`** keeps every rule inside the app directory. It is the reason the WordPress site above it is untouched: a rule here cannot rewrite `/`, `/about` or `/wp-admin`.
@@ -205,7 +225,7 @@ Open the site in a private/incognito window (so your local cache is not in play)
 - [ ] `https://example.com/draft/lab` loads the Draft Lab directly, with **Quick Draft** selected.
 - [ ] **Refresh** on `https://example.com/draft/lab` — it must still render the lab, not a 404 and not the homepage.
 - [ ] DevTools → Network, filter `404`: nothing. Reload with cache disabled. Requests must start with `/draft/assets/…`.
-- [ ] Filter `LabPage`: `LabPage-<hash>.js` and `LabPage-<hash>.css` return **200** after opening the Draft Lab (they are lazy-loaded, so they appear only then).
+- [ ] Filter `LabShell`: `LabShell-<hash>.js` and `LabShell-<hash>.css` return **200** after opening the Draft Lab (they are lazy-loaded, so they appear only then).
 - [ ] A hero portrait loads (for example `/draft/heroes/antimage.png` → `200 image/png`) and icons appear in the picker.
 - [ ] **Share** a draft: the generated link is `https://example.com/draft/lab?d=…`; opening it in a private window restores the draft.
 - [ ] An old link such as `https://example.com/draft/#/lab` redirects to `/draft/lab` and still restores a payload if one was included.
@@ -240,6 +260,7 @@ After a day or two, delete the previous generation's hashed files if you want a 
 | Old shell after a deploy | `index.html` cached by the browser or a CDN | Purge the CDN cache; confirm the `no-cache` header block is active |
 | Share link opens but the draft is empty | Payload truncated by a chat client or link shortener | Send the full link; it is base64url and length-sensitive |
 | Lab opens in Captains Mode unexpectedly | The link itself encodes Captains Mode | That is intended: an explicit shared mode wins over the Quick Draft default |
+| Blank page under local `php -S localhost:8000` inside `dist/`, log shows 404 for `/draft/assets/…` or `/draft/icon-192.png` | PHP's built-in server ignores `.htaccess`, and a `/draft/` build addresses assets absolutely under `/draft/` while the docroot is `dist/` itself | Serve with the bundled router: `php -S localhost:8000 -t dist scripts/php-router.php`, then open `http://localhost:8000/draft/` (never needed in production — Apache uses the shipped `.htaccess`) |
 
 Diagnostic order: open DevTools → Network, reload with *Disable cache*, and read the **exact request URL** of the first failure. If it starts with the domain root but should start with `/draft/`, it is a base-path problem. If it 404s with the right path, the file was not uploaded. If the HTML is right but the page is blank, read the console for a module MIME error — that is the missing file passthrough.
 
@@ -249,5 +270,6 @@ Diagnostic order: open DevTools → Network, reload with *Disable cache*, and re
 
 - `.htaccess` is Apache-only. Nginx, Caddy or a managed static host needs the equivalent `try_files … /index.html` fallback for `/lab`, `/meta` and `/blitz`.
 - No real DirectAdmin/cPanel host was used during development; the rewrite rules were verified against a local server that applies the same fallback logic, not against a live panel.
-- `og:image`, `og:url` and canonical links are relative or absent until the production domain is chosen; social crawlers generally need absolute URLs.
+- `og:image`, `og:url` and canonical links are relative or absent until the production domain is chosen; social crawlers generally need absolute URLs. The build warns when `VITE_SITE_URL` is unset; set it for release builds.
+- `robots.txt` shipped inside `/draft/` is only honoured on a domain-root deployment: per RFC 9309 crawlers fetch `/robots.txt` at the domain root, which belongs to the surrounding site (e.g. WordPress). Coordinate any root robots/sitemap policy with that site's owner; there is no sitemap in this build.
 - Social links and the NaaB Tech URL in `src/config/site.ts` point to live NaaB Tech channels, while any unset channel automatically renders as a disabled "Soon" control.

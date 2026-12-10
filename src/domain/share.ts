@@ -1,6 +1,7 @@
 import { DATASET } from '../data/dataset';
 import {
   exportDraftCore,
+  getTeamPicks,
   restoreDraftCore,
   type DraftCore,
   type DraftLogEntry,
@@ -198,6 +199,32 @@ export function decodeDraft(payload: string): DecodedShare | null {
     };
     const state = restoreDraftCore(core);
     if (!state) return null;
+    // Consistency gate: the compact team arrays and turn counter are redundant
+    // encodings of the log-derived state. A link produced by encodeDraft
+    // always agrees with itself; a mismatch means the payload was truncated
+    // or hand-edited, so reject it instead of silently restoring a different
+    // (or blank) board under a "restored" success message.
+    if (compact.m === 'c' ? state.cmTurn !== compact.t : compact.t !== 0) return null;
+    const pickSet = (team: CompactTeam) =>
+      team.p
+        .filter((pick): pick is [number, number] => pick !== 0)
+        .map(([heroId, position]) => `${heroId}:${position}`)
+        .sort()
+        .join(',');
+    const sameBoard = (team: CompactTeam, side: Side) => {
+      const actual = state[side];
+      const actualPicks = getTeamPicks(state, side)
+        .map((pick) => `${pick.heroId}:${pick.position}`)
+        .sort()
+        .join(',');
+      const actualBans = [...actual.bans].sort((a, b) => a - b).join(',');
+      const expectedBans = [...team.b].sort((a, b) => a - b).join(',');
+      return pickSet(team) === actualPicks && expectedBans === actualBans;
+    };
+    if (!sameBoard(radiant, 'radiant') || !sameBoard(dire, 'dire')) return null;
+    const expectedApBans = [...bans].sort((a, b) => a - b).join(',');
+    const actualApBans = [...state.allPick.bans].sort((a, b) => a - b).join(',');
+    if (expectedApBans !== actualApBans) return null;
     const warnings: string[] = [];
     if (envelope.d !== DATASET.id) {
       warnings.push(`This draft was shared from dataset ${envelope.d}; the current dataset is ${DATASET.id}.`);

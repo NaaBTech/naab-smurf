@@ -18,7 +18,7 @@ The hero's central visual is the recognizable **Dota 2 emblem** — the ragged r
 
 ### Geometry
 
-The path lives in `src/components/dotaLogo.ts` (24 × 24 viewBox, also used by the solid `DotaMark` reference component). `HeroScene` renders it only as a hidden sampling reference in SVG `<defs>`:
+The path lives in `src/components/dotaLogo.ts` (24 × 24 viewBox). `HeroScene` renders it only as a hidden sampling reference in SVG `<defs>`:
 
 1. A jittered grid is tested against the actual SVG fill with `SVGGeometryElement.isPointInFill`, including the lane cutouts.
 2. Boundary points are sampled along the complete path with `getPointAtLength`, so the ragged silhouette and the cutout edges stay defined.

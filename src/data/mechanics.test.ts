@@ -163,6 +163,29 @@ describe('curated mechanical layer', () => {
     }
   });
 
+  it('has no duplicate curated edges, pairs, or combo members', () => {
+    const edgeKeys = MECHANICAL_COUNTERS.map((edge) => `${edge.from}->${edge.to}`);
+    expect(new Set(edgeKeys).size, 'duplicate mechanical counter edge').toBe(edgeKeys.length);
+
+    const pairKeyOf = (a: string, b: string) => [a, b].sort().join(':');
+    const synergyKeys = CURATED_SYNERGIES.map((pair) => {
+      expect(pair.a, 'synergy pair with identical heroes').not.toBe(pair.b);
+      return pairKeyOf(pair.a, pair.b);
+    });
+    expect(new Set(synergyKeys).size, 'duplicate synergy pair').toBe(synergyKeys.length);
+
+    const frictionKeys = FRICTIONS.map((pair) => {
+      expect(pair.a, 'friction pair with identical heroes').not.toBe(pair.b);
+      return pairKeyOf(pair.a, pair.b);
+    });
+    expect(new Set(frictionKeys).size, 'duplicate friction pair').toBe(frictionKeys.length);
+
+    for (const combo of CURATED_COMBOS) {
+      expect(new Set(combo.heroes).size, `duplicate hero in combo ${combo.name}`).toBe(combo.heroes.length);
+      expect(combo.heroes.length, `combo ${combo.name} must involve at least two heroes`).toBeGreaterThanOrEqual(2);
+    }
+  });
+
   it('resolves Clockwerk under the provider slug', () => {
     expect(HERO_BY_SLUG.get('clockwerk')).toBeUndefined();
     expect(HERO_BY_SLUG.get('rattletrap')?.name).toBe('Clockwerk');

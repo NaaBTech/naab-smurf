@@ -5,7 +5,9 @@ import {
   RAP_BAN_TOTAL,
   RAP_ROUNDS,
   buildCmSequence,
+  isDraftMode,
   isPosition,
+  isSide,
   otherSide,
   type CmAction,
   type RapRound,
@@ -97,6 +99,8 @@ const emptyAllPick = (): AllPickState => ({
 });
 
 export function createDraftState(mode: DraftMode = 'captains', firstPick: Side = 'radiant'): DraftState {
+  if (!isDraftMode(mode)) throw new TypeError(`Invalid draft mode: ${mode}`);
+  if (!isSide(firstPick)) throw new TypeError(`Invalid first-pick side: ${firstPick}`);
   return {
     version: 1,
     mode,
@@ -228,12 +232,44 @@ export function rapMaxPerTeam(phase: RapRound): number {
 }
 
 export function commandError(state: DraftState, command: DraftCommand): string | null {
+  // Runtime enum guards: side/mode are compile-time unions, but a cast caller
+  // must not smuggle an invalid value past the domain boundary (getTeam would
+  // otherwise silently treat it as Dire and commit a corrupt log entry).
+  switch (command.type) {
+    case 'pick':
+    case 'ban':
+    case 'remove':
+    case 'replace':
+    case 'assignPosition':
+    case 'fitPositions':
+    case 'setFirstPick':
+      if (!isSide(command.side)) return 'Invalid side.';
+      break;
+    case 'movePick':
+      if (!isSide(command.fromSide) || !isSide(command.toSide)) return 'Invalid side.';
+      break;
+    case 'setMode':
+      if (!isDraftMode(command.mode)) return 'Invalid mode.';
+      break;
+    case 'rapConfig':
+      if (command.userSide !== undefined && !isSide(command.userSide)) return 'Invalid side.';
+      break;
+    default:
+      break;
+  }
   switch (command.type) {
     case 'pick': {
       const hero = HERO_BY_ID.get(command.heroId);
       if (!hero) return 'Unknown hero.';
       if (command.position !== undefined && !isPosition(command.position)) return 'Invalid position.';
       if (unavailableHeroIds(state).has(command.heroId)) return `${hero.name} is already picked or banned.`;
+      // Slot is validated in every mode: an out-of-range slot would corrupt the
+      // fixed five-slot lineup array, and an occupied slot must never be
+      // silently overwritten outside Quick Draft's explicit replace flow.
+      if (command.slot !== undefined) {
+        if (!Number.isInteger(command.slot) || command.slot < 0 || command.slot > 4) return 'Invalid lineup slot.';
+        if (getTeam(state, command.side).picks[command.slot]) return 'That lineup slot is already occupied.';
+      }
       if (state.mode === 'captains') {
         if (!hero.cmEnabled) return `${hero.name} is not available in the Captains Mode pool.`;
         const action = currentCmAction(state);
@@ -244,10 +280,6 @@ export function commandError(state: DraftState, command: DraftCommand): string |
       }
       if (state.mode === 'quick') {
         if (getTeamPicks(state, command.side).length >= 5) return 'That team already has five picks.';
-        if (command.slot !== undefined) {
-          if (!Number.isInteger(command.slot) || command.slot < 0 || command.slot > 4) return 'Invalid lineup slot.';
-          if (getTeam(state, command.side).picks[command.slot]) return 'That lineup slot is already occupied.';
-        }
       }
       if (state.mode === 'allpick') {
         const max = rapMaxPerTeam(state.allPick.phase);
@@ -630,6 +662,10 @@ export function executeCommand(state: DraftState, command: DraftCommand): Comman
         ok: true,
       };
     case 'reset':
+      // Resetting a draft that has nothing beyond firstPick (which reset
+      // preserves) changes nothing; committing would push a duplicate snapshot
+      // and destroy the redo stack.
+      if (!hasResettableContent(state)) return { state, ok: true };
       return {
         state: commit(state, {
           ...createDraftState(state.mode, state.firstPick),
@@ -655,11 +691,21 @@ export function executeCommand(state: DraftState, command: DraftCommand): Comman
       };
     }
     case 'setMode':
+      if (command.mode === state.mode) return { state, ok: true };
       return {
         state: commit(state, createDraftState(command.mode, state.firstPick)),
         ok: true,
       };
-    case 'rapConfig':
+    case 'rapConfig': {
+      // Re-selecting the current phase/side/role is a no-op: committing it
+      // would push a duplicate snapshot and destroy the redo stack.
+      if (
+        (command.phase ?? state.allPick.phase) === state.allPick.phase &&
+        (command.userSide ?? state.allPick.userSide) === state.allPick.userSide &&
+        (command.userPosition ?? state.allPick.userPosition) === state.allPick.userPosition
+      ) {
+        return { state, ok: true };
+      }
       return {
         state: commit(state, {
           ...state,
@@ -672,6 +718,7 @@ export function executeCommand(state: DraftState, command: DraftCommand): Comman
         }),
         ok: true,
       };
+    }
     case 'rapBan':
       return {
         state: commit(state, {
@@ -681,6 +728,7 @@ export function executeCommand(state: DraftState, command: DraftCommand): Comman
         ok: true,
       };
     case 'rapClearBans':
+      if (state.allPick.bans.length === 0) return { state, ok: true };
       return {
         state: commit(state, { ...state, allPick: { ...state.allPick, bans: [] } }),
         ok: true,
@@ -698,8 +746,7 @@ export function exportDraftCore(state: DraftState): DraftCore {
   return snapshot(state);
 }
 
-/** True once the draft holds at least one pick, ban, turn, or log entry beyond a blank board. */
-export function hasDraftContent(state: DraftState): boolean {
+function hasResettableContent(state: DraftState): boolean {
   return (
     state.radiant.picks.some(Boolean) ||
     state.dire.picks.some(Boolean) ||
@@ -707,8 +754,21 @@ export function hasDraftContent(state: DraftState): boolean {
     state.dire.bans.length > 0 ||
     state.allPick.bans.length > 0 ||
     state.cmTurn > 0 ||
-    state.log.length > 0
+    state.log.length > 0 ||
+    state.allPick.phase !== 1 ||
+    state.allPick.userSide !== 'radiant' ||
+    state.allPick.userPosition !== 1
   );
+}
+
+/**
+ * True once the draft holds at least one pick, ban, turn, log entry, or
+ * non-default configuration beyond a blank board. A first-pick choice, RAP
+ * phase, or declared RAP side/role is a real pre-draft decision, so
+ * config-only drafts persist instead of being dropped on reload.
+ */
+export function hasDraftContent(state: DraftState): boolean {
+  return hasResettableContent(state) || state.firstPick !== 'radiant';
 }
 
 /** Validate untrusted share-link data without throwing. */
@@ -722,9 +782,10 @@ export function restoreDraftCore(input: unknown): DraftState | null {
   if (!allPickRaw || ![1, 2, 3].includes(allPickRaw.phase)) return null;
   if (allPickRaw.userSide !== 'radiant' && allPickRaw.userSide !== 'dire') return null;
   if (!isPosition(allPickRaw.userPosition)) return null;
-  const cleanBans = Array.isArray(allPickRaw.bans)
-    ? Array.from(new Set(allPickRaw.bans.filter((id) => HERO_BY_ID.has(id)))).slice(0, RAP_BAN_TOTAL)
-    : [];
+  const cleanBans =
+    raw.mode === 'allpick' && Array.isArray(allPickRaw.bans)
+      ? Array.from(new Set(allPickRaw.bans.filter((id) => HERO_BY_ID.has(id)))).slice(0, RAP_BAN_TOTAL)
+      : [];
   const core: DraftCore = {
     version: 1,
     mode: raw.mode,
@@ -805,14 +866,48 @@ export function restoreDraftCore(input: unknown): DraftState | null {
         team.picks[i] = { heroId: pick.heroId, position };
         seen.add(pick.heroId);
         placed += 1;
+        // Synthesize the log entry for fallback-imported picks: without it the
+        // next ordinary pick would export teams containing these heroes but a
+        // log with only the newest pick, and the following restore would
+        // replay that one-entry log and silently drop the imported lineup.
+        core.log.push({ side, kind: 'pick', heroId: pick.heroId, position });
       }
-      if (core.mode !== 'allpick' && Array.isArray(teamRaw.bans)) {
-        team.bans = Array.from(
-          new Set(teamRaw.bans.filter((id) => HERO_BY_ID.has(id) && !seen.has(id))),
-        ).slice(0, 7);
-        team.bans.forEach((id) => seen.add(id));
-      }
+      // Per-team bans are only legal in Captains Mode, which never reaches this
+      // log-less fallback. Quick Draft has no ban command either, so team bans
+      // in such a payload can only be tampering: drop them (matching the
+      // allPick.bans handling above) instead of letting them block heroes.
     }
+  }
+
+  // Log replay fills slots in log order; the exported team arrays carry the
+  // original slot indices. When both describe the same hero set, restore the
+  // original slot placement so share/reload round-trips are slot-faithful.
+  for (const side of ['radiant', 'dire'] as Side[]) {
+    const teamRaw = side === 'radiant' ? raw.radiant : raw.dire;
+    const rawPicks = (teamRaw as TeamState | undefined)?.picks;
+    if (!Array.isArray(rawPicks) || rawPicks.length === 0) continue;
+    const team = side === 'radiant' ? core.radiant : core.dire;
+    const byHero = new Map<number, DraftPick>();
+    for (const pick of team.picks) if (pick) byHero.set(pick.heroId, pick);
+    const rawHeroIds = rawPicks
+      .map((pick) => (pick && typeof pick === 'object' ? pick.heroId : undefined))
+      .filter((id): id is number => typeof id === 'number' && byHero.has(id));
+    if (rawHeroIds.length !== byHero.size) continue;
+    const reordered: Array<DraftPick | null> = [null, null, null, null, null];
+    rawPicks.forEach((rawPick, index) => {
+      if (index > 4 || !rawPick || typeof rawPick !== 'object') return;
+      const pick = byHero.get(rawPick.heroId);
+      if (pick) {
+        reordered[index] = pick;
+        byHero.delete(rawPick.heroId);
+      }
+    });
+    for (const pick of byHero.values()) {
+      const empty = reordered.findIndex((slot) => slot === null);
+      if (empty === -1) break;
+      reordered[empty] = pick;
+    }
+    team.picks = reordered;
   }
   return fromSnapshot(core);
 }

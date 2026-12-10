@@ -6,7 +6,7 @@ import {
   SYNERGY_INDEX,
   pairKey,
 } from '../data/mechanics';
-import { matchupSample } from './analysis';
+import { matchupSample, mechanicalCountersFor, synergiesFor } from './analysis';
 import type { Hero } from './types';
 
 export type BlitzMode = 'mixed' | 'counters' | 'combos';
@@ -63,10 +63,13 @@ export function blitzPointsForAnswer(streakAfterHit: number): number {
 }
 
 export function nextClockSeconds(currentSeconds: number, correct: boolean): number {
+  const current = Number.isFinite(currentSeconds)
+    ? Math.min(Math.max(currentSeconds, 0), BLITZ_MAX_SECONDS)
+    : 0;
   if (correct) {
-    return Math.min(BLITZ_MAX_SECONDS, currentSeconds + BLITZ_CORRECT_BONUS_SEC);
+    return Math.min(BLITZ_MAX_SECONDS, current + BLITZ_CORRECT_BONUS_SEC);
   }
-  return Math.max(0, currentSeconds - BLITZ_WRONG_PENALTY_SEC);
+  return Math.max(0, current - BLITZ_WRONG_PENALTY_SEC);
 }
 
 const COMBO_MEMBERS = new Map<string, Set<string>>();
@@ -107,6 +110,9 @@ function buildCounterTemplates(): BlitzPromptTemplate[] {
       if (forbiddenIds.has(hero.id)) return false;
       const rec = matchupRecord(hero.id, anchor.id);
       if (rec && rec.games >= 50 && rec.wins / rec.games >= 0.505) return false;
+      // A distractor the analysis engine itself models as a mechanical counter
+      // to the anchor would be a defensible correct answer; never offer one.
+      if (mechanicalCountersFor(hero, [anchor]).length > 0) return false;
       return true;
     });
     if (candidatePool.length < 3) continue;
@@ -173,6 +179,7 @@ function buildCounterTemplates(): BlitzPromptTemplate[] {
         if (forbiddenIds.has(hero.id)) return false;
         const rec = matchupRecord(hero.id, item.anchor.id);
         if (rec && rec.games >= 50 && rec.wins / rec.games >= 0.495) return false;
+        if (mechanicalCountersFor(hero, [item.anchor]).length > 0) return false;
         return true;
       });
       if (candidatePool.length < 3) return;
@@ -220,7 +227,11 @@ function buildComboTemplates(): BlitzPromptTemplate[] {
       }
     }
 
-    const candidatePool = HEROES.filter((hero) => !forbiddenIds.has(hero.id));
+    // Exclude partners the analysis engine models as synergistic with the
+    // anchor so no distractor is a defensible second correct answer.
+    const candidatePool = HEROES.filter(
+      (hero) => !forbiddenIds.has(hero.id) && synergiesFor(hero, [anchor]).length === 0,
+    );
     if (candidatePool.length < 3) return;
 
     templates.push({
@@ -276,14 +287,24 @@ function shuffleWith<T>(items: T[], rng: () => number): T[] {
 export function generateBlitzQuestion(
   mode: BlitzMode,
   seenIds: Set<string>,
-  rng: () => number = Math.random,
+  rngInput: () => number = Math.random,
 ): BlitzQuestion {
+  // Normalize the RNG contract to [0, 1): an injected RNG returning 1 or NaN
+  // must not index out of bounds or inject undefined options.
+  const rng = () => {
+    const value = Number(rngInput());
+    if (!Number.isFinite(value)) return 0;
+    return Math.min(Math.max(value, 0), 1 - Number.EPSILON);
+  };
   const templates =
     mode === 'counters'
       ? COUNTER_TEMPLATES
       : mode === 'combos'
         ? COMBO_TEMPLATES
         : [...COUNTER_TEMPLATES, ...COMBO_TEMPLATES];
+  if (templates.length === 0) {
+    throw new Error(`Draft Blitz has no ${mode} questions in the shipped dataset.`);
+  }
 
   let fresh = templates.filter((item) => !seenIds.has(item.id));
   if (fresh.length === 0) {

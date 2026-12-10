@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -8,7 +8,9 @@ const ROOT = process.cwd();
 const viteEntry = resolve(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
 const DIST_INDEX = resolve(ROOT, 'dist', 'index.html');
 const PREVIEW_HOST = '127.0.0.1';
-const PREVIEW_PORT = Number(process.env.QA_PORT || 4189);
+const requestedPort = Number(process.env.QA_PORT || 4189);
+const PREVIEW_PORT =
+  Number.isInteger(requestedPort) && requestedPort >= 1 && requestedPort <= 65535 ? requestedPort : 4189;
 const ORIGIN = `http://${PREVIEW_HOST}:${PREVIEW_PORT}/draft/`;
 
 const VIEWPORTS = [
@@ -56,7 +58,8 @@ async function waitForHttp(url, timeoutMs = 15000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const res = await fetch(url);
+      // Per-attempt timeout: a silent server must not hang past the deadline.
+      const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return;
     } catch {
       /* server starting */
@@ -120,6 +123,12 @@ async function run() {
   if (!existsSync(DIST_INDEX)) {
     throw new Error('Missing dist/index.html — run "npm run build:draft" first.');
   }
+  // This script previews with --base=/draft/; a root-base dist would fail
+  // confusingly mid-sweep, so assert the draft build up front.
+  const distHtml = await readFile(DIST_INDEX, 'utf8');
+  if (!distHtml.includes('/draft/assets/')) {
+    throw new Error('dist/index.html is not a /draft/ build — run "npm run build:draft" first (this QA preview uses --base=/draft/).');
+  }
 
   const chromePath = resolveChromeBinary();
   if (!chromePath) {
@@ -132,6 +141,53 @@ async function run() {
   let previewProc = null;
   let chromeProc = null;
   let ws = null;
+  let cleanedUp = false;
+
+  const waitForExit = (proc) =>
+    new Promise((resolveExit) => {
+      if (!proc || proc.exitCode !== null) {
+        resolveExit();
+        return;
+      }
+      const timer = setTimeout(resolveExit, 3000);
+      proc.once('exit', () => {
+        clearTimeout(timer);
+        resolveExit();
+      });
+    });
+
+  // Await process exit before removing the profile dir: on Windows a still-
+  // running Chrome holds the profile lock and the preview port stays bound.
+  const cleanup = async () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    try {
+      ws?.close();
+    } catch {
+      /* ignore close errors */
+    }
+    try {
+      chromeProc?.kill();
+    } catch {
+      /* ignore process errors */
+    }
+    try {
+      previewProc?.kill();
+    } catch {
+      /* ignore process errors */
+    }
+    await waitForExit(chromeProc);
+    await waitForExit(previewProc);
+    await rm(profileDir, { recursive: true, force: true }).catch(() => {});
+  };
+  const onSignal = async (signal) => {
+    await cleanup();
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
 
   try {
     previewProc = spawn(
@@ -150,6 +206,33 @@ async function run() {
     );
 
     await waitForHttp(ORIGIN);
+
+    // Root-level files live beside index.html in dist (icons, manifest,
+    // robots). A partial upload that only ships assets/ passes image checks
+    // in the DOM but 404s these — verify every one resolves before booting.
+    const missingRootAssets = [];
+    for (const asset of [
+      'icon-192.png',
+      'icon-512.png',
+      'favicon.ico',
+      'favicon.svg',
+      'og-cover.png',
+      'robots.txt',
+      'site.webmanifest',
+    ]) {
+      // Check the artifact on disk first: vite preview also serves public/,
+      // which would mask a file missing from dist/ — the upload is dist/.
+      if (!existsSync(resolve(ROOT, 'dist', asset))) {
+        missingRootAssets.push(`${asset} (missing from dist/)`);
+        continue;
+      }
+      try {
+        const res = await fetch(`${ORIGIN}${asset}`, { signal: AbortSignal.timeout(5000) });
+        if (!res.ok) missingRootAssets.push(`${asset} (HTTP ${res.status})`);
+      } catch (error) {
+        missingRootAssets.push(`${asset} (${error.message})`);
+      }
+    }
 
     const chromeArgs = [
       '--headless=new',
@@ -178,7 +261,11 @@ async function run() {
       });
     });
 
-    const targets = await (await fetch(`${wsUrl.replace(/^ws:/, 'http:').split('/devtools/')[0]}/json`)).json();
+    const targets = await (
+      await fetch(`${wsUrl.replace(/^ws:/, 'http:').split('/devtools/')[0]}/json`, {
+        signal: AbortSignal.timeout(5000),
+      })
+    ).json();
     const pageTarget = targets.find((item) => item.type === 'page') ?? targets[0];
     if (!pageTarget?.webSocketDebuggerUrl) {
       throw new Error('Unable to attach to Chrome page target.');
@@ -212,10 +299,34 @@ async function run() {
       }
     });
 
+    // Reject every in-flight CDP call when the socket dies; otherwise a
+    // crashed Chrome hangs the sweep until the outer CI timeout.
+    const rejectPending = () => {
+      for (const entry of pending.values()) {
+        entry.reject(new Error('Chrome DevTools connection closed'));
+      }
+      pending.clear();
+    };
+    ws.addEventListener('close', rejectPending);
+    ws.addEventListener('error', rejectPending);
+
     const send = (method, params = {}) => {
       const id = nextId++;
       return new Promise((res, rej) => {
-        pending.set(id, { resolve: res, reject: rej });
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          rej(new Error(`CDP ${method} timed out after 15000ms`));
+        }, 15000);
+        pending.set(id, {
+          resolve: (value) => {
+            clearTimeout(timer);
+            res(value);
+          },
+          reject: (error) => {
+            clearTimeout(timer);
+            rej(error);
+          },
+        });
         ws.send(JSON.stringify({ id, method, params }));
       });
     };
@@ -246,6 +357,9 @@ async function run() {
 
     const desktopOffsets = {};
     const failures = [];
+    for (const missing of missingRootAssets) {
+      failures.push(`root asset missing from dist: ${missing} — rebuild and upload the full dist contents`);
+    }
     let checks = 0;
 
     for (const [width, height] of VIEWPORTS) {
@@ -339,22 +453,7 @@ async function run() {
       process.exitCode = 1;
     }
   } finally {
-    try {
-      ws?.close();
-    } catch {
-      /* ignore close errors */
-    }
-    try {
-      chromeProc?.kill();
-    } catch {
-      /* ignore process errors */
-    }
-    try {
-      previewProc?.kill();
-    } catch {
-      /* ignore process errors */
-    }
-    await rm(profileDir, { recursive: true, force: true }).catch(() => {});
+    await cleanup();
   }
 }
 

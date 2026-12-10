@@ -3,7 +3,7 @@
  * Transform the cached OpenDota material into the compact, versioned dataset
  * consumed by the static application.
  */
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 
 const ROOT = process.cwd();
@@ -16,6 +16,25 @@ const GAME_PATCH = process.env.DOTA_GAME_PATCH || '7.42a';
 // done locally on the 25th. Keep the release date and the review date separate.
 const GAME_PATCH_RELEASED = '2026-11-24';
 const GAME_PATCH_VERIFIED = process.env.DOTA_PATCH_VERIFIED_AT || '2026-11-25';
+
+/** Write via a temp sibling + rename so an interrupted build never leaves a truncated generated JSON behind. */
+async function writeFileAtomic(file, data) {
+  const tmp = `${file}.tmp-${process.pid}`;
+  await writeFile(tmp, data);
+  await rename(tmp, file);
+}
+
+/**
+ * Basename of a remote image path, or null when unsafe. Both separators are
+ * honored so a Windows backslash segment cannot traverse out of public/.
+ * (fetch-data.mjs applies the same rule when downloading.)
+ */
+function safeImageFilename(rawPath) {
+  if (typeof rawPath !== 'string') return null;
+  const name = rawPath.split('?')[0].split(/[\\/]/).pop() ?? '';
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || name.includes('..')) return null;
+  return name;
+}
 
 await mkdir(OUT, { recursive: true });
 const raw = JSON.parse(await readFile(path.join(CACHE, 'raw.json'), 'utf8'));
@@ -42,6 +61,11 @@ const displayAbilities = (heroKey) => {
 const heroes = raw.heroes
   .map((hero) => {
     const slug = slugOf(hero);
+    const portrait = safeImageFilename(hero.img);
+    const icon = safeImageFilename(hero.icon);
+    if (!portrait || !icon) {
+      throw new Error(`Refusing unsafe hero image path for ${hero.localized_name}: img=${hero.img} icon=${hero.icon}`);
+    }
     return {
       id: hero.id,
       slug,
@@ -50,8 +74,8 @@ const heroes = raw.heroes
       attack: hero.attack_type,
       roles: hero.roles || [],
       cmEnabled: Boolean(hero.cm_enabled),
-      portrait: `heroes/${hero.img.split('?')[0].split('/').pop()}`,
-      icon: `heroes/icons/${hero.icon.split('?')[0].split('/').pop()}`,
+      portrait: `heroes/${portrait}`,
+      icon: `heroes/icons/${icon}`,
       aliases: Array.from(new Set([...(hero.aliases || []), slug.replace(/_/g, ' ')])),
       abilities: displayAbilities(hero.name),
     };
@@ -164,10 +188,10 @@ const dataset = {
     'Match statistics: OpenDota (open source Dota 2 data platform). Hero names and imagery: Valve Corporation. NaaB Smurf is an independent fan tool, not affiliated with or endorsed by Valve.',
 };
 
-await writeFile(path.join(OUT, 'heroes.json'), JSON.stringify(heroes));
-await writeFile(path.join(OUT, 'matchups.json'), JSON.stringify(matchups));
-await writeFile(path.join(OUT, 'meta.json'), JSON.stringify(meta));
-await writeFile(path.join(OUT, 'dataset.json'), JSON.stringify(dataset, null, 2));
+await writeFileAtomic(path.join(OUT, 'heroes.json'), JSON.stringify(heroes));
+await writeFileAtomic(path.join(OUT, 'matchups.json'), JSON.stringify(matchups));
+await writeFileAtomic(path.join(OUT, 'meta.json'), JSON.stringify(meta));
+await writeFileAtomic(path.join(OUT, 'dataset.json'), JSON.stringify(dataset, null, 2));
 
 if (raw.abilityImages) {
   const norm = (value) =>
@@ -180,11 +204,11 @@ if (raw.abilityImages) {
   for (const [key, imgPath] of Object.entries(raw.abilityImages)) {
     const dname = abilityNames[key];
     if (!dname || !imgPath) continue;
-    const filename = String(imgPath).split('?')[0].split('/').pop();
+    const filename = safeImageFilename(String(imgPath));
     if (!filename) continue;
     abilityIndex[norm(dname)] = { name: dname, icon: `abilities/${filename}` };
   }
-  await writeFile(path.join(OUT, 'abilities.json'), JSON.stringify(abilityIndex));
+  await writeFileAtomic(path.join(OUT, 'abilities.json'), JSON.stringify(abilityIndex));
 }
 
 console.log(`Generated ${heroes.length} heroes, ${pairs} directional matchup rows, ${totalGames.toLocaleString()} matchup games.`);

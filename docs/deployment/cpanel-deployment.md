@@ -6,7 +6,7 @@ The production artifact is a static `dist/` folder. It needs no Node.js process,
 
 ## 1. Build locally
 
-Requirements: Node.js 20+ and npm.
+Requirements: Node.js `^20.19.0 || >=22.12.0` (the Vite 8 floor, also enforced by `engines` in `package.json`) and npm.
 
 ```bash
 npm ci
@@ -36,12 +36,15 @@ dist/
   index.html
   assets/index-<hash>.js
   assets/index-<hash>.css
-  assets/LabPage-<hash>.js
-  assets/LabPage-<hash>.css
+  assets/LabShell-<hash>.js/css   (Draft Lab, lazy)
+  assets/MetaPage-<hash>.js      (Meta Snapshot, lazy)
+  assets/BlitzPage-<hash>.js     (Draft Blitz, lazy)
+  assets/data-<hash>.js          (roster/matchup/ability chunks)
   assets/inter-latin-<hash>.woff2
   assets/space-grotesk-latin-<hash>.woff2
   heroes/*.png
   heroes/icons/*.png
+  abilities/*.png
   favicon.svg
   og-cover.png          (1200x630 social preview card)
 ```
@@ -71,7 +74,7 @@ Access the site at the **trailing-slash URL**. At `https://example.com/draft-lab
 2. In cPanel → File Manager, open the target folder (for example `public_html/draft-lab`).
 3. Upload the zip and extract it there.
 4. Delete the zip from the web root.
-5. Confirm `index.html`, `assets/`, `heroes/` and `favicon.svg` are directly in the target folder.
+5. Confirm `index.html`, `assets/`, `heroes/`, `abilities/`, `favicon.svg`, `favicon.ico`, `icon-192.png`, `icon-512.png`, `og-cover.png`, `robots.txt` and `site.webmanifest` are directly in the target folder. A missing `icon-192.png` shows up as `GET /draft/icon-192.png` 404 (apple-touch-icon), even though the app boots.
 
 ### FTP/SFTP
 
@@ -93,30 +96,7 @@ Typical shared-host settings:
 - Files: `644`
 - `index.html`: `644`
 
-Apache usually serves `.js`, `.css`, `.svg`, `.woff2` and `.png` correctly. If a host serves `.woff2` as `application/octet-stream` or refuses `.js` as `text/plain`, add a small `.htaccess` in the app folder:
-
-```apache
-# MIME types for the static Draft Lab
-AddType application/javascript .js
-AddType text/css .css
-AddType image/svg+xml .svg
-AddType font/woff2 .woff2
-AddType image/png .png
-
-DirectoryIndex index.html
-
-# Clean history routes: /draft/lab must return the app shell.
-<IfModule mod_rewrite.c>
-  RewriteEngine On
-  RewriteBase /draft/
-  RewriteCond %{REQUEST_FILENAME} -f [OR]
-  RewriteCond %{REQUEST_FILENAME} -d
-  RewriteRule ^ - [L]
-  RewriteRule . index.html [L]
-</IfModule>
-```
-
-The app uses **history routing** (`/draft/`, `/draft/lab`), so the rewrite block is required: it returns `index.html` for client routes while letting real files (`assets/`, `heroes/`) through. The build already ships this file as `.htaccess`; edit it only if you changed the folder, and adjust `RewriteBase` to match. Keep every rule inside the app directory — do not add app rules to the WordPress root `.htaccess`.
+Apache usually serves `.js`, `.css`, `.svg`, `.woff2` and `.png` correctly. The build ships a complete `.htaccess` (MIME types, history-routing fallback, security headers, cache rules, and real 404s for missing file-like requests) — always upload it as-is and never recreate it from a snippet in documentation, which would drift. The build rewrites `RewriteBase` to the build base automatically, so do not hand-edit it either. Keep every rule inside the app directory — do not add app rules to the WordPress root `.htaccess`. The host must honour `.htaccess` with at least `AllowOverride` covering `Options` and `Rewrite`; a restrictive value fails the whole directory with a 500.
 
 If the host forces HTTPS or a trailing slash at the parent level, verify the app URL after upload rather than assuming.
 
@@ -124,29 +104,9 @@ If the host forces HTTPS or a trailing slash at the parent level, verify the app
 
 Hashed JS/CSS/font files can be cached aggressively. `index.html` must not be cached, or users will keep loading an old app shell after a deploy.
 
-Inside the app folder, a conservative `.htaccess`:
+The shipped `.htaccess` already implements this: `index.html` revalidates immediately, the webmanifest/metadata cache for an hour, hashed JS/CSS/fonts for a year, and unhashed brand/hero images for a week. Do not add a second cache block of your own — two mechanisms speaking for the same response risk duplicate `Cache-Control` headers.
 
-```apache
-<IfModule mod_headers.c>
-  <FilesMatch "index\.html$">
-    Header set Cache-Control "no-cache, no-store, must-revalidate"
-    Header set Pragma "no-cache"
-    Header set Expires "0"
-  </FilesMatch>
-
-  <FilesMatch "\.(js|css|woff2)$">
-    Header set Cache-Control "public, max-age=31536000, immutable"
-  </FilesMatch>
-
-  <FilesMatch "\.(png|svg)$">
-    Header set Cache-Control "public, max-age=604800"
-  </FilesMatch>
-</IfModule>
-```
-
-Hashed JS/CSS can use one year because a new build changes the filename. Hero images have stable names, so use a shorter cache (e.g. one week) or purge the host cache after a dataset refresh. `index.html` must revalidate.
-
-The build now emits two JS chunks and two CSS files. `LabPage-*.js` and `LabPage-*.css` are loaded only when the user opens the Draft Lab. If they are missing, the homepage still loads but the lab route will fail; upload the entire `assets/` folder, not just `index-*`.
+Route chunks (`LabShell-*`, `MetaPage-*`, `BlitzPage-*`, `data-*`) are loaded lazily per route. If they are missing, the homepage still loads but the lab route will fail; upload the entire `assets/` folder, not just `index-*`.
 
 Enable gzip/brotli in cPanel if available. The JS is the largest asset; compression is material. Check the host's "Optimize Website" or "Compression" tool.
 
@@ -171,7 +131,7 @@ After upload, in a private/incognito window:
 - [ ] Hero portraits appear in the picker (not broken images).
 - [ ] Open the Draft Lab; the URL is `/draft-lab/lab` (clean path, no hash), Quick Draft is selected, and a hero can be banned.
 - [ ] Refresh on `/draft-lab/lab` — it must reopen the lab, not 404 and not bounce to the homepage.
-- [ ] Confirm `LabPage-*.js` and `LabPage-*.css` return 200 in the Network tab when the lab opens (the lazy route must resolve under the subdirectory).
+- [ ] Confirm `LabShell-*.js` and `LabShell-*.css` return 200 in the Network tab when the lab opens (the lazy route must resolve under the subdirectory).
 - [ ] Undo and Redo work.
 - [ ] Build a quick 5v5 and confirm composition/analysis renders.
 - [ ] Click Share, copy the link, open it in a new tab, and confirm the draft restores.
@@ -179,7 +139,7 @@ After upload, in a private/incognito window:
 - [ ] Test at mobile width (board / heroes / analysis tabs).
 - [ ] With OS reduced-motion enabled, the hero is static and CTAs remain usable.
 - [ ] Check the Network tab: HTML is `text/html`, CSS `text/css`, JS `application/javascript` (or `text/javascript`), fonts `font/woff2`, images `image/png`.
-- [ ] Check the footer/data dialog show game version **7.42a**, dataset `naab-2026.11.23`, statistical patch **7.42 rolling**, the 2026-11-23 retrieval date and the non-affiliation notice.
+- [ ] Check the footer/data dialog show game version **7.42a**, dataset `naab-2026.12.04`, statistical patch **7.42 rolling**, the 2026-12-04 retrieval date and the non-affiliation notice.
 - [ ] Confirm the data dialog states that OpenDota matchups are rolling and not patch-isolated; there should be no claim of a 7.42a-only win rate.
 
 Screenshots or a live check should be recorded; a successful upload alone is not proof that all assets resolve.

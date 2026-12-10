@@ -85,6 +85,16 @@ function wilson(wins: number, games: number, z = 1.96): [number, number] {
 export function matchupSample(heroId: number, opponentId: number): MatchupSample | null {
   const record = matchupRecord(heroId, opponentId);
   if (!record || record.games < 5) return null;
+  // Defensive sanity: a corrupt record (wins > games, non-finite) would make
+  // the Wilson radicand negative and poison every downstream percentage.
+  if (
+    !Number.isFinite(record.wins) ||
+    !Number.isFinite(record.games) ||
+    record.wins < 0 ||
+    record.wins > record.games
+  ) {
+    return null;
+  }
   // Empirical-Bayes style shrinkage toward an even matchup. This is a
   // deliberately conservative prior because OpenDota's pairwise window is
   // small and the provider does not publish its exact sampling window.
@@ -123,6 +133,19 @@ function traitFor(hero: Hero, key: Capability) {
   const profile = heroProfile(hero);
   return profile.traits
     .filter((trait) => trait.key === key)
+    .sort((a, b) => b.strength - a.strength)[0];
+}
+
+/**
+ * Strongest trait for a key that actually names its ability. Rules that cite
+ * an ability must use this: the strongest trait overall may be unnamed while
+ * a weaker named trait exists, and picking the unnamed one would silently
+ * drop the rule.
+ */
+function traitForNamed(hero: Hero, key: Capability) {
+  const profile = heroProfile(hero);
+  return profile.traits
+    .filter((trait) => trait.key === key && trait.ability)
     .sort((a, b) => b.strength - a.strength)[0];
 }
 
@@ -169,7 +192,7 @@ export function mechanicalCountersFor(hero: Hero, enemies: Hero[]): CounterEvide
     }
     let best: { priority: number; strength: number; ability: string; text: string } | null = null;
     for (const rule of RULE_COUNTERS) {
-      const trait = traitFor(hero, rule.trait);
+      const trait = traitForNamed(hero, rule.trait);
       if (!trait?.ability || !hasVulnerability(enemy, rule.vulnerability)) continue;
       const priority = trait.strength * 2 + rule.strength;
       if (!best || priority > best.priority) {
@@ -204,7 +227,12 @@ export function countersAgainst(hero: Hero, enemies: Hero[]): CounterEvidence[] 
       if (Math.abs(edge) >= 1.2 || sample.games >= 30) {
         evidence.push({
           kind: 'statistical',
-          label: edge >= 0 ? `Favourable sample vs ${enemy.name}` : `Unfavourable sample vs ${enemy.name}`,
+          label:
+            edge > 0
+              ? `Favourable sample vs ${enemy.name}`
+              : edge < 0
+                ? `Unfavourable sample vs ${enemy.name}`
+                : `Even sample vs ${enemy.name}`,
           detail: `${round1(sample.rate * 100)}% over ${sample.games.toLocaleString()} games; 95% CI ${round1(sample.low * 100)}–${round1(sample.high * 100)}%. Shrunk estimate: ${round1(sample.smoothed * 100)}%.`,
           edge,
           confidence: sample.confidence,
@@ -283,7 +311,7 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
     }
     let best: { priority: number; strength: number; label: string; detail: string; ability: string } | null = null;
     for (const rule of MODELED_SYNERGIES) {
-      const forwardOwn = traitFor(hero, rule.a);
+      const forwardOwn = traitForNamed(hero, rule.a);
       const forwardPartner = traitFor(ally, rule.b);
       const forwardPriority = forwardOwn ? forwardOwn.strength * 2 + rule.strength : 0;
       if (forwardOwn?.ability && forwardPartner && (!best || forwardPriority > best.priority)) {
@@ -295,7 +323,7 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
           ability: forwardOwn.ability,
         };
       }
-      const reverseOwn = traitFor(ally, rule.a);
+      const reverseOwn = traitForNamed(ally, rule.a);
       const reversePartner = traitFor(hero, rule.b);
       const reversePriority = reverseOwn ? reverseOwn.strength * 2 + rule.strength : 0;
       if (reverseOwn?.ability && reversePartner && (!best || reversePriority > best.priority)) {
@@ -310,7 +338,7 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
     }
     // Saving a greedy or easily-kited ally is a real team-building concern,
     // even when the save itself is not a damage combo.
-    const ownSave = traitFor(hero, 'save');
+    const ownSave = traitForNamed(hero, 'save');
     if (ownSave?.ability && (hasVulnerability(ally, 'greedyTiming') || hasVulnerability(ally, 'kitable'))) {
       const priority = ownSave.strength * 2 + 2;
       if (!best || priority >= best.priority) {
@@ -323,7 +351,7 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
         };
       }
     }
-    const allySave = traitFor(ally, 'save');
+    const allySave = traitForNamed(ally, 'save');
     if (allySave?.ability && (hasVulnerability(hero, 'greedyTiming') || hasVulnerability(hero, 'kitable'))) {
       const priority = allySave.strength * 2 + 2;
       if (!best || priority >= best.priority) {
@@ -349,30 +377,45 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
   return out.sort((a, b) => b.edge - a.edge).slice(0, 4);
 }
 
+function comboEvidence(combo: (typeof CURATED_COMBOS)[number]): SynergyEvidence {
+  return {
+    kind: 'curated',
+    label: combo.name,
+    detail: combo.detail,
+    edge: 5,
+    ability: combo.abilities.join(' · '),
+    execution: combo.execution,
+    risk: combo.risk,
+    combo: combo.heroes.map((slug) => HEROES.find((hero) => hero.slug === slug)?.name ?? slug).join(' + '),
+  };
+}
+
 export function combosFor(heroes: Hero[]): SynergyEvidence[] {
   const present = new Set(heroes.map((hero) => hero.slug));
   const out: SynergyEvidence[] = [];
   for (const combo of CURATED_COMBOS) {
     if (combo.heroes.every((slug) => present.has(slug))) {
-      out.push({
-        kind: 'curated',
-        label: combo.name,
-        detail: combo.detail,
-        edge: 5,
-        ability: combo.abilities.join(' · '),
-        execution: combo.execution,
-        risk: combo.risk,
-        combo: combo.heroes.map((slug) => HEROES.find((hero) => hero.slug === slug)?.name ?? slug).join(' + '),
-      });
+      out.push(comboEvidence(combo));
     }
   }
   return out;
 }
 
 export function combosForCandidate(candidate: Hero, allies: Hero[]): SynergyEvidence[] {
-  // Any combo completed by the candidate is relevant; existing ally-only
-  // combos are also useful context, so no fragile name-substring filtering.
-  return combosFor([...allies, candidate]);
+  // Only combos the candidate actually completes count as candidate synergy.
+  // Ally-only combos are team context (shown by team analysis), but crediting
+  // them to every candidate inflates each score and can displace a genuine
+  // candidate synergy from the top-3 scoring slots.
+  const allySlugs = new Set(allies.map((hero) => hero.slug));
+  const out: SynergyEvidence[] = [];
+  for (const combo of CURATED_COMBOS) {
+    if (!combo.heroes.includes(candidate.slug)) continue;
+    if (combo.heroes.every((slug) => allySlugs.has(slug))) continue;
+    if (combo.heroes.every((slug) => allySlugs.has(slug) || slug === candidate.slug)) {
+      out.push(comboEvidence(combo));
+    }
+  }
+  return out;
 }
 
 export interface DimensionDef {
@@ -497,6 +540,9 @@ export function compositionFor(heroes: Hero[], side: Side, positioned: Array<{ h
 
   const identities: string[] = [];
   for (const dimension of dimensions) {
+    // A one-hero lineup trivially scores 100 on damage balance; that is not
+    // a "strong balance" identity (same >=3 guard as the heavy profiles).
+    if (dimension.key === 'damageBalance' && heroes.length < 3) continue;
     if (dimension.value >= 70) identities.push(`Strong ${dimension.label.toLowerCase()}`);
     if (dimension.value <= 30) identities.push(`Weak ${dimension.label.toLowerCase()}`);
   }
@@ -504,6 +550,28 @@ export function compositionFor(heroes: Hero[], side: Side, positioned: Array<{ h
   if (magicalShare >= 0.7 && heroes.length >= 3) identities.push('Magical-heavy damage profile');
 
   const antiSynergy = analyzeAntiSynergy(heroes, positioned);
+  // Exported shares are a true partition of the lineup (raw hero counts,
+  // largest-remainder rounded to sum to exactly 100). The effective shares
+  // above (mixed heroes counting half/half) stay internal for balance scoring;
+  // reporting them alongside the raw mixed share summed past 100%.
+  const rawShares = (
+    [
+      ['physical', physical],
+      ['magical', magical],
+      ['mixed', mixed],
+    ] as const
+  ).map(([key, count]) => {
+    const exact = heroes.length === 0 ? 0 : (count / total) * 100;
+    return { key, value: Math.floor(exact), fraction: exact - Math.floor(exact) };
+  });
+  let remainder = heroes.length === 0 ? 0 : 100 - rawShares.reduce((sum, entry) => sum + entry.value, 0);
+  const damageMix = { physical: 0, magical: 0, mixed: 0 } as Record<'physical' | 'magical' | 'mixed', number>;
+  for (const entry of rawShares) damageMix[entry.key] = entry.value;
+  for (const entry of [...rawShares].sort((a, b) => b.fraction - a.fraction)) {
+    if (remainder <= 0) break;
+    damageMix[entry.key] += 1;
+    remainder -= 1;
+  }
   return {
     side,
     heroes,
@@ -511,11 +579,7 @@ export function compositionFor(heroes: Hero[], side: Side, positioned: Array<{ h
     identities: Array.from(new Set(identities)).slice(0, 8),
     needs,
     antiSynergy,
-    damageMix: {
-      physical: Math.round(physicalShare * 100),
-      magical: Math.round(magicalShare * 100),
-      mixed: Math.round((mixed / total) * 100),
-    },
+    damageMix,
   };
 }
 
@@ -526,7 +590,11 @@ function joinNames(heroes: Hero[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-export function analyzeAntiSynergy(
+const SEVERITY_RANK: Record<AntiSynergyFinding['severity'], number> = { high: 3, medium: 2, low: 1 };
+
+/** Full finding list, unsliced. Candidate evaluation compares against this so
+ * the display top-7 slice can neither hide a new finding nor invent one. */
+function analyzeAntiSynergyAll(
   heroes: Hero[],
   positioned: Array<{ hero: Hero; position: Position }> = [],
 ): AntiSynergyFinding[] {
@@ -641,8 +709,15 @@ export function analyzeAntiSynergy(
     }
   }
 
-  const severityRank = { high: 3, medium: 2, low: 1 } as const;
-  return findings.sort((a, b) => severityRank[b.severity] - severityRank[a.severity]).slice(0, 7);
+  return findings.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
+}
+
+/** Display list: the seven most severe findings. */
+export function analyzeAntiSynergy(
+  heroes: Hero[],
+  positioned: Array<{ hero: Hero; position: Position }> = [],
+): AntiSynergyFinding[] {
+  return analyzeAntiSynergyAll(heroes, positioned).slice(0, 7);
 }
 
 function teamWithPositions(picks: Array<{ heroId: number; position: Position }>): Array<{ hero: Hero; position: Position }> {
@@ -771,7 +846,9 @@ function laneScoreFor(own: Hero[], enemy: Hero[]): LaneResult | null {
   }
   score = clamp(score, 5, 95);
   const label = score >= 62 ? 'Favourable' : score >= 54 ? 'Slight edge' : score >= 46 ? 'Even' : score >= 38 ? 'Slight deficit' : 'Difficult';
-  const abilityNote = [...own, ...enemy]
+  // Only the side's own tools belong in its outlook; an enemy ability cited
+  // here would read as if this lane owned it.
+  const abilityNote = own
     .flatMap((hero) => heroProfile(hero).traits)
     .find((trait) => trait.ability && (trait.key === 'lanePresence' || trait.key === 'sustain' || trait.key === 'reliableDisable'));
   if (abilityNote?.ability) notes.push(`Lane tools include ${abilityNote.ability}.`);
@@ -845,7 +922,8 @@ export interface CandidateEvaluation {
 
 interface EvaluationPool {
   dimensions: CompositionScore[];
-  antiLabels: Set<string>;
+  /** Worst severity rank per existing anti-synergy label among the allies. */
+  antiSeverityByLabel: Map<string, number>;
 }
 
 function evaluateCandidate(
@@ -902,12 +980,16 @@ function evaluateCandidate(
   synergyPoints = clamp(synergyPoints, 0, 14);
 
   const rolePoints = role.score * 1.1;
+  // The score term and the displayed reason weight are the same number: an
+  // off-role pick contributes rolePoints - 5 (negative for tertiary flexes),
+  // rather than adding rolePoints to the score while claiming a penalty.
+  const roleScoreTerm = role.isNatural ? rolePoints : rolePoints - 5;
   reasons.push({
     kind: 'role',
     text: role.isNatural
       ? `Natural ${POSITION_LABELS[position]} fit; the hero is comfortable in this role.`
       : `Off-role ${POSITION_LABELS[position]} pick; primary positions are ${role.preferred.map((pos) => `P${pos}`).join(', ') || 'unlisted'}.`,
-    weight: role.isNatural ? rolePoints : rolePoints - 5,
+    weight: roleScoreTerm,
     evidence: 'modelled',
   });
 
@@ -935,21 +1017,35 @@ function evaluateCandidate(
     });
   }
 
-  const nextAnti = analyzeAntiSynergy([...allies, candidate], [...allyPositions, { hero: candidate, position }]);
-  const antiDelta = nextAnti.length - pool.antiLabels.size;
-  const newFindings = nextAnti.filter((finding) => !pool.antiLabels.has(finding.label));
+  const nextAnti = analyzeAntiSynergyAll([...allies, candidate], [...allyPositions, { hero: candidate, position }]);
+  // Charge only the severity increase: a label the allies already carry at a
+  // lower severity (e.g. greedy overlap medium -> high when the candidate is
+  // the third greedy hero) must still penalize the escalation, not vanish.
+  const penaltyForRank = (rank: number) => (rank >= 3 ? 5 : rank === 2 ? 3 : rank === 1 ? 1.5 : 0);
+  const worstByLabel = new Map<string, AntiSynergyFinding>();
+  for (const finding of nextAnti) {
+    const existing = worstByLabel.get(finding.label);
+    if (!existing || SEVERITY_RANK[finding.severity] > SEVERITY_RANK[existing.severity]) {
+      worstByLabel.set(finding.label, finding);
+    }
+  }
   let antiPenalty = 0;
-  for (const finding of newFindings) {
-    const penalty = finding.severity === 'high' ? 5 : finding.severity === 'medium' ? 3 : 1.5;
+  let escalatedCount = 0;
+  for (const finding of worstByLabel.values()) {
+    const rank = SEVERITY_RANK[finding.severity];
+    const previousRank = pool.antiSeverityByLabel.get(finding.label) ?? 0;
+    if (rank <= previousRank) continue;
+    const penalty = penaltyForRank(rank) - penaltyForRank(previousRank);
     antiPenalty += penalty;
+    escalatedCount += 1;
     reasons.push({
       kind: 'antiSynergy',
-      text: `${finding.label}: ${finding.detail}`,
+      text: previousRank > 0 ? `Escalated: ${finding.label}: ${finding.detail}` : `${finding.label}: ${finding.detail}`,
       weight: -penalty,
       evidence: 'modelled',
     });
   }
-  if (antiDelta > 0) antiPenalty += 1;
+  if (escalatedCount > 0) antiPenalty += 1;
   antiPenalty = clamp(antiPenalty, 0, 12);
 
   const contextPenalty = context.rank !== 'all' ? 1.2 : 0;
@@ -957,22 +1053,24 @@ function evaluateCandidate(
     reasons.push({
       kind: 'data',
       text: 'Bracket filter selected, but the shipped matchup sample is all-ranks; this recommendation is not bracket-specific.',
-      weight: 0,
+      weight: -contextPenalty,
       evidence: 'statistical',
       confidence: 'limited',
     });
   }
+  const patchPenalty = context.patch !== DATASET.gamePatch ? 2 : 0;
   if (context.patch !== DATASET.gamePatch) {
     reasons.push({
       kind: 'data',
       text: `Curated mechanics and draft rules are verified for ${DATASET.gamePatch}; you are analysing ${context.patch}. Treat patch-sensitive interactions as unverified. The matchup sample is rolling across patches, not patch-isolated.`,
-      weight: -2,
+      weight: -patchPenalty,
       evidence: 'curated',
       confidence: 'limited',
     });
   }
 
-  let score = 50 + counterPoints + synergyPoints + rolePoints + clamp(composition.points, 0, 14) + lanePoints + metaPoints - antiPenalty - contextPenalty;
+  let score =
+    50 + counterPoints + synergyPoints + roleScoreTerm + clamp(composition.points, 0, 14) + lanePoints + metaPoints - antiPenalty - contextPenalty - patchPenalty;
   if (enemies.length === 0) {
     // Blind-phase recommendations should not look like matchup reads.
     score = clamp(score, 35, 85);
@@ -1073,9 +1171,14 @@ export function rankCandidates(
     (hero) => !blocked.has(hero.id) && (state.mode !== 'captains' || hero.cmEnabled),
   );
   const positions = teamPositions(state, side);
+  const antiSeverityByLabel = new Map<string, number>();
+  for (const finding of analyzeAntiSynergyAll(allies, positions)) {
+    const rank = SEVERITY_RANK[finding.severity];
+    antiSeverityByLabel.set(finding.label, Math.max(antiSeverityByLabel.get(finding.label) ?? 0, rank));
+  }
   const pool: EvaluationPool = {
     dimensions: dimensionsFor(allies),
-    antiLabels: new Set(analyzeAntiSynergy(allies, positions).map((finding) => finding.label)),
+    antiSeverityByLabel,
   };
   const evaluations = candidates.map((candidate) => {
     const targetPosition =
@@ -1249,7 +1352,7 @@ export function draftAdvantage(state: DraftState, _context: AnalysisContext = DE
   const radiantHeroes = teamHeroes(state, 'radiant');
   const direHeroes = teamHeroes(state, 'dire');
   const complete = radiantHeroes.length === 5 && direHeroes.length === 5;
-  const indexFor = (heroes: Hero[]): number => {
+  const indexFor = (heroes: Hero[], enemies: Hero[]): number => {
     if (heroes.length === 0) return 50;
     const comp = dimensionsFor(heroes);
     const keys = ['initiation', 'disable', 'save', 'teamfight', 'waveClear', 'frontline', 'sustain', 'scaling'];
@@ -1261,19 +1364,30 @@ export function draftAdvantage(state: DraftState, _context: AnalysisContext = DE
       heroes.length < 5
         ? clamp(50 + compAvg - 50 * Math.pow(heroes.length / 5, 0.55), 0, 100)
         : compAvg;
-    let matchupPoints = 0;
-    let matchupCount = 0;
+    // Statistical and mechanical edges are averaged over the same denominator
+    // (the number of compared pairs). Dividing mechanical points by only the
+    // sampled-pair count inflated sparse-stat matchups by pairs/sampledPairs.
+    let statPoints = 0;
+    let mechanicalPoints = 0;
+    let pairCount = 0;
     for (const hero of heroes) {
-      for (const enemy of heroes === radiantHeroes ? direHeroes : radiantHeroes) {
+      for (const enemy of enemies) {
+        pairCount += 1;
         const sample = matchupSample(hero.id, enemy.id);
         if (sample) {
-          matchupPoints += sample.delta * 100 * CONFIDENCE_WEIGHT[sample.confidence];
-          matchupCount += 1;
+          statPoints += sample.delta * 100 * CONFIDENCE_WEIGHT[sample.confidence];
         }
-        matchupPoints += mechanicalCountersFor(hero, [enemy]).reduce((sum, evidence) => sum + evidence.edge * 0.5, 0);
+        mechanicalPoints += mechanicalCountersFor(hero, [enemy]).reduce(
+          (sum, evidence) => sum + evidence.edge * 0.5,
+          0,
+        );
       }
     }
-    const matchupIndex = clamp(50 + (matchupCount > 0 ? (matchupPoints / Math.max(1, matchupCount)) * 0.8 : matchupPoints * 0.15), 0, 100);
+    const matchupIndex = clamp(
+      50 + (pairCount > 0 ? ((statPoints + mechanicalPoints) / pairCount) * 0.8 : 0),
+      0,
+      100,
+    );
     let synergyPoints = 0;
     let synergyPairs = 0;
     for (let i = 0; i < heroes.length; i += 1) {
@@ -1284,10 +1398,15 @@ export function draftAdvantage(state: DraftState, _context: AnalysisContext = DE
       }
     }
     const synergyIndex = clamp(50 + (synergyPairs > 0 ? synergyPoints / synergyPairs : 0) * 1.8, 0, 100);
-    return Math.round(compScore * 0.45 + matchupIndex * 0.35 + synergyIndex * 0.2);
+    const rawIndex = compScore * 0.45 + matchupIndex * 0.35 + synergyIndex * 0.2;
+    // Against an empty 0-hero opponent, a partial lineup must never score below
+    // the empty side on coverage alone (e.g. a solo low-coverage carry like
+    // Phantom Assassin). When enemies are on the board, keep the raw index so
+    // adding a 5th hero does not create a discontinuous drop from a 50 floor.
+    return Math.round(enemies.length === 0 ? clamp(rawIndex, 50, 100) : clamp(rawIndex, 0, 100));
   };
-  const radiant = indexFor(radiantHeroes);
-  const dire = indexFor(direHeroes);
+  const radiant = indexFor(radiantHeroes, direHeroes);
+  const dire = indexFor(direHeroes, radiantHeroes);
   const diff = radiant - dire;
   const leader = Math.abs(diff) < 3 ? 'even' : diff > 0 ? 'radiant' : 'dire';
   return {

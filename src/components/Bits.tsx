@@ -1,7 +1,11 @@
 import type { ReactNode } from 'react';
 import type { Attribute, Confidence, Hero, Side } from '../domain/types';
 import { POSITION_LABELS } from '../domain/rules';
-import { abilityIcon, heroProfile, splitAbilityNames } from '../data';
+// Import from submodules, not the ../data barrel: the barrel builds the full
+// matchup table at module scope, which would drag data-matchups into every
+// chunk that shares this component (including /meta, which never renders it).
+import { abilityIcon, splitAbilityNames } from '../data/abilities';
+import { heroProfile } from '../data/heroes';
 import { assetHref } from '../lib/router';
 import { Icon, type IconName } from './Icon';
 
@@ -51,6 +55,7 @@ export function ConfidenceBadge({
     <span
       className={`confidence confidence--${confidence}`}
       title={meta.note}
+      role="img"
       aria-label={`${meta.label}. ${meta.note}`}
     >
       <span className="confidence__dots" aria-hidden="true">
@@ -91,6 +96,7 @@ export function EvidenceBadge({
     <span className={`evidence evidence--${evidence}`} title={meta.note}>
       <Icon name={meta.icon} size={12} />
       {children ?? meta.label}
+      <span className="sr-only">: {meta.note}</span>
     </span>
   );
 }
@@ -101,6 +107,7 @@ export function AttributeBadge({ attr, compact = false }: { attr: Attribute; com
     <span className={`attr attr--${attr}`} title={`${meta.label} hero`}>
       <i aria-hidden="true" />
       {compact ? meta.short : meta.label}
+      {compact ? <span className="sr-only"> {meta.label} hero</span> : null}
     </span>
   );
 }
@@ -153,7 +160,11 @@ export function PositionChip({ position, short = false }: { position: 1 | 2 | 3 
   return (
     <span className="pos-chip" title={`Position ${position} — ${POSITION_LABELS[position]}`}>
       <b>P{position}</b>
-      {short ? null : <span>{POSITION_LABELS[position].replace(' position', '')}</span>}
+      {short ? (
+        <span className="sr-only">Position {POSITION_LABELS[position]}</span>
+      ) : (
+        <span>{POSITION_LABELS[position].replace(' position', '')}</span>
+      )}
     </span>
   );
 }
@@ -181,6 +192,7 @@ export function FitLabel({ hero, position }: { hero: Hero; position: 1 | 2 | 3 |
       title={`Editorial position affinity: ${Math.round(affinity * 100)}%${naturalRoles.length ? ` (main: ${naturalRoles.join(', ')})` : ''}`}
     >
       {label}
+      <span className="sr-only">, affinity {Math.round(affinity * 100)}%</span>
     </span>
   );
 }

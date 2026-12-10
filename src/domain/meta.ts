@@ -56,6 +56,24 @@ const ALL_META_ENTRIES: MetaEntry[] = HEROES.map((hero) => {
   };
 });
 
+/**
+ * 95% Wilson lower bound for a win rate over `picks` games. Ranking by the
+ * lower bound (instead of the raw rate) keeps a 200-pick hero at 60% from
+ * outranking a 100k-pick hero at 54% on small-sample noise — the same
+ * shrinkage discipline the matchup evidence applies. The raw rate is still
+ * what the UI displays.
+ */
+export function wilsonLowerBound(rate: number | null, picks: number): number {
+  if (rate === null || !Number.isFinite(rate) || rate < 0 || rate > 1 || !Number.isFinite(picks) || picks <= 0) {
+    return -1;
+  }
+  const z = 1.96;
+  const denom = 1 + (z * z) / picks;
+  const centre = (rate + (z * z) / (2 * picks)) / denom;
+  const margin = (z * Math.sqrt(Math.max(0, rate * (1 - rate) + (z * z) / (4 * picks)) / picks)) / denom;
+  return Math.max(0, centre - margin);
+}
+
 /** Rank shipped rolling public and pro aggregates without fabricating item builds or patch isolation. */
 export function filterMetaEntries(options: MetaFilterOptions): MetaEntry[] {
   const { view, position = 0, attr = 'any', mechanic = 'any', query = '' } = options;
@@ -78,19 +96,25 @@ export function filterMetaEntries(options: MetaFilterOptions): MetaEntry[] {
       if (b.pubPicks !== a.pubPicks) return b.pubPicks - a.pubPicks;
       return a.hero.name.localeCompare(b.hero.name);
     }
-    const rateA = a.pubRate ?? -1;
-    const rateB = b.pubRate ?? -1;
-    if (rateB !== rateA) return rateB - rateA;
+    const boundA = wilsonLowerBound(a.pubRate, a.pubPicks);
+    const boundB = wilsonLowerBound(b.pubRate, b.pubPicks);
+    if (boundB !== boundA) return boundB - boundA;
     if (b.pubPicks !== a.pubPicks) return b.pubPicks - a.pubPicks;
     return a.hero.name.localeCompare(b.hero.name);
   });
 }
 
 export function metaHighlights(): MetaHighlights {
+  // Keep the >=5,000-pick floor, and rank inside it by the same Wilson lower
+  // bound as the main list so the highlight agrees with the #1 row.
   const topPubWin =
     [...ALL_META_ENTRIES]
       .filter((entry) => entry.pubRate !== null && entry.pubPicks >= 5000)
-      .sort((a, b) => (b.pubRate ?? 0) - (a.pubRate ?? 0) || b.pubPicks - a.pubPicks)[0] ?? null;
+      .sort(
+        (a, b) =>
+          wilsonLowerBound(b.pubRate, b.pubPicks) - wilsonLowerBound(a.pubRate, a.pubPicks) ||
+          b.pubPicks - a.pubPicks,
+      )[0] ?? null;
 
   const mostPickedPub =
     [...ALL_META_ENTRIES].sort((a, b) => b.pubPicks - a.pubPicks)[0] ?? null;
