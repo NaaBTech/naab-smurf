@@ -5,14 +5,15 @@
  *  - a statistical edge describes observed outcomes;
  *  - a mechanical edge describes an ability interaction that can be explained.
  *
- * Ability names are checked against the 7.42a hero kits that ship in
- * heroes.json. These are editorial notes, not mined probabilities. Unknown or
- * patch-sensitive interactions are intentionally omitted rather than guessed.
+ * Ability names are checked against the 7.42a hero kits (including Bex,
+ * added 2026-12-09) that ship in heroes.json. These are editorial notes, not
+ * mined probabilities. Unknown or patch-sensitive interactions are intentionally
+ * omitted rather than guessed.
  */
 
 export const MECHANICS_META = {
   patch: '7.42a',
-  reviewedAt: '2026-11-25',
+  reviewedAt: '2026-12-10',
   patchNotesUrl: 'https://www.dota2.com/patches/7.42a',
   scope:
     'Qualitative ability interactions only. Numeric values, talents and item interactions are not modelled.',

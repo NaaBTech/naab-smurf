@@ -12,10 +12,10 @@ const OUT = path.join(ROOT, 'src', 'data', 'generated');
 const PATCH = process.env.DOTA_PATCH || '7.42';
 const PATCH_RELEASED = '2026-11-18';
 const GAME_PATCH = process.env.DOTA_GAME_PATCH || '7.42a';
-// Valve shipped 7.42a at 23:39 UTC on 24 November 2026; the curated review was
-// done locally on the 25th. Keep the release date and the review date separate.
+// Valve shipped 7.42a on 24 November 2026 and added Bex (non-CM, hero 128)
+// on 9 December 2026 with no numbered balance patch. Keep release & review dates separate.
 const GAME_PATCH_RELEASED = '2026-11-24';
-const GAME_PATCH_VERIFIED = process.env.DOTA_PATCH_VERIFIED_AT || '2026-11-25';
+const GAME_PATCH_VERIFIED = process.env.DOTA_PATCH_VERIFIED_AT || '2026-12-10';
 
 /** Write via a temp sibling + rename so an interrupted build never leaves a truncated generated JSON behind. */
 async function writeFileAtomic(file, data) {

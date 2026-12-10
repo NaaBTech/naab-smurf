@@ -83,7 +83,7 @@ export function MetaPage({
             </p>
             <h1>Meta Snapshot</h1>
             <p className="subpage-intro__lead">
-              Compare all-rank public win rates against professional contest priority across all 127 heroes.
+              Compare all-rank public win rates against professional contest priority across all {DATASET.heroCount} heroes.
               Numbers come directly from OpenDota&apos;s rolling {DATASET.patch} sample — not{' '}
               {DATASET.gamePatch}-isolated, and without fabricated item builds.
             </p>

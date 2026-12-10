@@ -1,16 +1,16 @@
 {
-  "id": "naab-2026.12.04",
-  "datasetVersion": "naab-2026.12.04",
-  "lastUpdated": "2026-12-04T06:03:17.118Z",
+  "id": "naab-2026.12.10",
+  "datasetVersion": "naab-2026.12.10",
+  "lastUpdated": "2026-12-10T13:29:53.421Z",
   "patch": "7.42",
   "patchReleased": "2026-11-18",
   "gamePatch": "7.42a",
   "gamePatchReleased": "2026-11-24",
-  "patchVerifiedAt": "2026-11-25",
+  "patchVerifiedAt": "2026-12-10",
   "patchNotesUrl": "https://www.dota2.com/patches/7.42a",
-  "patchAlignment": "The matchup dataset was retrieved on 2026-12-04, after 7.42a shipped on 2026-11-24. OpenDota matchup and heroStats aggregates are rolling and are not patch-filtered, so the sample mixes matches across 7.42 and 7.42a and is not isolated to either patch. Captains Mode rules and curated mechanics were separately reviewed against the 7.42a notes on 2026-11-25. No 7.42a-only win rate is claimed.",
-  "generatedAt": "2026-12-04T06:03:17.118Z",
-  "sourceRetrievedAt": "2026-12-04T06:03:17.057Z",
+  "patchAlignment": "The matchup dataset was retrieved on 2026-12-10, after 7.42a shipped on 2026-11-24. OpenDota matchup and heroStats aggregates are rolling and are not patch-filtered, so the sample mixes matches across 7.42 and 7.42a and is not isolated to either patch. Captains Mode rules and curated mechanics were separately reviewed against the 7.42a notes on 2026-12-10. No 7.42a-only win rate is claimed.",
+  "generatedAt": "2026-12-10T13:29:53.421Z",
+  "sourceRetrievedAt": "2026-12-10T13:29:46.368Z",
   "provider": "OpenDota",
   "providerUrl": "https://www.opendota.com/",
   "sourceUrls": {
@@ -25,12 +25,12 @@
   "metaPopulation": "OpenDota heroStats rolling public pick/win aggregates (all ranks); not isolated to patch 7.42 or 7.42a.",
   "metaCaveat": "Hero pick/win aggregates are a rolling public sample, not a 7.42a-only cohort. The meta term is deliberately bounded.",
   "proPopulation": "Professional picks tracked separately; never merged into public matchup rates.",
-  "heroCount": 127,
+  "heroCount": 128,
   "cmHeroCount": 127,
-  "matchupTables": 127,
-  "matchupDirections": 15960,
-  "totalMatchupGames": 903700,
-  "pairsWith50Games": 6424,
+  "matchupTables": 128,
+  "matchupDirections": 15958,
+  "totalMatchupGames": 891250,
+  "pairsWith50Games": 6342,
   "evidenceClasses": [
     {
       "id": "statistical",
@@ -53,7 +53,7 @@
     "OpenDota does not expose allied-pair win rates, so statistical synergy is not claimed. Synergy in Draft Lab is mechanical/compositional and labelled as curated or modelled.",
     "The public dataset has no reliable rank-bracket or patch split. The UI surfaces this instead of pretending bracket-specific or patch-only evidence exists.",
     "The 7.42a balance changes do not retroactively filter the matchup sample; the statistics remain a rolling, multi-patch aggregate.",
-    "Mechanical interaction notes are curated editorial content reviewed against the 7.42a patch notes on 2026-11-25, not automatically mined from ability files."
+    "Mechanical interaction notes are curated editorial content reviewed against the 7.42a patch notes on 2026-12-10, not automatically mined from ability files."
   ],
   "attribution": "Match statistics: OpenDota (open source Dota 2 data platform). Hero names and imagery: Valve Corporation. NaaB Smurf is an independent fan tool, not affiliated with or endorsed by Valve."
 }

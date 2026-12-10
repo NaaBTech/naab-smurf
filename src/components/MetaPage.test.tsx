@@ -20,11 +20,11 @@ describe('MetaPage', () => {
     expect(screen.getByRole('heading', { name: 'Meta Snapshot' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Stats 7\.42 rolling/i })).toBeInTheDocument();
     expect(screen.getByText(/not 7\.42a-isolated/i)).toBeInTheDocument();
-    expect(screen.getByText('127 heroes')).toBeInTheDocument();
+    expect(screen.getByText('128 heroes')).toBeInTheDocument();
 
     const posGroup = screen.getByRole('group', { name: /Filter by position/i });
     await user.click(within(posGroup).getByRole('button', { name: 'P5' }));
-    expect(screen.queryByText('127 heroes')).toBeNull();
+    expect(screen.queryByText('128 heroes')).toBeNull();
 
     await user.click(within(screen.getByRole('group', { name: /Meta ranking source/i })).getByRole('button', { name: 'Pro Contested' }));
 
@@ -35,7 +35,7 @@ describe('MetaPage', () => {
     expect(screen.queryByRole('button', { name: /Test .* in Draft Lab/i })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(screen.getByText('127 heroes')).toBeInTheDocument();
+    expect(screen.getByText('128 heroes')).toBeInTheDocument();
 
     await user.click(screen.getByRole('combobox', { name: /Filter by mechanic/i }));
     await user.click(screen.getByRole('option', { name: 'Silence' }));

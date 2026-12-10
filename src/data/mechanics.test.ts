@@ -36,9 +36,9 @@ describe('dataset metadata', () => {
     expect(DATASET.patch).toBe('7.42');
     expect(DATASET.patchReleased).toBe('2026-11-18');
     expect(DATASET.gamePatch).toBe('7.42a');
-    // 7.42a shipped 2026-11-24 23:39 UTC; the curated review ran on the 25th.
+    // 7.42a shipped 2026-11-24; roster/mechanics were re-verified after Bex's 2026-12-09 release.
     expect(DATASET.gamePatchReleased).toBe('2026-11-24');
-    expect(DATASET.patchVerifiedAt).toBe('2026-11-25');
+    expect(DATASET.patchVerifiedAt).toBe('2026-12-10');
     expect(new Date(DATASET.gamePatchReleased).getTime()).toBeLessThan(
       new Date(DATASET.patchVerifiedAt).getTime(),
     );
@@ -56,7 +56,7 @@ describe('dataset metadata', () => {
   });
 
   it('ships the full current roster with a profile for every hero', () => {
-    expect(HEROES).toHaveLength(127);
+    expect(HEROES).toHaveLength(128);
     expect(HEROES.filter((hero) => hero.cmEnabled)).toHaveLength(DATASET.cmHeroCount);
     for (const hero of HEROES) {
       const profile = HERO_PROFILES[hero.slug];
@@ -80,7 +80,7 @@ describe('dataset metadata', () => {
 describe('curated mechanical layer', () => {
   it('is reviewed against 7.42a', () => {
     expect(MECHANICS_META.patch).toBe('7.42a');
-    expect(MECHANICS_META.reviewedAt).toBe('2026-11-25');
+    expect(MECHANICS_META.reviewedAt).toBe('2026-12-10');
     expect(MECHANICS_META.patchNotesUrl).toContain('/7.42a');
   });
 

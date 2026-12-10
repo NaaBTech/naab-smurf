@@ -43,7 +43,7 @@ Behaviour:
    - `/api/constants/hero_abilities`
    - `/api/constants/abilities`
    - `/api/heroStats`
-   - `/api/heroes/{id}/matchups` for all 127 heroes (1.1 s delay between uncached calls; retries with quadratic backoff on 429/5xx).
+   - `/api/heroes/{id}/matchups` for all heroes (1.1 s delay between uncached calls; retries with quadratic backoff on 429/5xx).
 3. Downloads each portrait and icon from Valve's Steam CDN if the file is absent.
 4. Writes `data/cache/raw.json` with heroes, stats, matchups, ability names, ability kits and source metadata.
 
@@ -131,7 +131,7 @@ The UI reads this manifest directly; the data dialog, footer and analysis warnin
 
 ### Frontend consumption and route split
 
-The home route imports only `src/data/dataset.ts`, a metadata-only module. The draft engine and the full matchup table live behind the lazy `LabPage` chunk. `src/data/heroes.ts` holds the roster needed by the engine; `src/data/index.ts` re-exports the full generated data for the lab. This keeps the first route from parsing 127 × 127 matchup rows and 127 editorial profiles just to render the marketing page. The lab CSS is imported by `LabPage.tsx` and emitted as a separate hashed stylesheet, so it is not a render-blocking download on the homepage.
+The home route imports only `src/data/dataset.ts`, a metadata-only module. The draft engine and the full matchup table live behind the lazy `LabPage` chunk. `src/data/heroes.ts` holds the roster needed by the engine; `src/data/index.ts` re-exports the full generated data for the lab. This keeps the first route from parsing 128 × 128 matchup rows and 128 editorial profiles just to render the marketing page. The lab CSS is imported by `LabPage.tsx` and emitted as a separate hashed stylesheet, so it is not a render-blocking download on the homepage.
 
 ## 4. Patch and refresh procedure
 
@@ -158,7 +158,7 @@ Patch alignment is a manual, explicit step. The statistics were pulled on 2026-1
 
 The pipeline currently validates by construction and review rather than a formal JSON Schema step. Recommended checks before publishing:
 
-- `heroCount === 127` and `cmHeroCount` matches the expected pool.
+- `heroCount === 128` and `cmHeroCount` matches the expected pool (`127`).
 - Every hero has a portrait and icon file; no missing `<img>`.
 - Every matchup opponent ID exists in `heroes.json`.
 - No negative or zero games; no self-pair.

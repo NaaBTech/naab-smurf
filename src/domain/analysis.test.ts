@@ -280,7 +280,7 @@ describe('Draft Advantage', () => {
 
   it('evaluates candidates in their best open position when position is null (Any)', () => {
     const state = quickDraft([], ['storm_spirit']);
-    const picks = recommendPicks(state, 'radiant', context, { position: null, limit: 127 });
+    const picks = recommendPicks(state, 'radiant', context, { position: null, limit: HEROES.length });
     const silencer = picks.find((pick) => pick.hero.slug === 'silencer');
     expect(silencer).toBeDefined();
     expect([4, 5]).toContain(silencer!.primaryPosition);
@@ -290,7 +290,7 @@ describe('Draft Advantage', () => {
   it('keeps off-role reason weights negative even for tertiary flex positions', () => {
     // Magnus is primary P3 with P4 secondary and P2 tertiary (weight 0.3, Off-role for Mid).
     const state = quickDraft([], []);
-    const picks = recommendPicks(state, 'radiant', context, { position: 2, limit: 127 });
+    const picks = recommendPicks(state, 'radiant', context, { position: 2, limit: HEROES.length });
     const mag = picks.find((pick) => pick.hero.slug === 'magnataur');
     expect(mag).toBeDefined();
     const roleReason = mag!.reasons.find((r) => r.kind === 'role');
@@ -304,7 +304,7 @@ describe('Draft Advantage', () => {
     let state = createDraftState('quick', 'radiant');
     state = add(state, 'radiant', greedy[0].slug, 0);
     state = add(state, 'radiant', greedy[1].slug, 1);
-    const picks = recommendPicks(state, 'radiant', context, { limit: 127 });
+    const picks = recommendPicks(state, 'radiant', context, { limit: HEROES.length });
     const third = picks.find((pick) => pick.hero.slug === greedy[2].slug);
     expect(third).toBeDefined();
     const escalation = third!.reasons.find(
@@ -387,7 +387,7 @@ describe('Draft Advantage', () => {
       ['antimage', 'storm_spirit', 'mars', 'dark_willow', 'crystal_maiden'],
       ['medusa'],
     );
-    const picks = recommendPicks(full, 'radiant', context, { position: null, limit: 127 });
+    const picks = recommendPicks(full, 'radiant', context, { position: null, limit: HEROES.length });
     const oracle = picks.find((pick) => pick.hero.slug === 'oracle');
     expect(oracle).toBeDefined();
     expect(oracle!.primaryPosition).toBe(5);

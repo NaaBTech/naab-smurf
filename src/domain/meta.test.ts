@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { filterMetaEntries, metaHighlights, wilsonLowerBound } from './meta';
 
 describe('meta domain', () => {
-  it('ranks public meta rows by Wilson lower bound (sample-aware) and preserves all 127 heroes', () => {
+  it('ranks public meta rows by Wilson lower bound (sample-aware) and preserves all 128 heroes', () => {
     const rows = filterMetaEntries({ view: 'pub' });
-    expect(rows).toHaveLength(127);
+    expect(rows).toHaveLength(128);
     const rated = rows.filter((row) => row.pubRate !== null);
     expect(rated.length).toBeGreaterThan(100);
     // Not raw-rate order: a small-sample hero must not outrank a proven one.

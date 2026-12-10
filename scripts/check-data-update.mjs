@@ -3,7 +3,7 @@
  * Lightweight daily check against OpenDota constants and heroStats.
  *
  * Determines whether a full `npm run data:update` is needed without pulling
- * all 127 pairwise matchup endpoints unless patch, roster, abilities, sample
+ * all pairwise matchup endpoints unless patch, roster, abilities, sample
  * volume or dataset age crossed a meaningful threshold.
  */
 import { realpathSync } from 'node:fs';

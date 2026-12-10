@@ -60,7 +60,7 @@ Runtime dependencies are only `react` and `react-dom`. Everything else is a dev 
 | Meta Snapshot ranking (rolling OpenDota pub & pro priority) | `src/domain/meta.ts` |
 | Draft Blitz counter/combo drill engine & local records | `src/domain/blitz.ts` |
 | Curated counters, synergy, combos, frictions | `src/data/mechanics.ts` |
-| Editorial hero capabilities (all 127 heroes) | `src/data/heroProfiles.ts` |
+| Editorial hero capabilities (all 128 heroes) | `src/data/heroProfiles.ts` |
 | Hero roster and profile lookup | `src/data/heroes.ts` |
 | Dataset access (matchups, meta) | `src/data/index.ts` |
 | Homepage-safe dataset slice | `src/data/dataset.ts` |
@@ -105,17 +105,17 @@ Runtime dependencies are only `react` and `react-dom`. Everything else is a dev 
 
 | Field | Value |
 |---|---|
-| Dataset ID | `naab-2026.12.04` |
+| Dataset ID | `naab-2026.12.10` |
 | Statistical patch | `7.42`, released 2026-11-18 |
-| Source retrieved | 2026-12-04 |
-| Game version | `7.42a`, released **2026-11-24** 23:39 UTC |
-| Curated/patch review | **2026-11-25** |
-| Heroes / CM pool | 127 / 127 |
-| Directional matchup rows | 15,960 |
-| Matchup games | 903,700 |
-| Pairs with >= 50 games | 6,424 |
+| Source retrieved | 2026-12-10 |
+| Game version | `7.42a`, released **2026-11-24** 23:39 UTC (Bex added **2026-12-09**) |
+| Curated/patch review | **2026-12-10** |
+| Heroes / CM pool | 128 / 127 |
+| Directional matchup rows | 15,958 |
+| Matchup games | 891,250 |
+| Pairs with >= 50 games | 6,342 |
 
-Read `gamePatch` (rules + curated mechanics) and `patch` (statistics) as **different things**. OpenDota matchup and hero-stat aggregates are rolling rather than patch-filtered (the `2026-12-04` pull blends matches across `7.42` and `7.42a` without isolating either cohort). The UI therefore says `7.42a · stats 7.42 rolling` and never claims a 7.42a-only win rate. Tests assert both patch values, both dates and that the release date precedes the review date (`src/data/mechanics.test.ts`).
+Read `gamePatch` (rules + curated mechanics) and `patch` (statistics) as **different things**. OpenDota matchup and hero-stat aggregates are rolling rather than patch-filtered (the `2026-12-10` pull blends matches across `7.42` and `7.42a` without isolating either cohort). Bex (`id: 150`, `cm_enabled: false`) was added on `2026-12-09` with no numbered balance patch. The UI therefore says `7.42a · stats 7.42 rolling` and never claims a 7.42a-only win rate. Tests assert both patch values, both dates and that the release date precedes the review date (`src/data/mechanics.test.ts`).
 
 Patch 7.42a added no Captains Mode rule change; the 24-action order is unchanged. Its only draft-relevant curated addition was **Timbersaw Reactive Armor** gaining a stack from missed attacks, which was added as a counter to Phantom Assassin. Item/neutral changes are not modelled.
 
@@ -141,7 +141,7 @@ scripts/fetch-data.mjs      resumable OpenDota + Steam CDN fetch into data/cache
 scripts/build-dataset.mjs   validated compact dataset into src/data/generated
 scripts/check-data-update.mjs daily lightweight OpenDota change check for CI
 src/components/AppErrorBoundary.tsx  render-error recovery screen (no blank page)
-public/                     favicon.svg, og-cover.png, robots.txt, site.webmanifest, .htaccess, heroes/ (127 + icons)
+public/                     favicon.svg, og-cover.png, robots.txt, site.webmanifest, .htaccess, heroes/ (128 + icons)
 .github/workflows/          CI, security scans, CodeQL, release drafter, daily data check
 SECURITY.md                 static-site vulnerability disclosure policy
 docs/                       design, research, architecture, deployment, testing, this file

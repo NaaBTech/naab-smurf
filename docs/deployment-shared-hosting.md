@@ -27,8 +27,8 @@ dist/
     data-*.js                 roster/matchup/ability data chunks
     inter-latin-<hash>.woff2
     space-grotesk-latin-<hash>.woff2
-  heroes/                    127 portraits (256×144 PNG)
-  heroes/icons/              127 icons (32×32 PNG)
+  heroes/                    128 portraits (256×144 PNG)
+  heroes/icons/              128 icons (32×32 PNG)
   abilities/                 ability icons referenced by the dataset
 ```
 

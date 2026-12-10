@@ -21,7 +21,7 @@ The product is deliberately focused: no accounts, no backend, no database, no bl
 - **Captains Mode simulator** — the 24-action **7.40+** order (the pick structure is unchanged from 7.34; the third ban phase alternates), first-pick side selection, Radiant/Dire mapping, legal-action enforcement, undo/redo, reset, history and complete 5v5 analysis.
 - **Quick Draft** — build both five-hero lineups, assign or change flexible positions, replace/remove/swap sides, and analyse incomplete drafts.
 - **Ranked All Pick assistant** — records only information a player can see: revealed picks for **either team** in the 2 / 2 / 1 structure, the player's own side and role, and optional known system bans. Recording the enemy's revealed picks is what makes a real 5v5 enemy lineup available to the analysis. It never guesses hidden selections.
-- **Hero picker** — 127 heroes, aliases, attribute, attack type, position, role and Captains Mode filters, search shortcut, used/banned states.
+- **Hero picker** — 128 heroes (127 Captains Mode enabled), aliases, attribute, attack type, position, role and Captains Mode filters, search shortcut, used/banned states.
 - **Counter analysis** — separate statistical matchup evidence and curated mechanical answers, with game counts, Wilson intervals, shrinkage and confidence.
 - **Synergy and combos** — curated pair/triple combinations and modelled trait interactions, explicitly labelled as modelled because OpenDota has no allied-pair win rates.
 - **Anti-synergy** — greedy timing overlap, single-target concentration, missing disable/save/frontline/initiation/wave clear, duplicate positions and curated friction pairs, each with compensation advice.
@@ -118,7 +118,7 @@ scripts/
   fetch-data.mjs      Resumable OpenDota + Steam CDN fetch
   build-dataset.mjs   Validated compact dataset generation
 docs/                 Research, data, architecture, deployment, design
-public/heroes/        127 portraits + 127 icons, self-hosted
+public/heroes/        128 portraits + 128 icons, self-hosted
 ```
 
 React components never decide a draft rule. Illegal actions are rejected in `domain/draft.ts`; the UI only renders the result and toasts the error.
@@ -129,17 +129,17 @@ React components never decide a draft rule. Illegal actions are rejected in `dom
 
 | Field | Value |
 |---|---|
-| Dataset | `naab-2026.11.23` (statistics) |
+| Dataset | `naab-2026.12.10` (statistics) |
 | Statistical patch | `7.42` (released 2026-11-18) |
-| Game version | `7.42a` (released 2026-11-24 23:39 UTC; notes reviewed 2026-11-25) |
+| Game version | `7.42a` (released 2026-11-24 23:39 UTC; Bex added 2026-12-09; reviewed 2026-12-10) |
 | Provider | OpenDota public API |
-| Source retrieved | 2026-11-23T08:37:14Z |
-| Heroes / CM pool | 127 / 127 |
-| Directional matchup rows | 15,962 |
-| Matchup games represented | 941,350 |
-| Pairs with >= 50 games | 6,714 |
-| Median games per direction | 40 |
-| Directions with >= 300 games | 122 |
+| Source retrieved | 2026-12-10T13:29:46.368Z |
+| Heroes / CM pool | 128 / 127 |
+| Directional matchup rows | 15,958 |
+| Matchup games represented | 891,250 |
+| Pairs with >= 50 games | 6,342 |
+| Median games per direction | 38 |
+| Directions with >= 300 games | 104 |
 | Rank scope | All ranks only |
 
 ### Patch 7.42a compatibility
@@ -185,7 +185,7 @@ The previous single JS bundle was 669.16 kB raw / 206.55 kB gzip. `LabPage` is n
 
 **Remaining large dependency:** the initial chunk still includes the hero roster and editorial profiles because `App` owns the draft state for local restore and the header/draft helpers need the roster. Moving draft ownership into the lazy lab route would remove that cost, but it changes state architecture for a modest gain and was not done in this refinement pass. The lab chunk remains large because it carries the full directional matchup table and the analysis engine; both are required for offline, static analysis. No functionality was removed to hit a size target.
 
-Hero images are self-hosted, lazy-loaded and sized (256×144 portraits, 32×32 icons). The picker renders 127 cards; off-screen images use `loading="lazy"`.
+Hero images are self-hosted, lazy-loaded and sized (256×144 portraits, 32×32 icons). The picker renders 128 cards; off-screen images use `loading="lazy"`.
 
 **Load budget** (cold cache, measured on the built `/draft/` app): home is 6 requests / ~201 KB transferred (118 KB JS, 11 KB CSS, 69 KB fonts) and paints its first content at ~0.5–1.0 s; the lab adds the lazy chunk and the visible hero portraits (54 requests / ~3.2 MB at 1280, 12 requests / ~333 KB at 390, where the picker is collapsed). Portrait images are `loading="lazy" decoding="async"`, so only the visible grid rows load.
 
