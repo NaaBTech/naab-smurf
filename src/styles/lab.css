@@ -220,8 +220,10 @@
 .lab-col--picker,
 .lab-col--analysis {
   position: sticky;
-  top: 119px;
-  max-height: calc(100dvh - 131px);
+  /* 60px header + measured status-bar height (--lab-status-h, set by LabPage
+     because the status bar wraps taller at some widths/modes) + 12px gap. */
+  top: calc(72px + var(--lab-status-h, 47px));
+  max-height: calc(100dvh - 84px - var(--lab-status-h, 47px));
   overflow-y: auto;
   overscroll-behavior: contain;
   border-radius: var(--lab-radius);
@@ -2403,7 +2405,9 @@
 
 @media (max-width: 1279px) {
   .lab {
-    padding-bottom: 70px;
+    /* The fixed mobile-tab bar grows by the home-indicator inset; keep the
+       last footnote row clear of it on notch devices. */
+    padding-bottom: calc(70px + env(safe-area-inset-bottom, 0px));
   }
   .lab-actions .btn span {
     display: none;
@@ -2602,7 +2606,7 @@
     padding: 12px 12px 16px;
   }
   .toast-viewport {
-    bottom: 76px;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -2983,4 +2987,10 @@
   min-height: 26px;
   padding-inline: 2px;
   margin-inline: -2px;
+}
+
+@media (pointer: coarse) {
+  .picker-search input {
+    font-size: 16px;
+  }
 }

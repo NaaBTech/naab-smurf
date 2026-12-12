@@ -45,5 +45,37 @@ jobs:
           npm run build
           npm run build:draft
 
+      - name: Verify absolute social URLs with VITE_SITE_URL
+        env:
+          VITE_SITE_URL: https://example.com
+        run: |
+          npx vite build --base=/draft/ --outDir "${RUNNER_TEMP}/siteurl-dist"
+          grep -q 'https://example.com/draft/og-cover.png' "${RUNNER_TEMP}/siteurl-dist/index.html"
+          grep -q '<meta property="og:url" content="https://example.com/draft/"' "${RUNNER_TEMP}/siteurl-dist/index.html"
+          grep -q '<link rel="canonical" href="https://example.com/draft/"' "${RUNNER_TEMP}/siteurl-dist/index.html"
+
       - name: Browser QA Sweep
         run: npm run test:browser
+
+      # vite preview cannot execute .htaccess; the php router emulates the
+      # shipped contract (SPA fallback, real 404s, method refusal) over the
+      # draft-base dist the previous step already built.
+      - name: Smoke-test Apache contract over draft dist
+        run: |
+          php -l scripts/php-router.php
+          mkdir -p .tmp
+          php -S 127.0.0.1:8199 -t dist scripts/php-router.php > .tmp/php-smoke.log 2>&1 &
+          PHP_PID=$!
+          trap 'kill "$PHP_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 50); do
+            curl -sf http://127.0.0.1:8199/draft/ > /dev/null && break
+            sleep 0.2
+          done
+          grep -q 'RewriteBase /draft/' dist/.htaccess
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8199/draft/)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8199/draft/lab)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8199/draft/meta)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8199/draft/blitz)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8199/draft/assets/missing-deadbeef.js)" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8199/draft/lab)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8199/draft/.htaccess)" = 404

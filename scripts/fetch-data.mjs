@@ -11,11 +11,14 @@
  * The downloaded raw material is cached in data/cache so the pipeline is
  * resumable and the generated dataset can be rebuilt without network access.
  */
-import { mkdir, readFile, writeFile, access, open, rename } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, access, open, rename, readdir, unlink } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = process.cwd();
+// Repo root from this file's location (not process.cwd()), so the script
+// works when invoked by absolute path from any directory.
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE = path.join(ROOT, 'data', 'cache');
 const HERO_DIR = path.join(ROOT, 'public', 'heroes');
 const ICON_DIR = path.join(HERO_DIR, 'icons');
@@ -25,6 +28,9 @@ const CDN = 'https://cdn.cloudflare.steamstatic.com';
 const CDN_FALLBACK = 'https://cdn.akamai.steamstatic.com';
 const PATCH = process.env.DOTA_PATCH || '7.42';
 const CONCURRENCY = Number(process.env.FETCH_CONCURRENCY || 6);
+if (!Number.isInteger(CONCURRENCY) || CONCURRENCY < 1 || CONCURRENCY > 32) {
+  throw new Error(`FETCH_CONCURRENCY must be an integer in 1..32, got: ${process.env.FETCH_CONCURRENCY}`);
+}
 const REFRESH = process.env.REFRESH_CACHE === '1' || process.argv.includes('--refresh');
 
 await mkdir(CACHE, { recursive: true });
@@ -65,9 +71,14 @@ async function isValidPngFile(file) {
 
 /** Write via a temp sibling + rename so an interrupted run never leaves a truncated cache file behind. */
 async function writeFileAtomic(file, data) {
-  const tmp = `${file}.tmp-${process.pid}`;
-  await writeFile(tmp, data);
-  await rename(tmp, file);
+  const tmp = `${file}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  try {
+    await writeFile(tmp, data);
+    await rename(tmp, file);
+  } catch (error) {
+    await unlink(tmp).catch(() => {});
+    throw error;
+  }
 }
 
 /**
@@ -80,8 +91,43 @@ function safeImageFilename(rawPath) {
   if (typeof rawPath !== 'string') return null;
   const name = rawPath.split('?')[0].split(/[\\/]/).pop() ?? '';
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || name.includes('..')) return null;
+  if (!name.toLowerCase().endsWith('.png')) return null;
   return name;
 }
+
+/** Final-URL host allowlist: redirects may only land on the known sources. */
+const ALLOWED_HOSTS = new Set(['api.opendota.com', 'cdn.cloudflare.steamstatic.com', 'cdn.akamai.steamstatic.com']);
+function assertAllowedHost(urlString) {
+  const host = new URL(urlString).hostname;
+  if (!ALLOWED_HOSTS.has(host)) {
+    throw new Error(`Refusing response from unapproved host after redirects: ${host}`);
+  }
+}
+
+/** Read a response body with a hard byte cap (declared length can lie or be absent). */
+async function readBodyCapped(response, maxBytes, label) {
+  if (!response.body) {
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > maxBytes) throw new Error(`${label} exceeds ${maxBytes} bytes`);
+    return buffer;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new Error(`${label} exceeds ${maxBytes} bytes`);
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks);
+}
+
+const MAX_JSON_BYTES = 25_000_000;
 
 async function getJson(url, { retries = 4 } = {}) {
   let lastError;
@@ -111,13 +157,19 @@ async function getJson(url, { retries = 4 } = {}) {
         err.status = response.status;
         throw err;
       }
+      assertAllowedHost(response.url);
+      const jsonContentType = response.headers.get('content-type') ?? '';
+      if (jsonContentType && !jsonContentType.toLowerCase().includes('json')) {
+        throw new Error(`Unexpected content-type "${jsonContentType}" for JSON endpoint ${url}`);
+      }
       const remHeader = response.headers.get('x-rate-limit-remaining-minute');
       const remainingMin = remHeader !== null ? Number(remHeader) : NaN;
       if (Number.isFinite(remainingMin) && remainingMin <= 2) {
         console.log('  OpenDota minute quota nearly exhausted; pausing 62s...');
         await sleep(62_000);
       }
-      return await response.json();
+      const body = await readBodyCapped(response, MAX_JSON_BYTES, `JSON from ${url}`);
+      return JSON.parse(body.toString('utf8'));
     } catch (error) {
       lastError = error;
       // Only transient failures retry: 429/5xx responses, timeouts and network
@@ -144,6 +196,7 @@ async function download(url, destination, fallbackUrl = null) {
     try {
       const response = await fetch(target, { signal: AbortSignal.timeout(15_000) });
       if (!response.ok) throw new Error(`HTTP ${response.status} downloading ${target}`);
+      assertAllowedHost(response.url);
       const contentType = response.headers.get('content-type') ?? '';
       if (contentType && !contentType.toLowerCase().includes('image/png')) {
         throw new Error(`Unexpected content-type "${contentType}" downloading ${target}`);
@@ -152,7 +205,7 @@ async function download(url, destination, fallbackUrl = null) {
       if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) {
         throw new Error(`Image exceeds ${MAX_IMAGE_BYTES} bytes downloading ${target}`);
       }
-      const buffer = Buffer.from(await response.arrayBuffer());
+      const buffer = await readBodyCapped(response, MAX_IMAGE_BYTES, `Image ${target}`);
       if (buffer.length === 0 || buffer.length > MAX_IMAGE_BYTES) {
         throw new Error(`Image size ${buffer.length} out of range downloading ${target}`);
       }
@@ -212,10 +265,15 @@ const heroStats = await cachedJson('hero_stats.json', `${API}/heroStats`);
 console.log('3/5 pairwise matchups (rate limited, resumable)');
 let fetched = 0;
 const matchups = {};
+const seenHeroIds = new Set();
 for (const hero of heroes) {
   if (!Number.isInteger(hero.id) || hero.id <= 0) {
     throw new Error(`Invalid hero id in OpenDota constants: ${hero.id}`);
   }
+  if (seenHeroIds.has(hero.id)) {
+    throw new Error(`Duplicate hero id in OpenDota constants: ${hero.id}`);
+  }
+  seenHeroIds.add(hero.id);
   const cacheFile = path.join(CACHE, `matchups_${hero.id}.json`);
   let rows;
   let cacheOk = false;
@@ -237,10 +295,30 @@ for (const hero of heroes) {
     // OpenDota's free tier allows ~60 requests/minute.
     await sleep(1100);
   }
-  matchups[hero.id] = rows
-    .filter((row) => row.games_played > 0 && row.hero_id !== hero.id)
-    .map((row) => ({ opp: row.hero_id, games: row.games_played, wins: row.wins }))
-    .sort((a, b) => b.games - a.games);
+  const seenOpps = new Set();
+  const mappedRows = [];
+  for (const row of rows) {
+    if (
+      !row ||
+      typeof row !== 'object' ||
+      !Number.isInteger(row.hero_id) ||
+      row.hero_id <= 0 ||
+      !Number.isInteger(row.games_played) ||
+      !Number.isInteger(row.wins)
+    ) {
+      throw new Error(`Malformed matchup row for hero ${hero.id}: ${JSON.stringify(row)}`);
+    }
+    if (row.games_played <= 0 || row.hero_id === hero.id) continue;
+    if (row.wins < 0 || row.wins > row.games_played) {
+      throw new Error(`Matchup wins out of range for hero ${hero.id} vs ${row.hero_id}: ${row.wins}/${row.games_played}`);
+    }
+    if (seenOpps.has(row.hero_id)) {
+      throw new Error(`Duplicate matchup opponent ${row.hero_id} for hero ${hero.id}`);
+    }
+    seenOpps.add(row.hero_id);
+    mappedRows.push({ opp: row.hero_id, games: row.games_played, wins: row.wins });
+  }
+  matchups[hero.id] = mappedRows.sort((a, b) => b.games - a.games);
 }
 console.log(`  ${Object.keys(matchups).length} matchup tables ready`);
 
@@ -326,14 +404,45 @@ for (const [key, ability] of orderedAbilityEntries) {
 }
 
 let downloaded = 0;
+const failedImages = [];
 await mapLimit(imageJobs, CONCURRENCY, async (job) => {
   try {
     if (await download(job.url, job.dest, job.fallback)) downloaded += 1;
   } catch (error) {
+    failedImages.push(`${job.label}: ${error.message}`);
     console.warn(`  image failed: ${job.label}: ${error.message}`);
   }
 });
-console.log(`  ${downloaded} images downloaded, ${imageJobs.length - downloaded} already cached`);
+// A "successful" run must mean a complete asset set: shipping raw.json with
+// missing portraits would only surface as broken images in production.
+if (failedImages.length > 0) {
+  throw new Error(
+    `${failedImages.length} of ${imageJobs.length} images failed to download; refusing to write an incomplete dataset:\n  ${failedImages.slice(0, 10).join('\n  ')}`,
+  );
+}
+console.log(
+  `  ${downloaded} images downloaded, ${imageJobs.length - downloaded} already cached, 0 failed`,
+);
+
+// Prune orphan PNGs from renamed/removed upstream heroes so they are not
+// copied into every dist/ (and committed by the daily workflow) forever.
+async function pruneUnreferencedPngs(dir, referencedNames) {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.png')) continue;
+    if (!referencedNames.has(entry.name)) {
+      await unlink(path.join(dir, entry.name));
+      console.log(`  pruned stale image ${path.relative(ROOT, path.join(dir, entry.name))}`);
+    }
+  }
+}
+const referencedByDir = new Map([
+  [HERO_DIR, new Set()],
+  [ICON_DIR, new Set()],
+  [ABILITY_DIR, new Set()],
+]);
+for (const job of imageJobs) referencedByDir.get(path.dirname(job.dest))?.add(path.basename(job.dest));
+for (const [dir, names] of referencedByDir) await pruneUnreferencedPngs(dir, names);
 
 console.log('5/5 writing raw manifest');
 const raw = {

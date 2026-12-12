@@ -72,7 +72,7 @@ export class AppErrorBoundary extends Component<Props, State> {
           </h2>
           <p>The methodology dialog could not be opened. Everything else on this page still works.</p>
           <div className="crash__actions">
-            <button
+            <button type="button"
               className="btn btn--primary"
               onClick={() => {
                 this.reset();
@@ -81,7 +81,7 @@ export class AppErrorBoundary extends Component<Props, State> {
             >
               Dismiss
             </button>
-            <button className="btn btn--secondary" onClick={() => window.location.reload()}>
+            <button type="button" className="btn btn--secondary" onClick={() => window.location.reload()}>
               Reload
             </button>
           </div>
@@ -99,13 +99,16 @@ export class AppErrorBoundary extends Component<Props, State> {
           anywhere, and the Draft Lab itself is still built from the same public data.
         </p>
         <div className="crash__actions">
-          <button className="btn btn--primary" onClick={() => window.location.reload()}>
+          <button type="button" className="btn btn--primary" onClick={() => this.reset()}>
+            Try again
+          </button>
+          <button type="button" className="btn btn--secondary" onClick={() => window.location.reload()}>
             Reload
           </button>
           <a className="btn btn--secondary" href={routeHref('home')}>
             Back to the homepage
           </a>
-          <button className="btn btn--ghost" onClick={this.discardSavedDraftAndReload}>
+          <button type="button" className="btn btn--ghost" onClick={this.discardSavedDraftAndReload}>
             Discard saved draft and reload
           </button>
         </div>

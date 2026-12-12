@@ -75,7 +75,7 @@ describe('HeroScene', () => {
     expect(container.querySelector('.hero-scene__wordmark')?.textContent).toContain('NaaB Smurf');
     expect(container.querySelector('.hero-scene__frame path')).not.toBeNull();
     expect(scene.textContent).toContain('CLICK TO SCATTER');
-    expect(scene.style.getPropertyValue('--scene-px')).toBe('0px');
+    expect(scene.style.getPropertyValue('--scene-px-2')).toBe('0px');
 
     mockRect(canvas);
     scene.dispatchEvent(new MouseEvent('pointermove', { clientX: 900, clientY: 500, bubbles: true }));
@@ -85,9 +85,8 @@ describe('HeroScene', () => {
     act(() => {
       frame?.(16);
     });
-    expect(scene.style.getPropertyValue('--scene-px')).not.toBe('');
-    expect(parseFloat(scene.style.getPropertyValue('--scene-px'))).toBeGreaterThan(0);
     expect(scene.style.getPropertyValue('--scene-px-2')).not.toBe('');
+    expect(parseFloat(scene.style.getPropertyValue('--scene-px-2'))).toBeLessThan(0);
     expect(scene.style.getPropertyValue('--cursor-o')).toBe('1');
     expect(scene.dataset.energy).toBe('pointer');
   });
@@ -141,6 +140,34 @@ describe('HeroScene', () => {
     expect(Number(scene.dataset.particles) - logo).toBeLessThanOrEqual(30);
     expect(scene.textContent).toContain('AMBIENT EMBER EMBLEM');
     expect(scene.textContent).not.toContain('CLICK TO SCATTER');
+  });
+
+  it('culls dust when a later frame window stays slow, not only at startup', () => {
+    environment();
+    const nextFrame = mockFrames();
+    const { container } = render(<HeroScene />);
+    const scene = container.querySelector('.hero-scene') as HTMLElement;
+    expect(scene.dataset.quality).not.toBe('reduced');
+
+    let now = 1000;
+    const drive = (count: number, step: number) => {
+      for (let i = 0; i < count; i += 1) {
+        now += step;
+        const frame = nextFrame();
+        act(() => {
+          frame?.(now);
+        });
+      }
+    };
+
+    drive(200, 16);
+    expect(scene.dataset.quality).not.toBe('reduced');
+    // 399 slow frames: window not yet full (599/600), still unculled.
+    drive(399, 40);
+    expect(scene.dataset.quality).not.toBe('reduced');
+    // 400th slow frame completes a 600-frame window with >50% slow frames.
+    drive(1, 40);
+    expect(scene.dataset.quality).toBe('reduced');
   });
 
   it('renders a static ember emblem when reduced motion is requested', () => {

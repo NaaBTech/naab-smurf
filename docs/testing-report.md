@@ -1,43 +1,32 @@
 # Testing and validation report
 
-Date: **2026-11-25**. Build: `npm run build` on Node 24.20.0 / npm 12.2.3, Windows.
+Date: **2026-11-25** (original pass); §1 refreshed **2026-12-11**. Build: `npm run build` on Node 24.20.0 / npm 12.2.3, Windows.
 
 This report separates what was executed from what was inspected. No live cPanel deployment, physical phone test, screen-reader audit, cross-browser matrix or Lighthouse run is claimed.
 
-> **Sections 1, 13 and 14 describe the current build.** Sections 2–12 are dated passes kept for history: where they report 8 files / 65 tests / 39 linted files, or hash routing, they describe that earlier build and not the shipped one.
+> **Section 1 describes the current build** (refreshed 2026-12-11 against the shipped dataset `naab-2026.12.10`). Sections 2–14 are dated passes kept for history: where they report 8 files / 65 tests, Nov-23 dataset counts, or hash routing, they describe that earlier build and not the shipped one.
 
 ## 1. Automated results
 
 | Command | Result |
 |---|---|
 | `npm run typecheck` (`tsc --noEmit`) | **Pass** (exit 0) |
-| `npm run lint` (oxlint 1.95.0) | **Pass** — 0 warnings, 0 errors, 50 files |
-| `npx vitest run` | **Pass** — 13 files, **96 tests** |
+| `npm run lint` (oxlint 1.96) | **Pass** — 0 warnings, 0 errors |
+| `npx vitest run` | **Pass** — 22 files, **208 tests** |
 | `npm run build` (root base `/`) | **Pass** (exit 0) |
 | `npm run build:draft` (base `/draft/`) | **Pass** (exit 0) |
+| `VITE_SITE_URL=https://example.com` throwaway build | **Pass** — `og:image`/`og:url`/canonical become absolute under the build base |
 | Deep-link asset resolution (`/draft/lab?d=…`) | **Pass** — `/draft/favicon.svg` `200 image/svg+xml`, `/draft/og-cover.png` `200 image/png` |
-| `dist/` artifact | **`/draft/` build**, 264 files, `.htaccess` identical to `public/.htaccess` |
-| Full browser pass (12 loads, both bases, draft flows) | Last executed in §12 on the same code path; not repeated in the polish pass |
+| `dist/` artifact | Built per base; the shipped `.htaccess` `RewriteBase` is rewritten to the build base by the Vite plugin |
+| Browser sweep (`npm run test:browser`, 3 viewports × 4 routes + reduced motion) | **Pass** — 13 checks, 0 failures |
 
 Lint is a real npm script (`oxlint src scripts`), not a placeholder or a typecheck alias.
 
 ### Test files
 
-- `src/domain/draft.test.ts` — 20 tests
-- `src/domain/analysis.test.ts` — 17 tests
-- `src/lib/router.test.ts` — 8 tests
-- `src/App.test.tsx` — 7 tests
-- `src/data/mechanics.test.ts` — 7 tests
-- `src/components/SiteFooter.test.tsx` — 7 tests
-- `src/components/emberField.test.ts` — 6 tests
-- `src/components/HomePage.test.tsx` — 6 tests
-- `src/data/dataset.test.ts` — 5 tests
-- `src/components/LabPage.test.tsx` — 5 tests
-- `src/components/HeroScene.test.tsx` — 4 tests
-- `src/config/site.test.ts` — 3 tests
-- `src/components/AppErrorBoundary.test.tsx` — 1 test
+22 test files: the domain suites (`draft`, `analysis`, `blitz`, `meta`, `share` via draft, `router`, `keyboard`), the data suites (`dataset`, `mechanics`), the config suite (`site`), the scripts suite (`check-data-update`), and the component suites (`App`, `LabPage`, `HomePage`, `MetaPage`, `BlitzPage`, `CustomSelect`, `HeroScene`, `emberField`, `SiteFooter`, `Toast`, `AppErrorBoundary`, `Modal`). Run `npm test` for the exact live count; it is the only count that cannot go stale.
 
-*(Historical)* Fifteen tests were added during the audit and 7.42a compatibility pass (dataset integrity, app routing/persistence, explicit-position handling, two-team All Pick recording, keyboard undo/redo, malformed share payloads, and the Reactive Armor interaction). Later passes added the routing, footer, ember-field, Quick Draft and footer-navigation regressions; no existing test was weakened or deleted, and the total is now 95.
+*(Historical)* Fifteen tests were added during the audit and 7.42a compatibility pass (dataset integrity, app routing/persistence, explicit-position handling, two-team All Pick recording, keyboard undo/redo, malformed share payloads, and the Reactive Armor interaction). Later passes added the routing, footer, ember-field, Quick Draft and footer-navigation regressions; no existing test was weakened or deleted.
 
 ### Covered behaviour
 
@@ -335,7 +324,7 @@ Four scoped fixes, no product behaviour changed: the Open Graph card, base-aware
 |---|---|---|---|
 | root (`/`) | `/og-cover.png` | `/favicon.svg` | `/assets/index-*.js` |
 | `/draft/` | `/draft/og-cover.png` | `/draft/favicon.svg` | `/draft/assets/index-*.js` |
-| `/draft/` with `VITE_SITE_URL=https://example.com` | `https://example.com/og-cover.png` | `/draft/favicon.svg` | unchanged |
+| `/draft/` with `VITE_SITE_URL=https://example.com` | `https://example.com/draft/og-cover.png` | `/draft/favicon.svg` | unchanged |
 
 `index.html` now uses `%BASE_URL%` for the icon and both social images, so no path is document-relative. Verified over HTTP from the deep link: `/draft/lab?d=abc` returns the shell with `/draft/favicon.svg` → `200 image/svg+xml` and `/draft/og-cover.png` → `200 image/png`, plus `/draft/assets/index-*.js` `200 text/javascript`.
 

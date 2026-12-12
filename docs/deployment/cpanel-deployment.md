@@ -139,7 +139,7 @@ After upload, in a private/incognito window:
 - [ ] Test at mobile width (board / heroes / analysis tabs).
 - [ ] With OS reduced-motion enabled, the hero is static and CTAs remain usable.
 - [ ] Check the Network tab: HTML is `text/html`, CSS `text/css`, JS `application/javascript` (or `text/javascript`), fonts `font/woff2`, images `image/png`.
-- [ ] Check the footer/data dialog show game version **7.42a**, dataset `naab-2026.12.04`, statistical patch **7.42 rolling**, the 2026-12-04 retrieval date and the non-affiliation notice.
+- [ ] Check the footer/data dialog show game version **7.42a**, dataset `naab-2026.12.10`, statistical patch **7.42 rolling**, the 2026-12-10 retrieval date and the non-affiliation notice.
 - [ ] Confirm the data dialog states that OpenDota matchups are rolling and not patch-isolated; there should be no claim of a 7.42a-only win rate.
 
 Screenshots or a live check should be recorded; a successful upload alone is not proof that all assets resolve.

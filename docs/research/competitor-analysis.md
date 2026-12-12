@@ -71,7 +71,7 @@ Additional reference: **d2pt.net/drafter** was reviewed as a market signal. It p
 | Static and private | No account, no server, no analytics, no API key in the browser. Drafts stay in the URL or localStorage. |
 | Patch integrity | Dataset stamp is visible; selecting another patch adds a warning and lowers confidence. |
 | Memorable identity | Original animated emblem and particle field rather than a copied Valve mark. |
-| WordPress-subdirectory deployability | Relative asset base, hash routing, static query shares, no rewrites. |
+| WordPress-subdirectory deployability | Absolute build base (`/draft/`) with history routing, static query shares, and a directory-scoped `.htaccess` SPA fallback. (Supersedes an earlier relative-base/hash-routing design; relative bases break asset resolution on refresh at nested routes.) |
 
 ## 6. Recommended differentiation (and what not to copy)
 

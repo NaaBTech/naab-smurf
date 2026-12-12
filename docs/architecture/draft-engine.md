@@ -160,7 +160,7 @@ It is JSON → UTF-8 → base64url. The log is included, so a restored Captains 
 - Caps payload length before decoding (12,000 characters).
 - Returns `null` for malformed data; the UI starts a fresh draft with an error toast.
 
-`buildShareUrl` drops any existing hash and query, then sets `?d=...`. This keeps links working on static hosting and in a WordPress subdirectory. On load, `readShareFromLocation` reads `?d`; App replaces the URL with `#/lab` after restoring so the address bar is clean.
+`buildShareUrl` drops any existing hash and query, then sets `?d=...`. This keeps links working on static hosting and in a WordPress subdirectory. On load, `readShareFromLocation` reads `?d`; the router is history-based, so legacy `#/lab` links are migrated to the clean `/lab` route (payload preserved) and the share payload is then removed with `history.replaceState` so the address bar is clean. A relative asset base must never be reintroduced — with history routing a refresh on `/draft/lab` would resolve assets one level too deep.
 
 ## 8. Local persistence
 

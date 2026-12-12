@@ -433,6 +433,16 @@ select:focus {
   border-color: rgba(226, 57, 76, 0.55);
   background: #0b0e14;
 }
+/* iOS Safari auto-zooms focused inputs below 16px; on touch devices keep
+   text entry at the zoom-safe size (desktop density stays compact). */
+@media (pointer: coarse) {
+  input[type='search'],
+  input[type='text'],
+  input:not([type]),
+  select {
+    font-size: 16px;
+  }
+}
 /* The plain :focus rule above must not swallow the keyboard focus ring. */
 input:focus-visible,
 select:focus-visible {
@@ -1139,6 +1149,11 @@ kbd {
   font-family: 'SFMono-Regular', Consolas, monospace;
   font-size: 10px;
   color: var(--text-2);
+}
+@media (pointer: coarse) {
+  .share-field input {
+    font-size: 16px;
+  }
 }
 .share-field .btn {
   flex: none;

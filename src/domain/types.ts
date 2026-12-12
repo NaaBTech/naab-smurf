@@ -168,6 +168,8 @@ export interface SynergyEvidence {
   edge: number;
   ability?: string;
   combo?: string;
+  /** Structured combo membership; `combo` is only the display string. */
+  comboHeroes?: Hero[];
   execution?: string;
   risk?: string;
 }

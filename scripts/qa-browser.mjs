@@ -2,15 +2,22 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = process.cwd();
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const viteEntry = resolve(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
 const DIST_INDEX = resolve(ROOT, 'dist', 'index.html');
 const PREVIEW_HOST = '127.0.0.1';
-const requestedPort = Number(process.env.QA_PORT || 4189);
-const PREVIEW_PORT =
-  Number.isInteger(requestedPort) && requestedPort >= 1 && requestedPort <= 65535 ? requestedPort : 4189;
+const rawPort = process.env.QA_PORT;
+let PREVIEW_PORT = 4189;
+if (rawPort !== undefined && rawPort !== '') {
+  const requestedPort = Number(rawPort);
+  if (!Number.isInteger(requestedPort) || requestedPort < 1 || requestedPort > 65535) {
+    throw new Error(`Invalid QA_PORT "${rawPort}": expected an integer in 1..65535`);
+  }
+  PREVIEW_PORT = requestedPort;
+}
 const ORIGIN = `http://${PREVIEW_HOST}:${PREVIEW_PORT}/draft/`;
 
 const VIEWPORTS = [

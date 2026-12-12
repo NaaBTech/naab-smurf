@@ -13,9 +13,7 @@ on:
         default: false
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 concurrency:
   group: data-update
@@ -26,6 +24,10 @@ jobs:
     name: Check and Update Dataset
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
     # NOTE: no job-level GH_TOKEN. The write token (possibly a long-lived PAT)
     # must not sit in the environment of `npm ci` lifecycle scripts or the
     # data-fetch scripts processing remote payloads; it is scoped to the
@@ -84,6 +86,10 @@ jobs:
           # validation gap: broken hero/ability images fail here before merge).
           npm run test:browser > .tmp/verify-browser.log 2>&1
           browser_ec=$?
+          # Dependency audit gate (the PR itself triggers no security
+          # workflows when authored with GITHUB_TOKEN, so check here too).
+          npm audit --audit-level=high > .tmp/verify-audit.log 2>&1
+          audit_ec=$?
           set -e
 
           cat .tmp/verify-lint.log
@@ -91,8 +97,9 @@ jobs:
           cat .tmp/verify-build.log
           cat .tmp/verify-build-draft.log
           cat .tmp/verify-browser.log
+          cat .tmp/verify-audit.log
 
-          if [ "$lint_ec" -eq 0 ] && [ "$test_ec" -eq 0 ] && [ "$build_ec" -eq 0 ] && [ "$draft_ec" -eq 0 ] && [ "$browser_ec" -eq 0 ]; then
+          if [ "$lint_ec" -eq 0 ] && [ "$test_ec" -eq 0 ] && [ "$build_ec" -eq 0 ] && [ "$draft_ec" -eq 0 ] && [ "$browser_ec" -eq 0 ] && [ "$audit_ec" -eq 0 ]; then
             echo "passed=true" >> "$GITHUB_OUTPUT"
           else
             echo "passed=false" >> "$GITHUB_OUTPUT"
@@ -144,9 +151,18 @@ jobs:
             PR_NUM=$(gh pr view "$PR_URL" --json number --jq '.number')
           fi
 
-          # When using GITHUB_TOKEN, downstream PR workflows do not trigger, so merge directly after all local CI checks passed.
-          if [ "${HAS_CUSTOM_TOKEN}" != "true" ] && [ -n "${PR_NUM:-}" ]; then
-            gh pr merge "${PR_NUM}" --squash --delete-branch || echo "::warning::Direct auto-merge skipped; PR #${PR_NUM} left open."
+          # With a PAT the PR triggers the full PR check suite, so hand the
+          # merge to native auto-merge and let required checks gate it. With
+          # GITHUB_TOKEN no PR workflows would run, so merge directly — but
+          # only because every local verify gate above already passed. A
+          # failed merge must fail this step loudly (red run) instead of
+          # being masked as a warning with the PR silently left open.
+          if [ -n "${PR_NUM:-}" ]; then
+            if [ "${HAS_CUSTOM_TOKEN}" = "true" ]; then
+              gh pr merge "${PR_NUM}" --auto --squash --delete-branch
+            else
+              gh pr merge "${PR_NUM}" --squash --delete-branch
+            fi
           fi
 
       - name: Open or update GitHub Issue when manual review or test fix is required

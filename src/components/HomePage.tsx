@@ -89,7 +89,7 @@ export function HomePage({
   return (
     <div className="site">
       <header className="site-header">
-        <button
+        <button type="button"
           className="brand-button"
           onClick={() => window.scrollTo({ top: 0, behavior: 'auto' })}
           aria-label="NaaB Smurf home"
@@ -481,7 +481,7 @@ export function HomePage({
             </div>
             <div className="sample-read__foot">
               <span>Confidence: curated mechanic</span>
-              <button onClick={onOpenData}>
+              <button type="button" onClick={onOpenData}>
                 How evidence is labelled
                 <Icon name="arrowRight" size={13} />
               </button>
@@ -495,7 +495,7 @@ export function HomePage({
               <p className="eyebrow">Data, without theatre</p>
               <h2>A sample you can inspect.</h2>
             </div>
-            <button className="btn btn--secondary" onClick={onOpenData}>
+            <button type="button" className="btn btn--secondary" onClick={onOpenData}>
               <Icon name="book" size={16} />
               Read data &amp; method
             </button>

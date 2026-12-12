@@ -158,8 +158,10 @@ export function DraftBoard({
     <section className="board" aria-label="Draft board">
       <header className="board__head">
         <div className="board__head-copy">
-          {/* LabPage provides the page <h1>; the board title is a section heading. */}
-          <h2>{title}</h2>
+          {/* LabPage provides the page <h1>; the board title is a section heading.
+              tabIndex -1 makes it the focus rescue target after a mobile pick
+              switches columns (the picker/analysis columns become display:none). */}
+          <h2 id="board-title" tabIndex={-1}>{title}</h2>
         </div>
         <span className="board__mode-tag">{modeName}</span>
       </header>

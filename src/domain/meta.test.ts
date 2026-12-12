@@ -41,6 +41,12 @@ describe('meta domain', () => {
     expect(highlights.topPubWin?.pubPicks).toBeGreaterThanOrEqual(5000);
     expect(highlights.mostPickedPub?.pubPicks).toBeGreaterThan(0);
     expect(highlights.mostContestedPro?.proContested).toBeGreaterThan(0);
+    // The highlight must agree with the filtered list's first >=5k-pick row
+    // (same Wilson ranking and the same deterministic tie-breaks).
+    const firstEligible = filterMetaEntries({ view: 'pub' }).find(
+      (entry) => entry.pubRate !== null && entry.pubPicks >= 5000,
+    );
+    expect(highlights.topPubWin?.hero.id).toBe(firstEligible?.hero.id);
   });
 
   it('filters heroes by mechanic capability without breaking sort order', () => {

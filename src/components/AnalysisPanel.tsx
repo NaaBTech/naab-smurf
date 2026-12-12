@@ -77,7 +77,15 @@ function otherSide(side: Side): Side {
 function focusPanelAfterRemoval(button: HTMLElement) {
   window.requestAnimationFrame(() => {
     if (!button.isConnected) {
-      document.getElementById('analysis-title')?.focus({ preventScroll: true });
+      const title = document.getElementById('analysis-title');
+      // On the single-column layout a pick switches to the board column, so
+      // this heading is display:none and focusing it is a no-op (focus would
+      // drop to <body>). Fall back to the board heading, which is visible.
+      if (title && title.getClientRects().length > 0) {
+        title.focus({ preventScroll: true });
+      } else {
+        document.getElementById('board-title')?.focus({ preventScroll: true });
+      }
     }
   });
 }
@@ -294,6 +302,7 @@ export function AnalysisPanel({
                     className={position === pos ? 'is-active' : ''}
                     onClick={() => onPositionChange(pos)}
                     aria-pressed={position === pos}
+                    aria-label={`P${pos} ${POSITION_LABELS[pos]}`}
                     title={POSITION_LABELS[pos]}
                   >
                     P{pos}

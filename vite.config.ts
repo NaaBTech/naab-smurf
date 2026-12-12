@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
+import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
@@ -28,12 +29,18 @@ function normalizeSiteOrigin(raw: string): string {
   if (url.username || url.password || url.search || url.hash) {
     throw new Error(`VITE_SITE_URL must be a bare origin without credentials, query, or fragment: ${trimmed}`);
   }
+  if (url.pathname !== '' && url.pathname !== '/') {
+    throw new Error(`VITE_SITE_URL must be a bare origin without a path: ${trimmed}`);
+  }
+  if (url.protocol === 'http:') {
+    console.warn(
+      '[naab-smurf] VITE_SITE_URL uses http:; production canonical/OG URLs should use an https origin.',
+    );
+  }
   return url.origin;
 }
 
-const siteOrigin = normalizeSiteOrigin(process.env.VITE_SITE_URL ?? '');
-
-function absoluteSocialImages(): Plugin {
+function absoluteSocialImages(siteOrigin: string): Plugin {
   let base = '/';
   return {
     name: 'naab-smurf-social-images',
@@ -87,6 +94,11 @@ function buildOnlyMetaCsp(): Plugin {
     transformIndexHtml: {
       order: 'pre',
       handler(html: string) {
+        if (!/<meta name="theme-color"[^>]*>/.test(html)) {
+          throw new Error(
+            'naab-smurf-meta-csp: theme-color meta anchor not found in index.html; refusing to ship without the meta CSP.',
+          );
+        }
         return html.replace(
           /<meta name="theme-color"[^>]*>/,
           (match) => `${match}\n    <meta http-equiv="Content-Security-Policy" content="${META_CSP}" />`,
@@ -125,9 +137,50 @@ function htaccessBase(): Plugin {
   };
 }
 
-export default defineConfig({
-  base: process.env.VITE_BASE || '/',
-  plugins: [react(), absoluteSocialImages(), buildOnlyMetaCsp(), htaccessBase()],
+// Sitemap for release builds with a configured origin. Without an origin
+// there is no valid absolute URL to list, so no file is emitted (the static
+// robots.txt only makes sense at a domain root and stays a host-level file).
+function sitemapXml(siteOrigin: string): Plugin {
+  let outDir = resolve('dist');
+  let base = '/';
+  return {
+    name: 'naab-smurf-sitemap',
+    apply: 'build',
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+      base = config.base;
+    },
+    async closeBundle() {
+      if (!siteOrigin) return;
+      const urls = ['', 'lab', 'meta', 'blitz'].map((route) => `${siteOrigin}${base}${route}`);
+      const xml =
+        `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+        urls.map((url) => `  <url><loc>${url}</loc></url>`).join('\n') +
+        `\n</urlset>\n`;
+      await writeFile(resolve(outDir, 'sitemap.xml'), xml);
+    },
+  };
+}
+
+// Function form so VITE_* values from `.env` files are actually visible:
+// Vite runs loadEnv() only after this config file executes, so top-level
+// `process.env.VITE_SITE_URL` reads would silently miss file-based config.
+// Shell/CI environment variables win over file values.
+export default defineConfig(({ mode }) => {
+  const fromFiles = loadEnv(mode, process.cwd(), 'VITE_');
+  const env: Record<string, string> = { ...fromFiles };
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.startsWith('VITE_') && value !== undefined) env[key] = value;
+  }
+  const siteOrigin = normalizeSiteOrigin(env.VITE_SITE_URL ?? '');
+  const base = env.VITE_BASE || '/';
+  if (!base.startsWith('/') || !base.endsWith('/')) {
+    throw new Error(`VITE_BASE must be an absolute base with a trailing slash (e.g. /draft/): ${base}`);
+  }
+  return {
+  base,
+  plugins: [react(), absoluteSocialImages(siteOrigin), buildOnlyMetaCsp(), htaccessBase(), sitemapXml(siteOrigin)],
   build: {
     sourcemap: false,
     target: 'es2020',
@@ -166,4 +219,5 @@ export default defineConfig({
     // Scratch copies and measurement harnesses live in .tmp; they are not tests.
     exclude: ['**/node_modules/**', '**/dist/**', '**/.tmp/**'],
   },
+  };
 });

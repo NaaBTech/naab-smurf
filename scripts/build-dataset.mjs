@@ -3,10 +3,11 @@
  * Transform the cached OpenDota material into the compact, versioned dataset
  * consumed by the static application.
  */
-import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = process.cwd();
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE = path.join(ROOT, 'data', 'cache');
 const OUT = path.join(ROOT, 'src', 'data', 'generated');
 const PATCH = process.env.DOTA_PATCH || '7.42';
@@ -19,9 +20,14 @@ const GAME_PATCH_VERIFIED = process.env.DOTA_PATCH_VERIFIED_AT || '2026-12-10';
 
 /** Write via a temp sibling + rename so an interrupted build never leaves a truncated generated JSON behind. */
 async function writeFileAtomic(file, data) {
-  const tmp = `${file}.tmp-${process.pid}`;
-  await writeFile(tmp, data);
-  await rename(tmp, file);
+  const tmp = `${file}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  try {
+    await writeFile(tmp, data);
+    await rename(tmp, file);
+  } catch (error) {
+    await unlink(tmp).catch(() => {});
+    throw error;
+  }
 }
 
 /**
@@ -33,12 +39,22 @@ function safeImageFilename(rawPath) {
   if (typeof rawPath !== 'string') return null;
   const name = rawPath.split('?')[0].split(/[\\/]/).pop() ?? '';
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || name.includes('..')) return null;
+  if (!name.toLowerCase().endsWith('.png')) return null;
   return name;
 }
 
 await mkdir(OUT, { recursive: true });
 const raw = JSON.parse(await readFile(path.join(CACHE, 'raw.json'), 'utf8'));
 const abilityNames = raw.abilityNames || {};
+if (!Array.isArray(raw.heroes) || raw.heroes.length === 0) {
+  throw new Error('Cache raw.json has no heroes array; refusing to build an empty dataset');
+}
+if (!Array.isArray(raw.heroStats)) {
+  throw new Error('Cache raw.json has no heroStats array; refusing to build meta without hero statistics');
+}
+if (!raw.matchups || typeof raw.matchups !== 'object') {
+  throw new Error('Cache raw.json has no matchups object; refusing to build without matchup tables');
+}
 
 const slugOf = (hero) => hero.name.replace('npc_dota_hero_', '');
 const displayAbilities = (heroKey) => {
@@ -60,6 +76,12 @@ const displayAbilities = (heroKey) => {
 
 const heroes = raw.heroes
   .map((hero) => {
+    if (!Number.isInteger(hero?.id) || hero.id <= 0) {
+      throw new Error(`Invalid hero id in cache: ${hero?.id}`);
+    }
+    if (typeof hero.name !== 'string' || typeof hero.localized_name !== 'string') {
+      throw new Error(`Hero ${hero.id} is missing name/localized_name in cache`);
+    }
     const slug = slugOf(hero);
     const portrait = safeImageFilename(hero.img);
     const icon = safeImageFilename(hero.icon);
@@ -83,13 +105,25 @@ const heroes = raw.heroes
   .sort((a, b) => a.name.localeCompare(b.name));
 
 const byId = new Map(heroes.map((hero) => [hero.id, hero]));
+if (byId.size !== heroes.length) {
+  throw new Error(`Duplicate hero ids in cache (${heroes.length} rows, ${byId.size} unique)`);
+}
 const heroStats = new Map(raw.heroStats.map((row) => [row.id, row]));
 const meta = heroes.map((hero) => {
   const row = heroStats.get(hero.id) || {};
+  for (const key of ['pub_pick', 'pub_win', 'pro_pick', 'pro_win', 'pro_ban']) {
+    const value = row[key];
+    if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+      throw new Error(`Invalid ${key} for hero ${hero.id} in cache: ${value}`);
+    }
+  }
   const pubPicks = row.pub_pick || 0;
   const pubWins = row.pub_win || 0;
   const proPicks = row.pro_pick || 0;
   const proWins = row.pro_win || 0;
+  if (pubWins > pubPicks || proWins > proPicks) {
+    throw new Error(`Win counts exceed pick counts for hero ${hero.id} in cache`);
+  }
   return {
     id: hero.id,
     pubPicks,
@@ -111,9 +145,22 @@ let pairs = 0;
 let largePairs = 0;
 for (const hero of heroes) {
   const rows = raw.matchups[hero.id] || [];
+  if (!Array.isArray(rows)) {
+    throw new Error(`Matchup table for hero ${hero.id} is not a list in cache`);
+  }
   const compact = [];
+  const seenOpps = new Set();
   for (const row of rows) {
-    if (!byId.has(row.opp)) continue;
+    if (!Number.isInteger(row?.opp) || !byId.has(row.opp)) {
+      throw new Error(`Matchup for hero ${hero.id} references unknown opponent: ${row?.opp}`);
+    }
+    if (!Number.isInteger(row.games) || row.games <= 0 || !Number.isInteger(row.wins) || row.wins < 0 || row.wins > row.games) {
+      throw new Error(`Invalid matchup counts for hero ${hero.id} vs ${row.opp}: games=${row.games} wins=${row.wins}`);
+    }
+    if (seenOpps.has(row.opp)) {
+      throw new Error(`Duplicate matchup opponent ${row.opp} for hero ${hero.id}`);
+    }
+    seenOpps.add(row.opp);
     compact.push([row.opp, row.games, row.wins]);
     totalGames += row.games;
     pairs += 1;

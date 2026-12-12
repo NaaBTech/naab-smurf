@@ -155,8 +155,6 @@ export function HeroScene() {
     const canvas = canvasRef.current;
     if (!scene || !svg || !canvas) return;
 
-    scene.style.setProperty('--scene-px', '0px');
-    scene.style.setProperty('--scene-py', '0px');
     scene.style.setProperty('--scene-px-2', '0px');
     scene.style.setProperty('--scene-py-2', '0px');
     scene.style.setProperty('--cursor-o', '0');
@@ -177,6 +175,13 @@ export function HeroScene() {
       quality: env.quality,
     });
     const sprites = EMBER_TONES.map((tone) => createGlowSprite(tone));
+    // Precomputed per-tone paint strings: the draw loop runs per ember per
+    // frame, so rebuilding `rgb(...)` / trail styles there is pure GC churn.
+    // Trail alpha is bucketed to 1/20 steps so the cache stays tiny.
+    const coreFills = EMBER_TONES.map((tone) => `rgb(${tone})`);
+    const trailStyles = EMBER_TONES.map((tone) =>
+      Array.from({ length: 21 }, (_, step) => `rgba(${tone}, ${((step / 20) * 0.36).toFixed(3)})`),
+    );
 
     let ctx: CanvasRenderingContext2D | null = null;
     try {
@@ -220,7 +225,6 @@ export function HeroScene() {
       const time = field.time;
       for (const ember of field.embers) {
         if (!ember.active) continue;
-        const tone = EMBER_TONES[ember.tone];
         // Each ember carries its own flicker so the field shimmers unevenly
         // instead of pulsing as one solid sheet.
         const alpha = Math.max(
@@ -236,7 +240,7 @@ export function HeroScene() {
           const speed = Math.hypot(ember.vx, ember.vy);
           if (speed > 0.16) {
             // Velocity-scaled streak: this is the spark trail, not a second dot.
-            ctx.strokeStyle = `rgba(${tone}, ${(alpha * 0.36).toFixed(3)})`;
+            ctx.strokeStyle = trailStyles[ember.tone][Math.round(alpha * 20)];
             ctx.lineWidth = Math.max(0.6, ember.size * 0.52);
             ctx.beginPath();
             ctx.moveTo(ember.x, ember.y);
@@ -256,7 +260,7 @@ export function HeroScene() {
         }
 
         ctx.globalAlpha = alpha * 0.85;
-        ctx.fillStyle = `rgb(${tone})`;
+        ctx.fillStyle = coreFills[ember.tone];
         ctx.beginPath();
         if (ember.shard) {
           ctx.ellipse(ember.x, ember.y, ember.size * 1.45, ember.size * 0.44, ember.angle, 0, TAU);
@@ -301,14 +305,14 @@ export function HeroScene() {
     let pointerWasActive = false;
     let frames = 0;
     let slowFrames = 0;
+    let windowFrames = 0;
+    let windowSlowFrames = 0;
 
     const publishParallax = () => {
       const pointerActive = field.pointer.active;
       if (!pointerActive && !pointerWasActive) return;
       const parallaxX = pointerActive ? ((field.pointer.x - CENTER_X) / 500) * 26 : 0;
       const parallaxY = pointerActive ? ((field.pointer.y - CENTER_Y) / 500) * 26 : 0;
-      scene.style.setProperty('--scene-px', `${parallaxX.toFixed(2)}px`);
-      scene.style.setProperty('--scene-py', `${parallaxY.toFixed(2)}px`);
       scene.style.setProperty('--scene-px-2', `${(parallaxX * -0.8).toFixed(2)}px`);
       scene.style.setProperty('--scene-py-2', `${(parallaxY * -0.8).toFixed(2)}px`);
       // Cursor glow is positioned in % of the full scene box; map the field
@@ -336,12 +340,25 @@ export function HeroScene() {
 
       if (env.animate && !culled) {
         frames += 1;
-        if (elapsed > 26) slowFrames += 1;
-        if (frames === 120 && slowFrames > 62) {
-          // Sustained sub-40fps: keep the emblem, drop the expensive extras.
+        windowFrames += 1;
+        if (elapsed > 26) {
+          slowFrames += 1;
+          windowSlowFrames += 1;
+        }
+        // Sustained sub-40fps: keep the emblem, drop the expensive extras.
+        // Checked over the first 120 frames and then over rolling 600-frame
+        // windows, so a device that throttles later (thermals, background
+        // load) still sheds the dust instead of only ever checking startup.
+        const startupCull = frames === 120 && slowFrames > 62;
+        const windowCull = windowFrames >= 600 && windowSlowFrames > 300;
+        if (startupCull || windowCull) {
           culled = true;
           field.cullDust();
           scene.dataset.quality = 'reduced';
+        }
+        if (windowFrames >= 600) {
+          windowFrames = 0;
+          windowSlowFrames = 0;
         }
       }
       raf = window.requestAnimationFrame(frame);
@@ -434,6 +451,9 @@ export function HeroScene() {
 
     // Off-screen scenes do not step or draw (the homepage is long, and a
     // modal backdrop still leaves the canvas animating behind the blur).
+    // The same signal pauses the purely CSS animations (heat blur, rotating
+    // rings, pulsing tethers/nodes) via the data-inview attribute.
+    scene.dataset.inview = 'true';
     let viewObserver: IntersectionObserver | null = null;
     if (typeof IntersectionObserver === 'function') {
       viewObserver = new IntersectionObserver(
@@ -441,6 +461,7 @@ export function HeroScene() {
           const entry = entries[0];
           if (!entry) return;
           inView = entry.isIntersecting;
+          scene.dataset.inview = String(inView);
           if (!inView) {
             running = false;
             window.cancelAnimationFrame(raf);

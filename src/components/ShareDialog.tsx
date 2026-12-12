@@ -62,7 +62,7 @@ export function ShareDialog({
           onFocus={(event) => event.currentTarget.select()}
           spellCheck={false}
         />
-        <button className={copied ? 'btn btn--success' : 'btn btn--primary'} onClick={copy}>
+        <button type="button" className={copied ? 'btn btn--success' : 'btn btn--primary'} onClick={copy}>
           <Icon name={copied ? 'check' : 'copy'} size={15} />
           {copied ? 'Copied' : 'Copy'}
         </button>
@@ -73,7 +73,7 @@ export function ShareDialog({
         than a silent reinterpretation.
       </p>
       <div className="share-actions">
-        <button className="btn btn--ghost" onClick={onClose}>Close</button>
+        <button type="button" className="btn btn--ghost" onClick={onClose}>Close</button>
         <a
           className="btn btn--secondary"
           href={url}

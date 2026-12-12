@@ -222,6 +222,7 @@ export function MetaPage({
                 type="button"
                 className={position === pos ? 'is-active' : ''}
                 aria-pressed={position === pos}
+                aria-label={`P${pos} ${POSITION_LABELS[pos]}`}
                 title={POSITION_LABELS[pos]}
                 onClick={() => setPosition(pos)}
               >
@@ -247,6 +248,7 @@ export function MetaPage({
                   .filter(Boolean)
                   .join(' ')}
                 aria-pressed={attr === item}
+                aria-label={ATTRIBUTE_META[item].label}
                 title={ATTRIBUTE_META[item].label}
                 onClick={() => setAttr(item)}
               >

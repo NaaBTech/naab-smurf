@@ -116,6 +116,9 @@ export function createDraftState(mode: DraftMode = 'captains', firstPick: Side =
 }
 
 export function getTeam(state: DraftState, side: Side): TeamState {
+  // Fail closed: silently treating an invalid runtime side as Dire would
+  // corrupt the board instead of surfacing the bad caller.
+  if (!isSide(side)) throw new TypeError(`Invalid side: ${side}`);
   return side === 'radiant' ? state.radiant : state.dire;
 }
 

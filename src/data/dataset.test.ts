@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import matchupsJson from './generated/matchups.json';
 import metaJson from './generated/meta.json';
 import { HEROES } from './heroes';
+import { HERO_PROFILES } from './heroProfiles';
 import { DATASET } from './dataset';
 import type { MetaRow } from '../domain/types';
 
@@ -25,6 +26,10 @@ describe('generated dataset integrity', () => {
     expect(HEROES.filter((hero) => hero.cmEnabled)).toHaveLength(DATASET.cmHeroCount);
   });
 
+  it('ships editorial profiles for exactly the roster slugs (no orphans, no gaps)', () => {
+    expect(new Set(Object.keys(HERO_PROFILES))).toEqual(new Set(HEROES.map((hero) => hero.slug)));
+  });
+
   it('ships the portrait and icon referenced by every hero', () => {
     for (const hero of HEROES) {
       expect(existsSync(`public/${hero.portrait}`), `${hero.slug} portrait`).toBe(true);
@@ -35,11 +40,13 @@ describe('generated dataset integrity', () => {
   it('keeps every matchup direction valid and mirrored by its reverse', () => {
     let directions = 0;
     let games = 0;
+    let largePairs = 0;
     for (const [heroId, rows] of Object.entries(matchups)) {
       expect(ids.has(Number(heroId)), `unknown hero ${heroId}`).toBe(true);
       for (const [opponentId, count, wins] of rows) {
         directions += 1;
         games += count;
+        if (count >= 50) largePairs += 1;
         expect(ids.has(opponentId), `unknown opponent ${opponentId}`).toBe(true);
         expect(opponentId).not.toBe(Number(heroId));
         expect(Number.isInteger(count) && count > 0, `games for ${heroId} vs ${opponentId}`).toBe(true);
@@ -58,6 +65,9 @@ describe('generated dataset integrity', () => {
     }
     expect(directions).toBe(DATASET.matchupDirections);
     expect(games).toBe(DATASET.totalMatchupGames);
+    expect(largePairs).toBe(DATASET.pairsWith50Games);
+    expect(Object.keys(matchups)).toHaveLength(DATASET.matchupTables);
+    expect(new Set(Object.keys(matchups).map(Number))).toEqual(ids);
   });
 
   it('keeps hero-level meta rows consistent with their counts', () => {

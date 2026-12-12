@@ -21,7 +21,7 @@ import {
   unavailableHeroIds,
   type DraftState,
 } from './draft';
-import { POSITIONS, POSITION_LABELS } from './rules';
+import { POSITIONS, POSITION_LABELS, isPosition } from './rules';
 import type {
   AntiSynergyFinding,
   BanRecommendation,
@@ -378,6 +378,7 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
 }
 
 function comboEvidence(combo: (typeof CURATED_COMBOS)[number]): SynergyEvidence {
+  const members = combo.heroes.map((slug) => HEROES.find((hero) => hero.slug === slug));
   return {
     kind: 'curated',
     label: combo.name,
@@ -386,7 +387,8 @@ function comboEvidence(combo: (typeof CURATED_COMBOS)[number]): SynergyEvidence 
     ability: combo.abilities.join(' · '),
     execution: combo.execution,
     risk: combo.risk,
-    combo: combo.heroes.map((slug) => HEROES.find((hero) => hero.slug === slug)?.name ?? slug).join(' + '),
+    combo: members.map((hero, index) => hero?.name ?? combo.heroes[index]).join(' + '),
+    comboHeroes: members.filter((hero): hero is Hero => Boolean(hero)),
   };
 }
 
@@ -410,6 +412,8 @@ export function combosForCandidate(candidate: Hero, allies: Hero[]): SynergyEvid
   const out: SynergyEvidence[] = [];
   for (const combo of CURATED_COMBOS) {
     if (!combo.heroes.includes(candidate.slug)) continue;
+    // Unreachable when the candidate is not already an ally (the pool
+    // precondition); kept as protection against a caller that violates it.
     if (combo.heroes.every((slug) => allySlugs.has(slug))) continue;
     if (combo.heroes.every((slug) => allySlugs.has(slug) || slug === candidate.slug)) {
       out.push(comboEvidence(combo));
@@ -783,9 +787,15 @@ function dimensionGapFit(
     const value = ratio * (gap / def.target) * 3.2;
     points += value;
     if (value >= 0.65) {
+      // Cite the same ability the structured `ability` field (and its icon)
+      // names: traits[0] is profile order, which can differ from the
+      // highest-weighted trait topAbility selects.
+      const cited = contribution.topAbility
+        ? (contribution.traits.find((trait) => trait.endsWith(`: ${contribution.topAbility}`)) ?? contribution.topAbility)
+        : (contribution.traits[0] ?? candidate.name);
       reasons.push({
         kind: 'composition',
-        text: `Adds ${def.label.toLowerCase()}: ${contribution.traits[0] ?? candidate.name}.`,
+        text: `Adds ${def.label.toLowerCase()}: ${cited}.`,
         weight: value,
         ability: contribution.topAbility,
         evidence: 'modelled',
@@ -896,7 +906,8 @@ function laneFitForCandidate(
     off: [3, 4],
   };
   const partner = allyPositions.find(
-    (entry) => entry.hero.id !== candidate.id && partnerPositions[lane].includes(entry.position),
+    (entry) =>
+      entry.hero.id !== candidate.id && entry.position !== position && partnerPositions[lane].includes(entry.position),
   );
   const own = partner ? [candidate, partner.hero] : [candidate];
   const enemyLane = enemyPicks
@@ -1165,7 +1176,9 @@ export function rankCandidates(
   const enemyPicks = getTeamPicks(state, side === 'radiant' ? 'dire' : 'radiant');
   const enemies = enemyPicks.map((pick) => HERO_BY_ID.get(pick.heroId)).filter((hero): hero is Hero => Boolean(hero));
   const open = openPositions(state, side);
-  const fixedPosition = options.position ?? null;
+  // Fail closed on a runtime-cast position: an invalid value must not leak
+  // into primaryPosition or role/lane scoring.
+  const fixedPosition = options.position != null && isPosition(options.position) ? options.position : null;
   const blocked = unavailableHeroIds(state);
   const candidates = HEROES.filter(
     (hero) => !blocked.has(hero.id) && (state.mode !== 'captains' || hero.cmEnabled),
@@ -1329,9 +1342,15 @@ export function teamAnalysis(state: DraftState, side: Side): TeamAnalysis {
   }
   const combos = combosFor(heroes);
   for (const combo of combos) {
-    const names = combo.combo?.split(' + ') ?? [];
+    // Structured membership first; the display-string split is only a
+    // fallback for evidence objects built without it (identity must never
+    // depend on a hero name not containing " + ").
+    const memberIds = new Set((combo.comboHeroes ?? []).map((hero) => hero.id));
+    const members = combo.comboHeroes
+      ? heroes.filter((hero) => memberIds.has(hero.id))
+      : heroes.filter((hero) => (combo.combo?.split(' + ') ?? []).includes(hero.name));
     synergies.push({
-      heroes: heroes.filter((hero) => names.includes(hero.name)),
+      heroes: members,
       evidence: [combo],
     });
   }
@@ -1348,6 +1367,10 @@ export function laneOutlooks(state: DraftState, side: Side): LaneOutlook[] {
   return lanesForSide(state, side);
 }
 
+// Draft Advantage is deliberately context-independent: it is a comparative
+// index of the two boards as-is, while bracket/patch mismatch penalties live
+// in the per-candidate recommendations. `_context` is accepted for API
+// symmetry with the other analysis entry points.
 export function draftAdvantage(state: DraftState, _context: AnalysisContext = DEFAULT_CONTEXT): DraftAdvantage {
   const radiantHeroes = teamHeroes(state, 'radiant');
   const direHeroes = teamHeroes(state, 'dire');
@@ -1358,12 +1381,13 @@ export function draftAdvantage(state: DraftState, _context: AnalysisContext = DE
     const keys = ['initiation', 'disable', 'save', 'teamfight', 'waveClear', 'frontline', 'sustain', 'scaling'];
     const compAvg =
       keys.reduce((sum, key) => sum + (comp.find((dimension) => dimension.key === key)?.value ?? 0), 0) / keys.length;
-    // Scale partial lineups around the neutral 50 baseline so placing 1–4 heroes
-    // never drops below an empty 0-hero team; at 5 heroes this equals pure compAvg.
+    // Interpolate partial lineups around the neutral 50 baseline by lineup
+    // coverage: at 0 heroes the score is 50 (the empty-team index), at 5 it
+    // is pure compAvg. Interpolating (rather than adding a coverage bonus
+    // that vanishes at 5) keeps the 4-to-5 transition continuous instead of
+    // dropping up to ~6 points when a fifth hero barely moves compAvg.
     const compScore =
-      heroes.length < 5
-        ? clamp(50 + compAvg - 50 * Math.pow(heroes.length / 5, 0.55), 0, 100)
-        : compAvg;
+      heroes.length < 5 ? clamp(50 + (compAvg - 50) * Math.pow(heroes.length / 5, 0.55), 0, 100) : compAvg;
     // Statistical and mechanical edges are averaged over the same denominator
     // (the number of compared pairs). Dividing mechanical points by only the
     // sampled-pair count inflated sparse-stat matchups by pairs/sampledPairs.

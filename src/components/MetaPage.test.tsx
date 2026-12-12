@@ -23,7 +23,7 @@ describe('MetaPage', () => {
     expect(screen.getByText('128 heroes')).toBeInTheDocument();
 
     const posGroup = screen.getByRole('group', { name: /Filter by position/i });
-    await user.click(within(posGroup).getByRole('button', { name: 'P5' }));
+    await user.click(within(posGroup).getByRole('button', { name: 'P5 Hard Support' }));
     expect(screen.queryByText('128 heroes')).toBeNull();
 
     await user.click(within(screen.getByRole('group', { name: /Meta ranking source/i })).getByRole('button', { name: 'Pro Contested' }));

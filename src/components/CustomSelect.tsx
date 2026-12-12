@@ -50,6 +50,7 @@ export function CustomSelect({
   const [menuPos, setMenuPos] = useState<MenuPosition | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuPosRef = useRef<MenuPosition | null>(null);
   const swallowCleanupRef = useRef<(() => void) | null>(null);
   const listboxId = useId();
 
@@ -84,7 +85,9 @@ export function CustomSelect({
 
   useLayoutEffect(() => {
     if (!open) return;
-    setMenuPos(computePosition());
+    const pos = computePosition();
+    menuPosRef.current = pos;
+    setMenuPos(pos);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, options.length, align, menuMinWidth]);
 
@@ -100,6 +103,11 @@ export function CustomSelect({
       const target = event.target as Node | null;
       if (!target) return;
       if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      // A wrapping <label> caption dispatches a synthetic click to this
+      // trigger (label activation); treating it as an outside click would
+      // close the menu and arm the click-swallower to eat that very click,
+      // leaving the visible label dead. Let the label click toggle instead.
+      if (triggerRef.current?.closest('label')?.contains(target)) return;
       setOpen(false);
       // Only a primary mousedown produces a follow-up click to swallow;
       // right-clicks never emit click, so arming a 2s swallower would eat
@@ -123,6 +131,33 @@ export function CustomSelect({
       swallowCleanupRef.current = cleanup;
       window.addEventListener('click', swallow, true);
     };
+    // Scroll fires per wheel tick on every scroller; reading layout and
+    // setting state per tick thrashes. Coalesce to one rAF pass and bail out
+    // when the computed position is unchanged.
+    let rafId = 0;
+    const applyPosition = () => {
+      rafId = 0;
+      const next = computePosition();
+      if (next) {
+        const prev = menuPosRef.current;
+        if (
+          !prev ||
+          prev.top !== next.top ||
+          prev.left !== next.left ||
+          prev.width !== next.width ||
+          prev.maxHeight !== next.maxHeight ||
+          prev.above !== next.above
+        ) {
+          menuPosRef.current = next;
+          setMenuPos(next);
+        }
+      }
+      const trigger = triggerRef.current;
+      if (trigger) {
+        const rect = trigger.getBoundingClientRect();
+        if (rect.bottom < 0 || rect.top > window.innerHeight) setOpen(false);
+      }
+    };
     const onWindowChange = (event: Event) => {
       if (event.type === 'scroll' && menuRef.current && event.target instanceof Node && menuRef.current.contains(event.target)) {
         return;
@@ -130,12 +165,8 @@ export function CustomSelect({
       // Scrolling/resizing repositions the menu instead of dismissing it
       // (wheeling the sticky picker column must not lose the open select);
       // close only once the trigger itself has left the viewport.
-      setMenuPos(computePosition());
-      const trigger = triggerRef.current;
-      if (trigger) {
-        const rect = trigger.getBoundingClientRect();
-        if (rect.bottom < 0 || rect.top > window.innerHeight) setOpen(false);
-      }
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(applyPosition);
     };
     const onWindowKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -152,6 +183,7 @@ export function CustomSelect({
     window.addEventListener('keydown', onWindowKey, true);
     return () => {
       window.clearTimeout(timer);
+      if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('mousedown', onPointerDown, true);
       window.removeEventListener('scroll', onWindowChange, true);
       window.removeEventListener('resize', onWindowChange);

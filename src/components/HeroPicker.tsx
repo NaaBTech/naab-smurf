@@ -67,6 +67,11 @@ export function HeroPicker({
   useEffect(() => {
     if (!focusSignal || focusSignal === lastFocus.current) return;
     lastFocus.current = focusSignal;
+    // On wide layouts the picker column is already visible; yanking focus to
+    // the search (and centering it in view) whenever a board slot is
+    // activated would steal it from the slot the user just used. Only
+    // rescue focus when the single-column layout actually hides the picker.
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 1279px)').matches === false) return;
     searchRef.current?.focus();
     const reducedMotion =
       typeof window.matchMedia === 'function' &&
@@ -227,6 +232,7 @@ export function HeroPicker({
               .join(' ')}
             onClick={() => setAttr(attribute)}
             aria-pressed={attr === attribute}
+            aria-label={ATTRIBUTE_META[attribute].label}
             title={ATTRIBUTE_META[attribute].label}
           >
             <i aria-hidden="true" />

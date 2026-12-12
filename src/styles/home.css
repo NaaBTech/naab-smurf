@@ -386,12 +386,6 @@
 .scene-rings path:nth-of-type(n + 5) {
   stroke-width: 1.1;
 }
-.scene-lines {
-  pointer-events: none;
-}
-.scene-field {
-  pointer-events: none;
-}
 .scene-reticle {
   fill: none;
   stroke: rgba(229, 181, 116, 0.12);
@@ -474,6 +468,15 @@
 @keyframes tether-pulse {
   0%, 100% { opacity: 0.45; }
   50% { opacity: 0.9; }
+}
+/* HeroScene's IntersectionObserver pauses the canvas loop off-screen; pause
+   the always-on CSS layers with the same signal instead of compositing a
+   blurred heat layer and rotating rings for a scene nobody can see. */
+.hero-scene[data-inview='false'] .hero-scene__heat,
+.hero-scene[data-inview='false'] .scene-rings,
+.hero-scene[data-inview='false'] .scene-tethers,
+.hero-scene[data-inview='false'] .scene-nodes > g {
+  animation-play-state: paused;
 }
 .hero-scene__wordmark strong {
   font-family: var(--font-display);

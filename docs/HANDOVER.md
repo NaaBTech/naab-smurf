@@ -35,7 +35,7 @@ At runtime the app reads only bundled JSON. `localStorage` stores the current dr
 | UI | React 19 + React DOM 19, function components and hooks, no state library |
 | Build | Vite 8, `@vitejs/plugin-react` 6, TypeScript 7 (`tsc --noEmit`) |
 | Tests | Vitest 5 + Testing Library + jsdom |
-| Lint | oxlint 1.95 (`npm run lint`, `oxlint src scripts`) |
+| Lint | oxlint 1.96 (`npm run lint`, `oxlint src scripts`) |
 | Styling | Hand-written CSS with custom properties (`src/styles/`), no CSS framework |
 | Animation | Hand-written Canvas 2D ember field (`src/components/emberField.ts` + `HeroScene.tsx`), one `requestAnimationFrame` loop; no animation library |
 | Hosting | Any static Apache host (DirectAdmin/cPanel), no Node runtime |
@@ -179,7 +179,7 @@ npm run data:update    # both
 
 `npm run data:build` writes a **new dataset ID from today's date**. If you regenerate, update the patch metadata block in `scripts/build-dataset.mjs` and the docs table above, then re-run tests.
 
-Verification conventions used in this repo: exact test count from the run (currently **196 tests in 21 files**, plus 0 lint warnings/errors across 70 files), real command exit codes, and browser checks against the *production build*, not the dev server.
+Verification conventions used in this repo: exact test count from the run (currently **208 tests in 22 files**, plus 0 lint warnings/errors across the `src` + `scripts` tree), real command exit codes, and browser checks against the *production build*, not the dev server.
 
 ---
 
@@ -240,7 +240,8 @@ For a release package, zip the *contents* of `dist/` with hidden files included.
 
 ## 11. Non-obvious implementation details
 
-- **The base path is part of the build.** `vite.config.ts` uses `process.env.VITE_BASE || '/'`; `npm run build:draft` passes `--base=/draft/`, and `src/lib/router.ts` derives its base from `import.meta.env.BASE_URL`. Asset URLs are absolute on purpose (`/draft/assets/…`): with relative URLs a refresh at `/draft/lab` resolves assets against `/draft/lab/` and the page renders blank. Never reintroduce `base: './'`, and never hand-edit `index.html` asset paths.
+- **The base path is part of the build.** `vite.config.ts` reads `VITE_BASE` (default `/`) and `VITE_SITE_URL` through Vite's `loadEnv` merged with the shell environment (shell wins) in its function form, so values in a `.env` file are honoured — top-level `process.env` reads in the config file would silently miss them because `loadEnv` runs after the config executes. `npm run build:draft` passes `--base=/draft/`, and `src/lib/router.ts` derives its base from `import.meta.env.BASE_URL`. Asset URLs are absolute on purpose (`/draft/assets/…`): with relative URLs a refresh at `/draft/lab` resolves assets against `/draft/lab/` and the page renders blank. Never reintroduce `base: './'`, and never hand-edit `index.html` asset paths. Release builds with `VITE_SITE_URL` set also emit a `sitemap.xml` (home/lab/meta/blitz) from the same origin+base.
+- **Sticky lab offsets are measured, not assumed.** The lab status bar wraps to two rows at some widths/modes (e.g. All Pick ≈1440px, 84px tall), so `LabPage` publishes its measured height as `--lab-status-h` (ResizeObserver) and the sticky picker/analysis columns derive `top`/`max-height` from it. Do not hardcode pixel offsets for the status bar again.
 - **Two patch fields, two meanings.** `DATASET.gamePatch` = game rules/curated mechanics; `DATASET.patch` = statistics snapshot. `DEFAULT_CONTEXT.patch` in `analysis.ts` uses `gamePatch`, and any other value triggers a visible mismatch warning plus a confidence downgrade. `share.ts` embeds `gamePatch` in the Envelope `p` field (dataset ID is `d`).
 - **The CM order is `cm-7.40+`.** Seven opening bans, 2/3/2 picks, and the third ban phase alternates first/second. Tests assert all 24 turns and both first-pick mappings. Do not "fix" this to an older order without evidence.
 - **State is one reducer-like command function.** Every draft mutation goes through `executeCommand`, which validates first and records a snapshot for undo (capped at 100). `reset` is undoable because `commit` restores history. Restored share/local data is re-validated: unknown heroes are dropped, duplicates removed, CM turns re-derived from the legal sequence, positions de-duplicated.

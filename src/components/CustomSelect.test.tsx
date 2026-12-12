@@ -103,6 +103,40 @@ describe('CustomSelect', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  it('opens when its wrapping label caption is clicked', async () => {
+    const user = userEvent.setup();
+    render(
+      <label>
+        <span>Position caption</span>
+        <CustomSelect ariaLabel="Label select" value="0" options={options} onChange={vi.fn()} />
+      </label>,
+    );
+    const trigger = screen.getByRole('combobox', { name: 'Label select' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(screen.getByText('Position caption'));
+    expect(screen.getByRole('listbox', { name: 'Label select' })).toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('opens from closed with Space and with Enter without double-toggling', async () => {
+    const user = userEvent.setup();
+    render(<CustomSelect ariaLabel="Keys select" value="0" options={options} onChange={vi.fn()} />);
+    const trigger = screen.getByRole('combobox', { name: 'Keys select' });
+    trigger.focus();
+
+    await user.keyboard(' ');
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    await user.keyboard('{Enter}');
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+  });
+
   it('does not arm a click-swallower when dismissed with a right-click', async () => {
     const user = userEvent.setup();
     const onOther = vi.fn();

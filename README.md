@@ -30,7 +30,7 @@ The product is deliberately focused: no accounts, no backend, no database, no bl
 - **Share and persistence** — compact base64url draft links and local browser restore. No personal data.
 - **Dota 2 hero** — the recognizable Dota 2 emblem built from ~1,000 embers on a Canvas 2D layer: tapered streaks and glowing fragments sampled from the SVG path, a flow field with a rising draft, pointer turbulence with a reticle, a click shockwave that disperses and reforms the shell, depth parallax, device-tiered density and a single static frame under reduced motion. The NaaB Smurf wordmark sits below it.
 - **Quick Draft first** — opening `/lab`, or pressing any "Draft Lab" call to action, lands on **Quick Draft** with a place to start immediately. Only a share link that explicitly encodes Captains Mode or Ranked All Pick restores that mode; a draft saved in another mode is offered in a banner instead of hijacking the entry.
-- **Clean URLs** — `/` and `/lab` on the history API (no hash), `/draft/` and `/draft/lab` in production, refresh-safe through a scoped `.htaccess`. Legacy `#/lab` links redirect to the clean route with their `?d=` payload intact.
+- **Clean URLs** — `/`, `/lab`, `/meta` and `/blitz` on the history API (no hash), `/draft/`, `/draft/lab`, `/draft/meta` and `/draft/blitz` in production, refresh-safe through a scoped `.htaccess`. Legacy `#/lab` links redirect to the clean route with their `?d=` payload intact.
 - **Footer and identity** — one config file (`src/config/site.ts`) owns brand copy, the five social destinations, the NaaB Tech attribution and navigation. Unset destinations render as disabled "Soon" controls rather than fake links, and the copyright year is computed.
 
 ---
@@ -58,7 +58,7 @@ The particle emblem is one composition, not a logo pasted over unrelated decorat
 
 ## Quick start
 
-Requirements: Node.js 20 or newer and npm.
+Requirements: Node.js `^20.19.0 || >=22.12.0` (the Vite 8 floor, also enforced by `engines` in `package.json`) and npm.
 
 ```bash
 npm install
@@ -144,9 +144,9 @@ React components never decide a draft rule. Illegal actions are rejected in `dom
 
 ### Patch 7.42a compatibility
 
-Patch **7.42a** shipped on **2026-11-24** (23:39 UTC). Its complete official notes were reviewed on **2026-11-25**. Captains Mode is unchanged. Every hero, ability, item and neutral-creep change was checked against the curated layer: the only new draft-relevant interaction is Timbersaw's **Reactive Armor**, which now gains a stack when an attack misses him (evasion, blind or uphill), so Phantom Assassin's Blur no longer denies his durability. That interaction was added. No existing curated counter or synergy was invalidated by 7.42a, so none was removed.
+Patch **7.42a** shipped on **2026-11-24** (23:39 UTC). Its complete official notes were reviewed on **2026-11-25** and re-verified on **2026-12-10** with the shipped dataset refresh (`patchVerifiedAt`). Captains Mode is unchanged. Every hero, ability, item and neutral-creep change was checked against the curated layer: the only new draft-relevant interaction is Timbersaw's **Reactive Armor**, which now gains a stack when an attack misses him (evasion, blind or uphill), so Phantom Assassin's Blur no longer denies his durability. That interaction was added. No existing curated counter or synergy was invalidated by 7.42a, so none was removed.
 
-The statistics are a separate snapshot: retrieved on **2026-11-23**, five days after **7.42** and one day **before** 7.42a shipped on 2026-11-24. The snapshot therefore contains no 7.42a-era matches at all, and OpenDota's matchup and hero-stat aggregates are **rolling and not patch-filtered**, so it is not isolated to 7.42 either. The UI shows the game version (`7.42a`) beside `stats 7.42 rolling`, says "rolling public win rate — not patch-isolated", and does not claim a 7.42a-only cohort. The dataset ID, statistical patch and last-update date are shown in the data dialog.
+The statistics are a separate snapshot: retrieved on **2026-12-10**, after 7.42a shipped on 2026-11-24. OpenDota's matchup and hero-stat aggregates are **rolling and not patch-filtered**, so the sample mixes matches across **7.42 and 7.42a** and is isolated to neither cohort. The UI shows the game version (`7.42a`) beside `stats 7.42 rolling`, says "rolling public win rate — not patch-isolated", and does not claim a 7.42a-only cohort. The dataset ID, statistical patch and last-update date are shown in the data dialog.
 
 **Why there is no patch selector.** The lab used to expose a `<select>` whose second option was `Pre-7.42a - warn`. It had no data behind it: no historical matchup table, no per-patch mechanics, no patch-isolated statistics. All it did was downgrade every recommendation's confidence and add a warning, while sitting next to dataset metadata and looking like a data filter. It was removed. The lab now shows the three facts it actually has, permanently, in the status bar and in the data dialog: **Game mechanics: 7.42a verified**, **Statistics: 7.42 rolling — not patch-isolated**, and the dataset id with its last-update date. `AnalysisContext.patch` still exists internally (always the supported game version) so old share payloads keep decoding; an old payload cannot request unsupported mechanics, and the confidence note about rolling statistics is always visible rather than opt-in.
 
@@ -172,22 +172,24 @@ Recommendations start at 50 and add bounded components: statistical matchup edge
 
 ## Performance
 
-The lab was split out of the first route instead of shipping one large bundle to visitors who only read the homepage:
+The lab, meta snapshot, blitz trainer and data-notes dialog are split out of the first route instead of shipping one large bundle to visitors who only read the homepage. Current production build (`npm run build`, sizes from that build's output; hashes vary per build):
 
-| Asset | Raw | Gzip |
+| Chunk | Raw | Gzip |
 |---|---|---|
-| Initial JS (`index-*.js`) | 394.61 kB | 121.49 kB |
-| Lazy Lab JS (`LabPage-*.js`) | 314.09 kB | 100.52 kB |
-| Initial CSS (`index-*.css`) | 47.86 kB | 10.51 kB |
-| Lab CSS (`LabPage-*.css`) | 45.64 kB | 8.56 kB |
+| `index-*.js` (home shell) | 78.31 kB | 27.84 kB |
+| `vendor-react-*.js` | 218.39 kB | 68.16 kB |
+| `LabShell-*.js` (lazy lab) | 77.35 kB | 21.69 kB |
+| `analysis-*.js` (lazy, with lab) | 65.35 kB | 21.10 kB |
+| `data-matchups-*.js` (lazy, with lab) | 175.45 kB | 60.46 kB |
+| `data-roster-*.js` (lazy/shared) | 96.12 kB | 25.51 kB |
+| `index-*.css` | 53.35 kB | 11.43 kB |
+| `LabShell-*.css` | 47.17 kB | 8.70 kB |
 
-The previous single JS bundle was 669.16 kB raw / 206.55 kB gzip. `LabPage` is now loaded with `React.lazy` + `Suspense`, the lab stylesheet is imported by the lab chunk, and the home route reads a lightweight dataset metadata module rather than the full matchup/hero/profile data.
-
-**Remaining large dependency:** the initial chunk still includes the hero roster and editorial profiles because `App` owns the draft state for local restore and the header/draft helpers need the roster. Moving draft ownership into the lazy lab route would remove that cost, but it changes state architecture for a modest gain and was not done in this refinement pass. The lab chunk remains large because it carries the full directional matchup table and the analysis engine; both are required for offline, static analysis. No functionality was removed to hit a size target.
+`LabShell`, `MetaPage`, `BlitzPage` and `DataNotes` load with `React.lazy` + `Suspense`, their stylesheets travel with their chunks, and the home route reads a lightweight dataset metadata module (`src/data/dataset.ts`) rather than the full matchup/hero/profile data — keep it that way: importing the `src/data` barrel from a home component collapses the split. The lab chunks remain large because they carry the full directional matchup table and the analysis engine; both are required for offline, static analysis. No functionality was removed to hit a size target. Upload the whole `assets/` folder on deploy; never cherry-pick files by name.
 
 Hero images are self-hosted, lazy-loaded and sized (256×144 portraits, 32×32 icons). The picker renders 128 cards; off-screen images use `loading="lazy"`.
 
-**Load budget** (cold cache, measured on the built `/draft/` app): home is 6 requests / ~201 KB transferred (118 KB JS, 11 KB CSS, 69 KB fonts) and paints its first content at ~0.5–1.0 s; the lab adds the lazy chunk and the visible hero portraits (54 requests / ~3.2 MB at 1280, 12 requests / ~333 KB at 390, where the picker is collapsed). Portrait images are `loading="lazy" decoding="async"`, so only the visible grid rows load.
+**Load budget** (cold cache): the homepage loads the index + vendor-react JS, the index CSS and the two self-hosted fonts, and paints its first content before the lazy routes are ever requested; opening the lab adds the lazy lab/analysis/roster/matchup chunks. Portrait images are `loading="lazy" decoding="async"`, so only the visible grid rows load.
 
 **Hero budget.** Measured on the production build in this machine's preview panel: the desktop field draws 1,090 embers in a 621² CSS-px canvas at DPR 1 with ~764 canvas calls and **≈2.9 ms of canvas API time per frame**. The panel throttles `requestAnimationFrame` (an empty page measured ~32 fps there), so its FPS number says more about the panel than about the field: the field measured ~41 fps against that ceiling. Treat the millisecond cost per frame and the call count as the real figures, and the frame rate as indicative only. A reduced-motion visitor gets a single drawn frame and no loop. No physical phone, Safari or Firefox was measured.
 
@@ -200,23 +202,9 @@ npm run lint
 npm test
 ```
 
-Lint reports **0 errors and 0 warnings** (50 files). The delivered test run is **96 passing tests across 13 files**:
+Lint reports **0 errors and 0 warnings**. The delivered test run is **208 passing tests across 22 files** (`npm test` prints the exact count and exit code; types are checked by `npm run typecheck`).
 
-- `src/domain/draft.test.ts` — 20
-- `src/domain/analysis.test.ts` — 17
-- `src/lib/router.test.ts` — 8
-- `src/App.test.tsx` — 7
-- `src/data/mechanics.test.ts` — 7
-- `src/components/emberField.test.ts` — 6
-- `src/components/SiteFooter.test.tsx` — 7
-- `src/components/HomePage.test.tsx` — 6
-- `src/data/dataset.test.ts` — 5
-- `src/components/LabPage.test.tsx` — 5
-- `src/components/HeroScene.test.tsx` — 4
-- `src/config/site.test.ts` — 3
-- `src/components/AppErrorBoundary.test.tsx` — 1
-
-The suite covers the exact 24-action sequence, both first-pick mappings, complete drafts, illegal actions, duplicate prevention, quick replace/remove/position swap/side swap, all-pick phase caps, known bans, two-team revealed-pick recording, undo/redo/reset, sharing round-trips and malicious payload rejection, cross-dataset local restore, matchup confidence, missing samples, composition, anti-synergy, lane outlooks, recommendation ranking, worst picks, bans, patch/bracket warnings, hero search/filter, keyboard focus and shortcuts, mobile panel switching, the share dialog, and dataset/ability integrity (unique ids, slugs and files; complete portrait/icon sets; valid matchup ids; consistent win/loss totals; CM availability; no ambiguous alias collisions).
+The suite covers the exact 24-action sequence, both first-pick mappings, complete drafts, illegal actions, duplicate prevention, quick replace/remove/position swap/side swap, all-pick phase caps, known bans, two-team revealed-pick recording, undo/redo/reset, sharing round-trips (including after side swaps, cross-side moves, edits and RAP bans) and malicious payload rejection, cross-dataset local restore, matchup confidence, missing samples, composition, anti-synergy, lane outlooks, recommendation ranking, worst picks, bans, patch/bracket warnings, the Meta Snapshot ranking and Blitz trainer pools/timer, hero search/filter, keyboard focus and shortcuts, mobile panel switching, the share dialog, toasts and error-boundary recovery, and dataset/ability integrity (unique ids, slugs and files; complete portrait/icon sets; valid matchup ids; mirrored directional totals; CM availability; no ambiguous alias collisions).
 
 This pass added the regression tests the new behaviour needs: history routing (`/lab`, base-path building, legacy `#/lab` migration with the payload preserved, popstate), Quick Draft as the default entry and reset target, a saved Captains Mode draft not overriding the default, the footer's five socials and their disabled/configured states, the computed copyright line, and the ember field (counts, dispersion and reform, burst cooldown, pointer turbulence, settling, dust culling). The hero tests now assert the canvas field's device tiers, pointer reaction and burst/reform rather than SVG node counts.
 
@@ -249,8 +237,8 @@ What was actually checked in this pass:
 
 - **Eight viewports** (320×568, 360×800, 390×844, 768×1024, 1024×768, 1280×720, 1440×900, 1920×1080) × both routes, 16 page loads against the `/draft/` build: **zero horizontal overflow**, **zero clipped text**, **zero controls below the 24 px target minimum**, **zero console errors**, **zero failed requests**, and every asset requested under `/draft/`.
 - The primary hero action stays above the fold at every size, including 320×568 (CTA at y 513 of 568).
-- **Routes:** `/draft/` (homepage), `/draft/lab` (direct load, Quick Draft selected), a refresh on `/draft/lab`, the legacy `/draft/#/lab` (redirects to `/draft/lab` and renders the lab), and a share link round-trip (`/draft/lab?d=…` restores the saved draft and then the URL is cleaned to `/draft/lab`).
-- **Footer at 1280:** five social buttons in their disabled "Soon" state (no href, `aria-disabled`, no fake destination), `© 2026 NaaB Smurf. All rights reserved.` computed from the current year, `Powered by NaaB Tech` rendered as text because no URL is configured yet, and the dataset disclosure line beneath the columns.
+- **Routes:** `/draft/` (homepage), `/draft/lab` (direct load, Quick Draft selected), `/draft/meta` and `/draft/blitz` (direct loads), a refresh on `/draft/lab`, the legacy `/draft/#/lab` (redirects to `/draft/lab` and renders the lab), and a share link round-trip (`/draft/lab?d=…` restores the saved draft and then the URL is cleaned to `/draft/lab`). The automated browser sweep (`npm run test:browser`) re-checks all four routes at three viewports on every run.
+- **Footer at 1280:** five social links to the configured NaaB Tech destinations in `src/config/site.ts` (Telegram, Instagram, LinkedIn, X, GitHub; an unset URL would render as a disabled "Soon" control instead of a fake link), `© 2026 NaaB Smurf. All rights reserved.` computed from the current year, `Powered by NaaB Tech` linked to the configured parent URL, and the dataset disclosure line beneath the columns.
 - **Ember field:** the pointer still shows the reticle and a cavity in the shell; the burst still shows the shockwave and the embers thrown outward. Screenshots are single frames, so reformation was verified by the automated tests and by the field's own state, not by a video.
 - The desktop captures are bitmaps downscaled by the preview panel (759 px wide) although the page itself rendered at 1280 px; read them for composition and colour, not pixel-level detail.
 - Reduced motion was verified through the automated tests and the component's rendered state (one drawn frame, no loop); it was not captured as a still this time.
@@ -261,11 +249,11 @@ What was actually checked in this pass:
 ## Production build and shared hosting
 
 ```bash
-npm run build        # domain root: /assets/…, routes / and /lab
-npm run build:draft  # subdirectory: /draft/assets/…, routes /draft/ and /draft/lab
+npm run build        # domain root: /assets/…, routes /, /lab, /meta, /blitz
+npm run build:draft  # subdirectory: /draft/assets/…, routes /draft/, /draft/lab, /draft/meta, /draft/blitz
 ```
 
-The base path is configurable: `vite.config.ts` uses `process.env.VITE_BASE || '/'`, and `build:draft` passes `--base=/draft/`. The router derives its base from `import.meta.env.BASE_URL`, so asset URLs and route matching cannot disagree, and a refresh on a nested route never resolves assets relative to `/draft/lab/`. Use the build that matches where the folder will live; a `/draft/` build uploaded to a domain root (or vice versa) will load neither its assets nor its routes correctly.
+The base path is configurable: `vite.config.ts` reads `VITE_BASE` (default `/`) from the shell environment or a `.env` file via Vite's `loadEnv` (shell wins), and `build:draft` passes `--base=/draft/`. The router derives its base from `import.meta.env.BASE_URL`, so asset URLs and route matching cannot disagree, and a refresh on a nested route never resolves assets relative to `/draft/lab/`. Use the build that matches where the folder will live; a `/draft/` build uploaded to a domain root (or vice versa) will load neither its assets nor its routes correctly.
 
 Routing is history-based (`/lab`), so a static host has to answer a deep link with the app shell. The build ships `public/.htaccess` (copied into `dist/`), scoped to the Draft Lab directory so the WordPress site above it is untouched:
 
@@ -288,7 +276,7 @@ DirectoryIndex index.html
 
 Real files (`/draft/assets/*.js`, `/draft/heroes/*.png`, fonts) are served directly by the first two conditions; everything else inside `/draft/` becomes the shell. The same file stops `index.html` from being cached, so a deploy is picked up on the next load. If the host ignores `.htaccess` (`AllowOverride None`, nginx, some panels), `/draft/lab` will 404 on refresh: either enable the rewrite or point the directory's 404 handler at `index.html`.
 
-The build emits two JS chunks and two CSS files. Upload the whole `assets/` folder; the lazy `LabPage-*.js` and `LabPage-*.css` must not be omitted. Do not upload `node_modules`, `data/cache`, source files or `.env` files. Upload new `assets/` first and overwrite `index.html` last when updating. Practical handover, verification, update/rollback and troubleshooting: [docs/deployment-shared-hosting.md](docs/deployment-shared-hosting.md); WordPress-specific detail: [docs/deployment/cpanel-deployment.md](docs/deployment/cpanel-deployment.md).
+The build emits several JS/CSS chunks (entry, vendor, and lazy per-route chunks — see the Performance table). Upload the whole `assets/` folder; never cherry-pick chunk files by name, because the lazy chunks reference each other. Do not upload `node_modules`, `data/cache`, source files or `.env` files. Upload new `assets/` first and overwrite `index.html` last when updating. Practical handover, verification, update/rollback and troubleshooting: [docs/deployment-shared-hosting.md](docs/deployment-shared-hosting.md); WordPress-specific detail: [docs/deployment/cpanel-deployment.md](docs/deployment/cpanel-deployment.md).
 
 ---
 
@@ -303,7 +291,7 @@ The build emits two JS chunks and two CSS files. Upload the whole `assets/` fold
 - Hero capability profiles are editorial. They intentionally favour explainability over a learned model and can be wrong for unusual builds.
 - The UI is English-only. A future Persian/RTL release needs a translation pass and direction-specific layout review; this build does not implement a language switcher.
 - **Clean URLs need a server fallback.** `/draft/lab` is resolved on the client. Without the shipped `.htaccess` (or an equivalent rewrite/404 fallback), a deep link or refresh returns the host's 404 even though in-app navigation still works.
-- **Social links and the NaaB Tech URL are intentionally empty.** The footer renders disabled "Soon" controls until real destinations are added to `src/config/site.ts`; no placeholder account is invented.
+- **Social links and the NaaB Tech URL live only in `src/config/site.ts`.** All five social destinations and the parent URL are currently configured and render as real links; if a URL is ever unset, that control renders as a disabled "Soon" state instead of a fake destination — a placeholder account is never invented.
 - No analytics, accounts, server APIs or personal data are present.
 - **No production origin is configured**, so `og:image` / `twitter:image` are base-absolute paths (`/og-cover.png`, or `/draft/og-cover.png` in the subdirectory build) rather than absolute URLs. Social crawlers generally want a full URL: build with `VITE_SITE_URL=https://your-domain.com` and the build plugin promotes those two tags to absolute URLs and adds `og:url` plus `link rel="canonical"`; nothing else needs editing. `robots.txt` ships in both bases and allows crawling. The card itself (`public/og-cover.png`, 1200×630) is a capture of the current landing page.
 - The Dota 2 mark is a Valve trademark. No Valve-issued license is bundled; re-check Valve's trademark and fan-content terms before monetisation.

@@ -109,6 +109,13 @@ function buildCounterTemplates(): BlitzPromptTemplate[] {
     const candidatePool = HEROES.filter((hero) => {
       if (forbiddenIds.has(hero.id)) return false;
       const rec = matchupRecord(hero.id, anchor.id);
+      // Distractor evidence floors (both kinds): a hero with >=50 games at or
+      // above the floor could be defended as a correct answer, so it is
+      // excluded. Mechanical questions use 0.505 (the curated answer often
+      // has a modest sample record, so only clearly favourable samples are
+      // ambiguous); statistical questions use the stricter 0.495 below
+      // because their answer is itself defined by a >=55% sample. Sub-50-game
+      // samples are unverified evidence and never disqualify a distractor.
       if (rec && rec.games >= 50 && rec.wins / rec.games >= 0.505) return false;
       // A distractor the analysis engine itself models as a mechanical counter
       // to the anchor would be a defensible correct answer; never offer one.
@@ -178,6 +185,7 @@ function buildCounterTemplates(): BlitzPromptTemplate[] {
       const candidatePool = HEROES.filter((hero) => {
         if (forbiddenIds.has(hero.id)) return false;
         const rec = matchupRecord(hero.id, item.anchor.id);
+        // Stricter floor than mechanical questions (see buildCounterTemplates).
         if (rec && rec.games >= 50 && rec.wins / rec.games >= 0.495) return false;
         if (mechanicalCountersFor(hero, [item.anchor]).length > 0) return false;
         return true;

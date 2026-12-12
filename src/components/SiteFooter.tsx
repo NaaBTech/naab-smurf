@@ -123,7 +123,7 @@ export function SiteFooter({
                 {link.label}
               </a>
             ))}
-            <button onClick={onOpenData}>Limitations</button>
+            <button type="button" onClick={onOpenData}>Limitations</button>
           </nav>
           <div className="footer-col footer-col--dataset">
             <h2 className="footer-title">Dataset</h2>

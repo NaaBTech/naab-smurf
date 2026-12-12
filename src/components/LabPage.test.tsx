@@ -155,7 +155,7 @@ describe('LabPage', () => {
 
     const attrGroup = screen.getByRole('group', { name: /Primary attribute/i });
     const allBtn = within(attrGroup).getByRole('button', { name: 'All' });
-    const uniBtn = within(attrGroup).getByRole('button', { name: 'UNI' });
+    const uniBtn = within(attrGroup).getByRole('button', { name: 'Universal' });
 
     expect(allBtn).toHaveAttribute('aria-pressed', 'true');
     expect(allBtn.className).toContain('is-active');

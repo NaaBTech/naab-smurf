@@ -12,6 +12,7 @@ import {
   recordBlitzRun,
 } from './blitz';
 import { mechanicalCountersFor, synergiesFor } from './analysis';
+import { matchupRecord } from '../data';
 
 describe('Draft Blitz engine', () => {
   afterEach(() => {
@@ -58,6 +59,13 @@ describe('Draft Blitz engine', () => {
         for (const distractor of question.options.filter((option) => option.id !== question.answer.id)) {
           if (question.kind === 'counter') {
             expect(mechanicalCountersFor(distractor, [question.anchor])).toHaveLength(0);
+            // Statistical defensibility floors by evidence kind: a distractor
+            // with >=50 games at/above the floor could be argued correct.
+            const rec = matchupRecord(distractor.id, question.anchor.id);
+            if (rec && rec.games >= 50) {
+              const floor = question.evidenceKind === 'statistical' ? 0.495 : 0.505;
+              expect(rec.wins / rec.games).toBeLessThan(floor);
+            }
           } else {
             expect(synergiesFor(distractor, [question.anchor])).toHaveLength(0);
           }

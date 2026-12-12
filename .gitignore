@@ -16,5 +16,12 @@ data/fetch.log
 # Environment & OS files
 .env
 .env.*
+!.env.example
 .DS_Store
 Thumbs.db
+
+# Tooling output
+coverage/
+*.log
+*.tsbuildinfo
+results.sarif

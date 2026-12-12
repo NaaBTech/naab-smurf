@@ -107,20 +107,27 @@ export function filterMetaEntries(options: MetaFilterOptions): MetaEntry[] {
 export function metaHighlights(): MetaHighlights {
   // Keep the >=5,000-pick floor, and rank inside it by the same Wilson lower
   // bound as the main list so the highlight agrees with the #1 row.
+  // Same deterministic tie-breaks as the filtered list (picks, then name) so
+  // a highlight can never disagree with the #1 row on an exact tie.
   const topPubWin =
     [...ALL_META_ENTRIES]
       .filter((entry) => entry.pubRate !== null && entry.pubPicks >= 5000)
       .sort(
         (a, b) =>
           wilsonLowerBound(b.pubRate, b.pubPicks) - wilsonLowerBound(a.pubRate, a.pubPicks) ||
-          b.pubPicks - a.pubPicks,
+          b.pubPicks - a.pubPicks ||
+          a.hero.name.localeCompare(b.hero.name),
       )[0] ?? null;
 
   const mostPickedPub =
-    [...ALL_META_ENTRIES].sort((a, b) => b.pubPicks - a.pubPicks)[0] ?? null;
+    [...ALL_META_ENTRIES].sort(
+      (a, b) => b.pubPicks - a.pubPicks || a.hero.name.localeCompare(b.hero.name),
+    )[0] ?? null;
 
   const mostContestedPro =
-    [...ALL_META_ENTRIES].sort((a, b) => b.proContested - a.proContested)[0] ?? null;
+    [...ALL_META_ENTRIES].sort(
+      (a, b) => b.proContested - a.proContested || a.hero.name.localeCompare(b.hero.name),
+    )[0] ?? null;
 
   return { topPubWin, mostPickedPub, mostContestedPro };
 }

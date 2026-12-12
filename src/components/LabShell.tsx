@@ -197,7 +197,9 @@ export function LabShell({
   const storagePausedRef = useRef(false);
   const saveWarnedRef = useRef(false);
   const savedDraftRef = useRef(savedDraft);
-  savedDraftRef.current = savedDraft;
+  useEffect(() => {
+    savedDraftRef.current = savedDraft;
+  }, [savedDraft]);
 
   const isSaveProtected = useCallback(
     () =>
@@ -225,7 +227,10 @@ export function LabShell({
   useEffect(() => {
     if (isSaveProtected() && !touched.current) return;
     const timer = window.setTimeout(() => {
-      if (!writeLocalDraft(state) && !saveWarnedRef.current) {
+      if (writeLocalDraft(state)) {
+        // A later success re-arms the one-time warning for future failures.
+        saveWarnedRef.current = false;
+      } else if (!saveWarnedRef.current) {
         saveWarnedRef.current = true;
         notify('This draft could not be saved on this device (storage unavailable or full). It still works for this session and can be shared by link.', 'warn');
       }
@@ -302,7 +307,7 @@ export function LabShell({
   useEffect(() => {
     const flush = () => {
       if (isSaveProtected() && !touched.current) return;
-      writeLocalDraft(stateRef.current);
+      if (writeLocalDraft(stateRef.current)) saveWarnedRef.current = false;
     };
     window.addEventListener('pagehide', flush);
     return () => {

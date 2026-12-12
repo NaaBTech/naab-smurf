@@ -4,6 +4,12 @@ import { Icon } from './Icon';
 
 // Stack of open modals: only the topmost responds to Escape.
 const modalStack: symbol[] = [];
+// Depth of modals currently holding the scroll lock. Only the last modal to
+// close restores the body overflow captured by the first, so stacked modals
+// unmounting in any order cannot leak `overflow: hidden` (or prematurely
+// unlock scrolling while another modal is still open).
+let modalDepth = 0;
+let rootBodyOverflow: string | null = null;
 
 export function Modal({
   title,
@@ -25,26 +31,31 @@ export function Modal({
   const panelRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
 
   useEffect(() => {
     const token = Symbol('modal');
     modalStack.push(token);
+    modalDepth += 1;
+    if (modalDepth === 1) rootBodyOverflow = document.body.style.overflow;
 
     const previous = document.activeElement as HTMLElement | null;
-    const bodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     // Inert every sibling of the portal backdrop so neither keyboard nor
     // assistive-technology browse mode can wander into the background.
     // ToastViewport stays live so feedback from inside the dialog (e.g. "Copied")
-    // is still announced and dismissible.
+    // is still announced and dismissible. Only elements this modal newly
+    // inerted are restored by it, so closing a stacked modal re-enables the
+    // backdrop beneath it while the root stays inert under the outer modal.
     const backdrop = backdropRef.current;
-    const inerted: Array<[HTMLElement, boolean]> = [];
+    const newlyInerted: HTMLElement[] = [];
     if (backdrop) {
       for (const el of Array.from(document.body.children) as HTMLElement[]) {
         if (el === backdrop || el.contains(backdrop) || el.hasAttribute('data-toast-viewport')) continue;
-        inerted.push([el, el.inert]);
+        if (!el.inert) newlyInerted.push(el);
         el.inert = true;
       }
     }
@@ -97,8 +108,15 @@ export function Modal({
       window.removeEventListener('keydown', onKey);
       const index = modalStack.indexOf(token);
       if (index >= 0) modalStack.splice(index, 1);
-      for (const [el, wasInert] of inerted) el.inert = wasInert;
-      document.body.style.overflow = bodyOverflow;
+      for (const el of newlyInerted) el.inert = false;
+      modalDepth -= 1;
+      if (modalDepth <= 0) {
+        modalDepth = 0;
+        if (rootBodyOverflow !== null) {
+          document.body.style.overflow = rootBodyOverflow;
+          rootBodyOverflow = null;
+        }
+      }
       if (previous?.isConnected) previous.focus();
     };
   }, []);
@@ -120,7 +138,7 @@ export function Modal({
         aria-describedby={subtitle ? subtitleId : undefined}
         tabIndex={-1}
       >
-        <button className="modal__close btn btn--icon btn--ghost" onClick={onClose} aria-label="Close dialog">
+        <button type="button" className="modal__close btn btn--icon btn--ghost" onClick={onClose} aria-label="Close dialog">
           <Icon name="close" size={18} />
         </button>
         <header className="modal__head">

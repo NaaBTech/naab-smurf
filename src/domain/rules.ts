@@ -81,10 +81,12 @@ const PHASE_BY_TURN: Record<number, { phase: string; phaseShort: CmAction['phase
 };
 
 export function otherSide(side: Side): Side {
+  if (!isSide(side)) throw new TypeError(`Invalid side: ${side}`);
   return side === 'radiant' ? 'dire' : 'radiant';
 }
 
 export function buildCmSequence(firstPickSide: Side): CmAction[] {
+  if (!isSide(firstPickSide)) throw new TypeError(`Invalid first-pick side: ${firstPickSide}`);
   const map: Record<'first' | 'second', Side> = {
     first: firstPickSide,
     second: otherSide(firstPickSide),

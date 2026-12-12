@@ -48,6 +48,11 @@ export default function App() {
   const focusMainOnRoute = useRef(false);
   const [boot] = useState(bootstrapRoute);
   const [route, setRoute] = useState<Route>(boot.route);
+  const routeRef = useRef<Route>(boot.route);
+  // Set when a route change arrives from Back/Forward so the route effect
+  // below leaves native scroll restoration (and focus) alone instead of
+  // forcing scroll-to-top on every historical navigation.
+  const popstateNavRef = useRef(false);
   const [migratedToLab, setMigratedToLab] = useState<boolean>(boot.migratedToLab);
   const [initialMode, setInitialMode] = useState<DraftMode | null>(null);
   const [initialSeed, setInitialSeed] = useState<LabSeed | null>(null);
@@ -58,9 +63,15 @@ export default function App() {
   }, [route]);
 
   useEffect(() => {
+    routeRef.current = route;
+  }, [route]);
+
+  useEffect(() => {
     const sync = () => {
       migrateLegacyUrl();
-      setRoute(readRoute(window.location));
+      const next = readRoute(window.location);
+      if (next !== routeRef.current) popstateNavRef.current = true;
+      setRoute(next);
     };
     window.addEventListener('popstate', sync);
     window.addEventListener('hashchange', sync);
@@ -87,14 +98,17 @@ export default function App() {
         anchorTimer = window.setTimeout(() => target.scrollIntoView({ behavior: 'auto' }), 30);
       }
     }
-    if (!anchored) {
+    const fromPopstate = popstateNavRef.current;
+    popstateNavRef.current = false;
+    if (!anchored && !fromPopstate) {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }
     // Programmatic navigation unmounts the clicked control, which would drop
     // focus to <body> and restart tabbing at the skip link. Move focus to the
     // destination <main> (retrying briefly while a lazy chunk mounts). This
     // only runs for our own nav actions, never for initial load or popstate.
-    if (focusMainOnRoute.current) {
+    if (fromPopstate) focusMainOnRoute.current = false;
+    if (!fromPopstate && focusMainOnRoute.current) {
       focusMainOnRoute.current = false;
       let attempts = 0;
       const tryFocus = () => {
@@ -113,9 +127,12 @@ export default function App() {
     };
   }, [route]);
 
+  // Only arm the focus rescue when the route actually changes; arming it for
+  // a same-route call would leave the flag set and steal focus on the *next*
+  // unrelated navigation.
   const openLab = (mode?: DraftMode, seed?: LabSeed) => {
     const resolvedMode = seed ? 'quick' : mode;
-    focusMainOnRoute.current = true;
+    if (route !== 'lab') focusMainOnRoute.current = true;
     setInitialMode(resolvedMode ?? null);
     setInitialSeed(seed ?? null);
     navigate('lab', { search: resolvedMode && resolvedMode !== 'quick' ? `?mode=${resolvedMode}` : '' });
@@ -123,19 +140,19 @@ export default function App() {
   };
 
   const openMeta = () => {
-    focusMainOnRoute.current = true;
+    if (route !== 'meta') focusMainOnRoute.current = true;
     navigate('meta');
     setRoute('meta');
   };
 
   const openBlitz = () => {
-    focusMainOnRoute.current = true;
+    if (route !== 'blitz') focusMainOnRoute.current = true;
     navigate('blitz');
     setRoute('blitz');
   };
 
   const goHome = () => {
-    focusMainOnRoute.current = true;
+    if (route !== 'home') focusMainOnRoute.current = true;
     navigate('home');
     setRoute('home');
   };
@@ -156,12 +173,14 @@ export default function App() {
         Skip to content
       </a>
       {route === 'home' ? (
-        <HomePage
-          onOpenLab={openLab}
-          onOpenMeta={openMeta}
-          onOpenBlitz={openBlitz}
-          onOpenData={() => setDataOpen(true)}
-        />
+        <AppErrorBoundary resetKey={route}>
+          <HomePage
+            onOpenLab={openLab}
+            onOpenMeta={openMeta}
+            onOpenBlitz={openBlitz}
+            onOpenData={() => setDataOpen(true)}
+          />
+        </AppErrorBoundary>
       ) : route === 'meta' ? (
         <AppErrorBoundary resetKey={route}>
           <Suspense fallback={routeFallback}>

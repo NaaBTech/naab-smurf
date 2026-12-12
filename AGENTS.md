@@ -12,7 +12,7 @@ Read `docs/HANDOVER.md` before changing anything. It is the authoritative descri
 - Brand copy, social URLs, the NaaB Tech URL and navigation (header **and** footer, via `SITE.headerNav` / `SITE.footerNav`) live only in `src/config/site.ts`. Never invent a social destination: an unset `url` must stay a disabled "Soon" control.
 - `index.html` references the favicon, `og:image` and `twitter:image` through `%BASE_URL%`, never `./…`, so both deployment bases resolve them from every route (including `/draft/lab`). Absolute social URLs, `og:url` and the canonical link come from `VITE_SITE_URL` at build time; do not hardcode a domain.
 - Keep the app inside `AppErrorBoundary` (`src/components/AppErrorBoundary.tsx`): a render error must show the recovery screen, never a blank page. It never clears storage by itself.
-- Controls need a 24×24 CSS-px target; the browser sweep in `.tmp/qa-sweep.mjs` flags anything smaller. Decorative micro-text is exempt, real buttons and links are not.
+- Controls need a 24×24 CSS-px target; the browser sweep (`scripts/qa-browser.mjs`, `npm run test:browser`) flags anything smaller. Decorative micro-text is exempt, real buttons and links are not.
 - Draft Lab entry is **Quick Draft** by default; shared payloads may restore their own mode, and a draft saved in another mode is offered in a banner rather than applied silently.
 - The patch `<select>` was removed deliberately: there is no patch-isolated data behind it. Keep the informational chips (`Mechanics 7.42a verified`, `Stats 7.42 rolling — not patch-isolated`, dataset date) instead.
 - Dota 2 is a Valve trademark; the CC0 Simple Icons tracing grants no trademark rights. Do not imply endorsement.

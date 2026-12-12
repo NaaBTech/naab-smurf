@@ -33,10 +33,17 @@ if ($root === false || str_contains($uri, "\0")) {
     return true;
 }
 
-if ($uri === '/draft') {
-    $uri = '/';
-} elseif (str_starts_with($uri, '/draft/')) {
-    $uri = '/' . substr($uri, strlen('/draft/'));
+// Deployment prefix to strip (default /draft/ for the shared-hosting
+// build). Override with SMOKE_BASE_PREFIX=/custom for other VITE_BASE
+// subdirectories; '/' or '' disables stripping (root build).
+$prefix = getenv('SMOKE_BASE_PREFIX') ?: '/draft';
+$prefix = '/' . trim($prefix, '/');
+if ($prefix !== '/') {
+    if ($uri === $prefix) {
+        $uri = '/';
+    } elseif (str_starts_with($uri, $prefix . '/')) {
+        $uri = '/' . substr($uri, strlen($prefix) + 1);
+    }
 }
 
 // Block dotfile probing (e.g. .htaccess, .git, .env), mirroring .htaccess.

@@ -90,6 +90,8 @@ export function BlitzPage({
   const deadlineRef = useRef<number | null>(null);
   const timeLeftRef = useRef(timeLeft);
   const feedbackRef = useRef<HTMLDivElement>(null);
+  const promptRef = useRef<HTMLHeadingElement>(null);
+  const summaryRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     timeLeftRef.current = timeLeft;
@@ -101,6 +103,17 @@ export function BlitzPage({
       feedbackRef.current?.focus({ preventScroll: true });
     }
   }, [chosenId]);
+
+  // Phase transitions unmount the focused control (Start, Next Prompt,
+  // Finish); without a rescue focus drops to <body> and Tab restarts at the
+  // skip link mid-run. Land on the new prompt / summary heading instead.
+  useEffect(() => {
+    if (phase === 'playing' && chosenId === null && question) {
+      promptRef.current?.focus({ preventScroll: true });
+    } else if (phase === 'summary') {
+      summaryRef.current?.focus({ preventScroll: true });
+    }
+  }, [phase, chosenId, question]);
 
   const finishRun = useCallback(
     (finalScore: number, finalMaxStreak: number, entries: AnsweredEntry[]) => {
@@ -393,7 +406,7 @@ export function BlitzPage({
                   height="144"
                 />
                 <div>
-                  <h2>
+                  <h2 ref={promptRef} tabIndex={-1}>
                     {question.kind === 'counter'
                       ? `Answer enemy ${question.anchor.name}`
                       : `Combo with ${question.anchor.name}`}
@@ -478,8 +491,8 @@ export function BlitzPage({
                 <div className="blitz-feedback__head">
                   <strong>
                     {lastAnswer.correct
-                      ? `Correct · +${lastAnswer.points} pts · +${BLITZ_CORRECT_BONUS_SEC}s`
-                      : `Missed · ${question.answer.name} was the call · -${BLITZ_WRONG_PENALTY_SEC}s`}
+                      ? `Correct · +${lastAnswer.points} pts · ${lastAnswer.timeDelta >= 0 ? `+${lastAnswer.timeDelta}` : lastAnswer.timeDelta}s`
+                      : `Missed · ${question.answer.name} was the call · ${lastAnswer.timeDelta}s`}
                   </strong>
                   {question.ability ? (
                     <AbilityChips abilities={question.ability} />
@@ -509,7 +522,7 @@ export function BlitzPage({
                   <span className="eyebrow__line" />
                   Run Complete
                 </p>
-                <h1>{score.toLocaleString('en-US')} points</h1>
+                <h1 ref={summaryRef} tabIndex={-1}>{score.toLocaleString('en-US')} points</h1>
                 <p className="muted">
                   {correctCount} of {history.length} calls correct ({accuracy}% accuracy) · Best streak {maxStreak}
                 </p>

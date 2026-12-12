@@ -55,7 +55,14 @@ export function evaluateDataUpdate({
   const statsReasons = [];
 
   const patches = Array.isArray(remote.patches) ? remote.patches : [];
-  const latestPatchObj = patches[patches.length - 1] ?? null;
+  // Select the latest patch by (release date, numeric id) instead of trusting
+  // endpoint order. Note: letter patches (7.42a-style) never appear in this
+  // endpoint at all, so they can only trigger review via roster/ability diffs.
+  const latestPatchObj =
+    [...patches].sort(
+      (a, b) =>
+        String(a?.date ?? '').localeCompare(String(b?.date ?? '')) || ((Number(a?.id) || 0) - (Number(b?.id) || 0)),
+    ).at(-1) ?? null;
   const latestPatch = typeof latestPatchObj?.name === 'string' ? latestPatchObj.name : dataset.patch;
   const latestPatchReleased =
     typeof latestPatchObj?.date === 'string' ? latestPatchObj.date.slice(0, 10) : dataset.patchReleased;
@@ -188,6 +195,36 @@ export function sanitizeGithubOutputValue(value) {
   return String(value ?? '').replace(/[\r\n]+/g, '_');
 }
 
+const MAX_JSON_BYTES = 25_000_000;
+
+async function readJsonCapped(response) {
+  const contentType = response.headers.get('content-type') ?? '';
+  if (contentType && !contentType.toLowerCase().includes('json')) {
+    throw new Error(`Unexpected content-type "${contentType}" for ${response.url}`);
+  }
+  if (!response.body) {
+    const text = await response.text();
+    if (text.length > MAX_JSON_BYTES) throw new Error(`JSON from ${response.url} exceeds ${MAX_JSON_BYTES} bytes`);
+    return JSON.parse(text);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > MAX_JSON_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new Error(`JSON from ${response.url} exceeds ${MAX_JSON_BYTES} bytes`);
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  text += decoder.decode();
+  return JSON.parse(text);
+}
+
 async function fetchJson(url, retries = 3) {
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -196,6 +233,9 @@ async function fetchJson(url, retries = 3) {
         headers: { 'User-Agent': 'NaaB-Smurf-Draft-Lab/1.0 (daily dataset check)' },
         signal: AbortSignal.timeout(30_000),
       });
+      if (new URL(response.url).hostname !== 'api.opendota.com') {
+        throw new Error(`Refusing response from unapproved host after redirects: ${new URL(response.url).hostname}`);
+      }
       if (response.status === 429) {
         const retryAfter = Number(response.headers.get('retry-after'));
         const err = new Error(`HTTP 429 for ${url}`);
@@ -208,7 +248,7 @@ async function fetchJson(url, retries = 3) {
         err.status = response.status;
         throw err;
       }
-      return await response.json();
+      return await readJsonCapped(response);
     } catch (error) {
       lastError = error;
       const retryable = error.status === undefined || error.status === 429 || error.status >= 500;
@@ -222,18 +262,27 @@ async function fetchJson(url, retries = 3) {
 
 function parseCliArgs(argv) {
   const args = { githubOutput: '', report: '', force: false };
+  // Fail loudly on bad usage: silently ignoring a typo'd flag (or a missing
+  // value) would make the daily workflow read "no update needed" forever.
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--github-output') args.githubOutput = argv[++i] ?? '';
-    else if (arg === '--report') args.report = argv[++i] ?? '';
-    else if (arg === '--force') args.force = true;
+    if (arg === '--github-output' || arg === '--report') {
+      const value = argv[++i];
+      if (!value) throw new Error(`Missing value for ${arg}`);
+      if (arg === '--github-output') args.githubOutput = value;
+      else args.report = value;
+    } else if (arg === '--force') {
+      args.force = true;
+    } else {
+      throw new Error(`Unknown argument: ${arg}. Usage: --github-output <file> --report <file> [--force]`);
+    }
   }
   if (String(process.env.FORCE_UPDATE).toLowerCase() === 'true') args.force = true;
   return args;
 }
 
 async function runCli() {
-  const ROOT = process.cwd();
+  const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const GEN = path.join(ROOT, 'src', 'data', 'generated');
   const args = parseCliArgs(process.argv.slice(2));
 

@@ -55,6 +55,31 @@ describe('BlitzPage', () => {
     expect(onOpenLab.mock.calls[0][0]).toHaveProperty('allySlug');
   });
 
+  it('moves focus to the prompt on start/advance and to the summary on finish', async () => {
+    const user = userEvent.setup();
+    render(
+      <BlitzPage
+        onHome={vi.fn()}
+        onOpenLab={vi.fn()}
+        onOpenMeta={vi.fn()}
+        onOpenBlitz={vi.fn()}
+        onOpenData={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Start Draft Blitz/i }));
+    const promptHeading = screen.getByRole('heading', { name: /Answer enemy|Combo with/i });
+    expect(promptHeading).toHaveFocus();
+
+    const buttons = within(screen.getByRole('group', { name: /Candidate heroes/i })).getAllByRole('button');
+    await user.click(buttons[0]);
+    await user.click(screen.getByRole('button', { name: /Next Prompt/i }));
+    expect(screen.getByRole('heading', { name: /Answer enemy|Combo with/i })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Finish' }));
+    expect(screen.getByRole('heading', { name: /points/i })).toHaveFocus();
+  });
+
   it('counts down and automatically ends the run at zero seconds', () => {
     vi.useFakeTimers();
     render(

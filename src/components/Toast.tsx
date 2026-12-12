@@ -21,9 +21,11 @@ export function useToasts() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const counter = useRef(0);
   const timers = useRef(new Map<number, number>());
+  const orderRef = useRef<number[]>([]);
 
   const dismiss = useCallback((id: number) => {
     setToasts((current) => current.filter((toast) => toast.id !== id));
+    orderRef.current = orderRef.current.filter((item) => item !== id);
     const timer = timers.current.get(id);
     if (timer) window.clearTimeout(timer);
     timers.current.delete(id);
@@ -36,6 +38,15 @@ export function useToasts() {
       setToasts((current) => [...current.slice(-2), { id, message, tone }]);
       const timer = window.setTimeout(() => dismiss(id), tone === 'error' ? 6000 : 3800);
       timers.current.set(id, timer);
+      orderRef.current.push(id);
+      // Evicted toasts (only the newest three stay mounted) must not leave a
+      // live timer behind that fires a meaningless dismiss seconds later.
+      while (orderRef.current.length > 3) {
+        const evicted = orderRef.current.shift()!;
+        const evictedTimer = timers.current.get(evicted);
+        if (evictedTimer) window.clearTimeout(evictedTimer);
+        timers.current.delete(evicted);
+      }
     },
     [dismiss],
   );
@@ -103,7 +114,7 @@ export function ToastViewport({
             <Icon name={TONE_ICON[toast.tone]} size={16} />
           </span>
           <span>{toast.message}</span>
-          <button onClick={() => onDismiss(toast.id)} aria-label="Dismiss message">
+          <button type="button" onClick={() => onDismiss(toast.id)} aria-label="Dismiss message">
             <Icon name="close" size={14} />
           </button>
         </div>

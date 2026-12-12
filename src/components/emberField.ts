@@ -298,6 +298,7 @@ export class EmberField {
   private readonly shock = { active: false, x: EMBER_CENTER_X, y: EMBER_CENTER_Y, age: 0 };
   private lastBurst = -Infinity;
   private wake = { x: 0, y: 0 };
+  private prevPointer = { x: EMBER_CENTER_X, y: EMBER_CENTER_Y };
   private currentEnergy: FieldEnergy = 'idle';
 
   time = 0;
@@ -401,10 +402,17 @@ export class EmberField {
     const pointer = this.pointer;
     pointer.x += (pointer.tx - pointer.x) * Math.min(1, 0.085 * delta);
     pointer.y += (pointer.ty - pointer.y) * Math.min(1, 0.085 * delta);
-    this.wake.x = this.wake.x * 0.86 + (pointer.x - this.wake.x) * 0.14;
-    this.wake.y = this.wake.y * 0.86 + (pointer.y - this.wake.y) * 0.14;
-    const wakeX = Math.max(-5, Math.min(5, this.wake.x));
-    const wakeY = Math.max(-5, Math.min(5, this.wake.y));
+    // The wake force tracks pointer *velocity* (smoothed per-frame delta),
+    // decaying to zero when the pointer rests. Lerping toward the absolute
+    // pointer position instead would saturate at a constant (+5, +5) push
+    // near most of the scene, unrelated to how the pointer actually moved.
+    const clampWake = (value: number) => Math.max(-5, Math.min(5, value));
+    this.wake.x = this.wake.x * 0.86 + clampWake(pointer.x - this.prevPointer.x) * 0.14;
+    this.wake.y = this.wake.y * 0.86 + clampWake(pointer.y - this.prevPointer.y) * 0.14;
+    this.prevPointer.x = pointer.x;
+    this.prevPointer.y = pointer.y;
+    const wakeX = this.wake.x;
+    const wakeY = this.wake.y;
 
     if (this.shock.active) {
       this.shock.age += ms;

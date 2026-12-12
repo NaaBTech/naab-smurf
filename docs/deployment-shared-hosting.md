@@ -2,7 +2,7 @@
 
 This is the handover guide for putting the Draft Lab on a normal shared hosting account: no SSH, no Node.js, no build tools on the server. You build on your own computer, then upload a folder of static files.
 
-If you are placing the app beside an existing WordPress install, the longer WordPress-specific notes are in [cpanel-deployment.md](cpanel-deployment.md). This document is the practical checklist.
+If you are placing the app beside an existing WordPress install, the longer WordPress-specific notes are in [cpanel-deployment.md](deployment/cpanel-deployment.md). This document is the practical checklist.
 
 ---
 

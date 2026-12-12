@@ -239,7 +239,15 @@ export function decodeDraft(payload: string): DecodedShare | null {
 }
 
 export function buildShareUrl(state: DraftState, baseHref: string): string {
-  const url = new URL(baseHref);
+  // Accept root-relative hrefs too (`/draft/lab`): resolve against the
+  // current origin when available instead of throwing on `new URL(...)`.
+  let url: URL;
+  try {
+    url = new URL(baseHref);
+  } catch {
+    const origin = typeof window !== 'undefined' ? window.location.href : 'http://localhost/';
+    url = new URL(baseHref, origin);
+  }
   url.hash = '';
   url.search = '';
   url.searchParams.set('d', encodeDraft(state));

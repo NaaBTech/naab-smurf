@@ -493,6 +493,21 @@ describe('App routing and restore', () => {
     expect(pickIds).not.toContain(abaddon.id);
   });
 
+  it('does not force scroll-to-top on Back/Forward (popstate) navigation', async () => {
+    window.history.replaceState(null, '', '/lab');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 })).toBeInTheDocument();
+
+    vi.mocked(window.scrollTo).mockClear();
+    act(() => {
+      window.history.pushState(null, '', '/');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+
+    expect(await screen.findByRole('heading', { name: /Read the draft/i }, { timeout: 5000 })).toBeInTheDocument();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+
   it('places both combo partners on Radiant when practicing a Combo Partner from Draft Blitz', async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, '', '/blitz');

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import '../styles/controls.css';
 import '../styles/lab.css';
 import { SITE, copyrightLine, isConfiguredUrl } from '../config/site';
@@ -98,6 +98,25 @@ export function LabPage({
   const [focusSignal, setFocusSignal] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
   const [banEntry, setBanEntry] = useState(false);
+  const labRootRef = useRef<HTMLDivElement>(null);
+  const labStatusRef = useRef<HTMLDivElement>(null);
+
+  // The status bar wraps to two rows at some widths/modes (e.g. All Pick at
+  // ~1440px), which would leave sticky columns sliding underneath it at
+  // their fixed assumed offset. Publish the measured height as a CSS
+  // variable the sticky-column offsets consume.
+  useEffect(() => {
+    const root = labRootRef.current;
+    const status = labStatusRef.current;
+    if (!root || !status || typeof ResizeObserver === 'undefined') return;
+    const apply = () => {
+      root.style.setProperty('--lab-status-h', `${status.offsetHeight}px`);
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(status);
+    return () => observer.disconnect();
+  }, []);
   const action = currentCmAction(state);
   // Game mechanics are always analysed at the verified version and all-rank
   // statistics, matching the data actually shipped in the build.
@@ -271,6 +290,16 @@ export function LabPage({
     setFocusSignal((value) => value + 1);
   };
 
+  // Switching back to the board column unmounts/hides the column holding the
+  // focused picker or analysis button; without a rescue focus falls to
+  // <body>. On the single-column layout, land on the board heading instead.
+  const focusBoardOnMobile = () => {
+    if (typeof window === 'undefined' || !window.matchMedia('(max-width: 1279px)').matches) return;
+    window.requestAnimationFrame(() => {
+      document.getElementById('board-title')?.focus({ preventScroll: true });
+    });
+  };
+
   const handleSelect = (hero: Hero, requestedSide?: Side) => {
     if (state.mode === 'captains') {
       if (!action) {
@@ -284,6 +313,7 @@ export function LabPage({
           action.kind === 'ban' ? 'info' : 'success',
         );
         setMobileTab('board');
+        focusBoardOnMobile();
       }
       return;
     }
@@ -323,6 +353,7 @@ export function LabPage({
         setTarget(upcoming);
         setAnalysisSide(upcoming?.side ?? spot.side);
         setMobileTab('board');
+        focusBoardOnMobile();
       }
       return;
     }
@@ -347,6 +378,7 @@ export function LabPage({
       setRapTargetPos(null);
       notify(`${hero.name} added to ${side === 'radiant' ? 'Radiant' : 'Dire'} revealed picks.`, 'success');
       setMobileTab('board');
+      focusBoardOnMobile();
     }
   };
 
@@ -474,7 +506,7 @@ export function LabPage({
         : 'Only revealed information is used.';
 
   return (
-    <div className="lab">
+    <div className="lab" ref={labRootRef}>
       <SubpageHeader
         activeRoute="lab"
         className="subpage-header--lab"
@@ -485,10 +517,10 @@ export function LabPage({
         onOpenData={onOpenData}
         actions={
           <div className="lab-actions">
-            <button className="icon-button" onClick={onOpenData} title="Data and method" aria-label="Data and method">
+            <button type="button" className="icon-button" onClick={onOpenData} title="Data and method" aria-label="Data and method">
               <Icon name="info" size={17} />
             </button>
-            <button
+            <button type="button"
               className="icon-button"
               onClick={() => {
                 if (apply({ type: 'undo' })) {
@@ -503,7 +535,7 @@ export function LabPage({
             >
               <Icon name="undo" size={17} />
             </button>
-            <button
+            <button type="button"
               className="icon-button"
               onClick={() => {
                 if (apply({ type: 'redo' })) {
@@ -519,11 +551,11 @@ export function LabPage({
               <Icon name="redo" size={17} />
             </button>
             <span className="lab-actions__divider" aria-hidden="true" />
-            <button className="btn btn--secondary btn--sm" onClick={() => setShareOpen(true)} aria-label="Share draft">
+            <button type="button" className="btn btn--secondary btn--sm" onClick={() => setShareOpen(true)} aria-label="Share draft">
               <Icon name="share" size={15} />
               <span>Share</span>
             </button>
-            <button
+            <button type="button"
               className="icon-button"
               onClick={() => {
                 if (apply({ type: 'reset' })) {
@@ -545,11 +577,11 @@ export function LabPage({
         }
       />
 
-      <div className="lab-status">
+      <div className="lab-status" ref={labStatusRef}>
         <div className="lab-status__left">
           <nav className="mode-tabs" role="group" aria-label="Draft mode">
             {MODES.map((mode) => (
-              <button
+              <button type="button"
                 key={mode.id}
                 aria-pressed={state.mode === mode.id}
                 aria-label={mode.label}
@@ -611,7 +643,7 @@ export function LabPage({
                   }
                 />
               </label>
-              <button
+              <button type="button"
                 className={banEntry ? 'status-chip status-chip--button is-active' : 'status-chip status-chip--button'}
                 onClick={() => {
                   setRapTargetPos(null);
@@ -623,7 +655,7 @@ export function LabPage({
                 {banEntry ? 'Recording bans' : 'Record bans'} · {state.allPick.bans.length}/{RAP_BAN_TOTAL}
               </button>
               {state.allPick.bans.length ? (
-                <button
+                <button type="button"
                   className="status-chip status-chip--button"
                   onClick={() => apply({ type: 'rapClearBans' })}
                 >
@@ -633,7 +665,7 @@ export function LabPage({
             </>
           ) : null}
           {state.mode === 'quick' ? (
-            <button
+            <button type="button"
               className="btn btn--ghost btn--sm"
               onClick={() => {
                 if (apply({ type: 'swapSides' })) {
@@ -655,7 +687,7 @@ export function LabPage({
             <Icon name="check" size={12} />
             Mechanics {DATASET.gamePatch} verified
           </span>
-          <button
+          <button type="button"
             className="status-chip status-chip--button"
             onClick={onOpenData}
             title={`Matchup statistics were retrieved for ${DATASET.patch} and are a rolling sample, not patch-isolated. Open the dataset notes for scope and limitations.`}
@@ -726,10 +758,10 @@ export function LabPage({
               {savedDraft.note ?? 'The Lab opens in Quick Draft by default. Restore it whenever you want to continue.'}
             </span>
           </div>
-          <button className="btn btn--secondary btn--sm" onClick={onRestoreSaved}>
+          <button type="button" className="btn btn--secondary btn--sm" onClick={onRestoreSaved}>
             Restore
           </button>
-          <button
+          <button type="button"
             className="icon-button"
             onClick={onDismissSaved}
             aria-label="Dismiss saved draft notice"
@@ -746,7 +778,7 @@ export function LabPage({
             <strong>Shared draft opened</strong>
             {shareNotice.map((line) => <span key={line}>{line}</span>)}
           </div>
-          <button className="icon-button" onClick={onDismissShareNotice} aria-label="Dismiss shared draft notice">
+          <button type="button" className="icon-button" onClick={onDismissShareNotice} aria-label="Dismiss shared draft notice">
             <Icon name="close" size={14} />
           </button>
         </div>
@@ -884,11 +916,11 @@ export function LabPage({
           ['heroes', 'Heroes', 'search'],
           ['analysis', 'Analysis', 'chart'],
         ] as const).map(([id, label, icon]) => (
-          <button
+          <button type="button"
             key={id}
             className={mobileTab === id ? 'is-active' : ''}
             onClick={() => setMobileTab(id)}
-            aria-current={mobileTab === id ? 'page' : undefined}
+            aria-pressed={mobileTab === id}
           >
             <Icon name={icon} size={18} />
             {label}

@@ -382,6 +382,31 @@ describe('Draft Advantage', () => {
     expect(adv5.radiant).toBeGreaterThanOrEqual(adv4.radiant);
   });
 
+  it('cites the same ability in composition reason text as in its structured ability field', () => {
+    const picks = recommendPicks(createDraftState('quick', 'radiant'), 'radiant', context, { limit: HEROES.length });
+    let checked = 0;
+    for (const pick of picks) {
+      for (const reason of pick.reasons) {
+        if (reason.kind === 'composition' && reason.ability) {
+          expect(reason.text).toContain(reason.ability);
+          checked += 1;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it('carries structured combo membership into team analysis synergies', () => {
+    const state = quickDraft(['enigma', 'disruptor', 'leshrac'], []);
+    const analysis = teamAnalysis(state, 'radiant');
+    const comboEntry = analysis.synergies.find((entry) => entry.evidence.some((item) => item.comboHeroes));
+    expect(comboEntry).toBeDefined();
+    const comboIds = new Set(comboEntry!.evidence[0].comboHeroes!.map((comboHero) => comboHero.id));
+    expect(comboEntry!.heroes.map((comboHero) => comboHero.id).sort((a, b) => a - b)).toEqual(
+      [...comboIds].sort((a, b) => a - b),
+    );
+  });
+
   it('evaluates candidates in their primary role when lineup is already full and position is null', () => {
     const full = quickDraft(
       ['antimage', 'storm_spirit', 'mars', 'dark_willow', 'crystal_maiden'],

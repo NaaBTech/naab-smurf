@@ -6,6 +6,7 @@ import {
   currentCmAction,
   executeCommand,
   exportDraftCore,
+  getTeam,
   getTeamBans,
   getTeamPicks,
   hasDraftContent,
@@ -14,8 +15,8 @@ import {
   restoreDraftCore,
   type DraftState,
 } from './draft';
-import { CM_SEQUENCE_LENGTH, buildCmSequence, matchesMechanicFilter, rapRoundInfo } from './rules';
-import { decodeDraft, encodeDraft } from './share';
+import { CM_SEQUENCE_LENGTH, buildCmSequence, matchesMechanicFilter, otherSide, rapRoundInfo } from './rules';
+import { decodeDraft, encodeDraft, buildShareUrl } from './share';
 
 const pool = HEROES.filter((hero) => hero.cmEnabled);
 const heroAt = (offset: number) => pool[offset % pool.length];
@@ -555,6 +556,61 @@ describe('Draft sharing', () => {
     const shared = decodeDraft(encodeDraft(restored))!;
     expect(getTeamPicks(shared.state, 'radiant')).toHaveLength(3);
     expect(getTeamPicks(shared.state, 'dire')).toHaveLength(1);
+  });
+
+  it('fails closed on invalid runtime sides instead of coercing to Dire', () => {
+    expect(() => buildCmSequence('mid' as never)).toThrow(TypeError);
+    expect(() => otherSide('mid' as never)).toThrow(TypeError);
+    expect(() => getTeam(freshDraft('quick'), 'mid' as never)).toThrow(TypeError);
+  });
+
+  it('round-trips share payloads after swapSides, cross-side moves, replace/remove, and RAP bans', () => {
+    // swapSides
+    let swapped = freshDraft('quick');
+    swapped = expectOk(executeCommand(swapped, { type: 'pick', side: 'radiant', heroId: heroAt(0).id }));
+    swapped = expectOk(executeCommand(swapped, { type: 'pick', side: 'dire', heroId: heroAt(1).id }));
+    swapped = expectOk(executeCommand(swapped, { type: 'swapSides' }));
+    const swappedBack = decodeDraft(encodeDraft(swapped))!;
+    expect(getTeamPicks(swappedBack.state, 'radiant').map((p) => p.heroId)).toEqual([heroAt(1).id]);
+    expect(getTeamPicks(swappedBack.state, 'dire').map((p) => p.heroId)).toEqual([heroAt(0).id]);
+
+    // Cross-side movePick
+    let moved = freshDraft('quick');
+    moved = expectOk(executeCommand(moved, { type: 'pick', side: 'radiant', heroId: heroAt(2).id, position: 1 }));
+    moved = expectOk(
+      executeCommand(moved, { type: 'movePick', fromSide: 'radiant', fromPosition: 1, toSide: 'dire', toPosition: 2 }),
+    );
+    const movedBack = decodeDraft(encodeDraft(moved))!;
+    expect(getTeamPicks(movedBack.state, 'radiant')).toHaveLength(0);
+    expect(getTeamPicks(movedBack.state, 'dire')).toEqual([{ heroId: heroAt(2).id, position: 2 }]);
+
+    // Replace then remove
+    let edited = freshDraft('quick');
+    edited = expectOk(executeCommand(edited, { type: 'pick', side: 'radiant', heroId: heroAt(3).id }));
+    edited = expectOk(executeCommand(edited, { type: 'pick', side: 'radiant', heroId: heroAt(4).id }));
+    edited = expectOk(executeCommand(edited, { type: 'replace', side: 'radiant', heroId: heroAt(3).id, newHeroId: heroAt(5).id }));
+    edited = expectOk(executeCommand(edited, { type: 'remove', side: 'radiant', heroId: heroAt(4).id }));
+    const editedBack = decodeDraft(encodeDraft(edited))!;
+    expect(getTeamPicks(editedBack.state, 'radiant').map((p) => p.heroId)).toEqual([heroAt(5).id]);
+
+    // RAP config + known bans + picks
+    let rap = freshDraft('allpick');
+    rap = expectOk(executeCommand(rap, { type: 'rapConfig', phase: 2, userSide: 'dire', userPosition: 2 }));
+    rap = expectOk(executeCommand(rap, { type: 'rapBan', heroId: heroAt(6).id }));
+    rap = expectOk(executeCommand(rap, { type: 'pick', side: 'radiant', heroId: heroAt(7).id }));
+    rap = expectOk(executeCommand(rap, { type: 'pick', side: 'dire', heroId: heroAt(8).id }));
+    const rapBack = decodeDraft(encodeDraft(rap))!;
+    expect(rapBack.state.allPick).toEqual(rap.allPick);
+    expect(getTeamPicks(rapBack.state, 'radiant').map((p) => p.heroId)).toEqual([heroAt(7).id]);
+    expect(getTeamPicks(rapBack.state, 'dire').map((p) => p.heroId)).toEqual([heroAt(8).id]);
+  });
+
+  it('builds share URLs from root-relative bases without throwing', () => {
+    const state = expectOk(executeCommand(freshDraft('quick'), { type: 'pick', side: 'radiant', heroId: heroAt(9).id }));
+    const url = buildShareUrl(state, '/draft/lab');
+    expect(url).toContain('/draft/lab?d=');
+    const payload = new URL(url).searchParams.get('d')!;
+    expect(getTeamPicks(decodeDraft(payload)!.state, 'radiant').map((p) => p.heroId)).toEqual([heroAt(9).id]);
   });
 
   it('preserves Quick board slot indices through a share round-trip', () => {
