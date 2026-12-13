@@ -157,9 +157,15 @@ async function getJson(url, { retries = 4 } = {}) {
         err.status = response.status;
         throw err;
       }
-      assertAllowedHost(response.url);
+      try {
+        assertAllowedHost(response.url);
+      } catch (err) {
+        await response.body?.cancel().catch(() => {});
+        throw err;
+      }
       const jsonContentType = response.headers.get('content-type') ?? '';
       if (jsonContentType && !jsonContentType.toLowerCase().includes('json')) {
+        await response.body?.cancel().catch(() => {});
         throw new Error(`Unexpected content-type "${jsonContentType}" for JSON endpoint ${url}`);
       }
       const remHeader = response.headers.get('x-rate-limit-remaining-minute');
@@ -196,13 +202,20 @@ async function download(url, destination, fallbackUrl = null) {
     try {
       const response = await fetch(target, { signal: AbortSignal.timeout(15_000) });
       if (!response.ok) throw new Error(`HTTP ${response.status} downloading ${target}`);
-      assertAllowedHost(response.url);
+      try {
+        assertAllowedHost(response.url);
+      } catch (err) {
+        await response.body?.cancel().catch(() => {});
+        throw err;
+      }
       const contentType = response.headers.get('content-type') ?? '';
       if (contentType && !contentType.toLowerCase().includes('image/png')) {
+        await response.body?.cancel().catch(() => {});
         throw new Error(`Unexpected content-type "${contentType}" downloading ${target}`);
       }
       const declared = Number(response.headers.get('content-length'));
       if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) {
+        await response.body?.cancel().catch(() => {});
         throw new Error(`Image exceeds ${MAX_IMAGE_BYTES} bytes downloading ${target}`);
       }
       const buffer = await readBodyCapped(response, MAX_IMAGE_BYTES, `Image ${target}`);

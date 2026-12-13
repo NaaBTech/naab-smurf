@@ -85,7 +85,7 @@ One row per hero:
 - Directional: each row is from the keyed hero's perspective.
 - Both directions are preserved; the pipeline does not reconcile them into an average the provider did not measure.
 - Rows with zero games or self-matchups are dropped at fetch time.
-- Current shipped snapshot (`naab-2026.12.10`): 15,958 directions, 891,250 game entries, 6,342 directions with ≥50 games. (An earlier 2026-11-23 snapshot had 15,962 / 941,350 / 6,714.)
+- Current shipped snapshot (`naab-2026.12.10`): 15,978 directions, 890,050 game entries, 6,334 directions with ≥50 games. (An earlier 2026-11-23 snapshot had 15,962 / 941,350 / 6,714.)
 
 ### `meta.json`
 

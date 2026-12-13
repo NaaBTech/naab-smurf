@@ -111,9 +111,9 @@ Runtime dependencies are only `react` and `react-dom`. Everything else is a dev 
 | Game version | `7.42a`, released **2026-11-24** 23:39 UTC (Bex added **2026-12-09**) |
 | Curated/patch review | **2026-12-10** |
 | Heroes / CM pool | 128 / 127 |
-| Directional matchup rows | 15,958 |
-| Matchup games | 891,250 |
-| Pairs with >= 50 games | 6,342 |
+| Directional matchup rows | 15,978 |
+| Matchup games | 890,050 |
+| Pairs with >= 50 games | 6,334 |
 
 Read `gamePatch` (rules + curated mechanics) and `patch` (statistics) as **different things**. OpenDota matchup and hero-stat aggregates are rolling rather than patch-filtered (the `2026-12-10` pull blends matches across `7.42` and `7.42a` without isolating either cohort). Bex (`id: 150`, `cm_enabled: false`) was added on `2026-12-09` with no numbered balance patch. The UI therefore says `7.42a · stats 7.42 rolling` and never claims a 7.42a-only win rate. Tests assert both patch values, both dates and that the release date precedes the review date (`src/data/mechanics.test.ts`).
 

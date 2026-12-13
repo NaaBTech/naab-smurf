@@ -112,6 +112,13 @@ function buildOnlyMetaCsp(): Plugin {
 // /draft/). A domain-root build would inherit that and rewrite into the wrong
 // directory, so the copied file is re-pointed at the base the build actually
 // used — `/` for a root deploy, `/draft/` for the subdirectory deploy.
+// Release builds must use an explicit root-or-subdirectory path starting and ending with `/`.
+function assertSafeBase(base: string, source: string): void {
+  if (!/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(base)) {
+    throw new Error(`${source} must be an absolute base with a trailing slash (e.g. /draft/): ${base}`);
+  }
+}
+
 function htaccessBase(): Plugin {
   let outDir = resolve('dist');
   let base = '/';
@@ -119,6 +126,7 @@ function htaccessBase(): Plugin {
     name: 'naab-smurf-htaccess-base',
     apply: 'build',
     configResolved(config) {
+      assertSafeBase(config.base, 'Build base');
       outDir = resolve(config.root, config.build.outDir);
       base = config.base;
     },
@@ -175,9 +183,7 @@ export default defineConfig(({ mode }) => {
   }
   const siteOrigin = normalizeSiteOrigin(env.VITE_SITE_URL ?? '');
   const base = env.VITE_BASE || '/';
-  if (!base.startsWith('/') || !base.endsWith('/')) {
-    throw new Error(`VITE_BASE must be an absolute base with a trailing slash (e.g. /draft/): ${base}`);
-  }
+  assertSafeBase(base, 'VITE_BASE');
   return {
   base,
   plugins: [react(), absoluteSocialImages(siteOrigin), buildOnlyMetaCsp(), htaccessBase(), sitemapXml(siteOrigin)],

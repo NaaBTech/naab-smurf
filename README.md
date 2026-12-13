@@ -133,13 +133,13 @@ React components never decide a draft rule. Illegal actions are rejected in `dom
 | Statistical patch | `7.42` (released 2026-11-18) |
 | Game version | `7.42a` (released 2026-11-24 23:39 UTC; Bex added 2026-12-09; reviewed 2026-12-10) |
 | Provider | OpenDota public API |
-| Source retrieved | 2026-12-10T13:29:46.368Z |
+| Source retrieved | 2026-12-10T20:58:57.364Z |
 | Heroes / CM pool | 128 / 127 |
-| Directional matchup rows | 15,958 |
-| Matchup games represented | 891,250 |
-| Pairs with >= 50 games | 6,342 |
+| Directional matchup rows | 15,978 |
+| Matchup games represented | 890,050 |
+| Pairs with >= 50 games | 6,334 |
 | Median games per direction | 38 |
-| Directions with >= 300 games | 104 |
+| Directions with >= 300 games | 100 |
 | Rank scope | All ranks only |
 
 ### Patch 7.42a compatibility
@@ -176,14 +176,14 @@ The lab, meta snapshot, blitz trainer and data-notes dialog are split out of the
 
 | Chunk | Raw | Gzip |
 |---|---|---|
-| `index-*.js` (home shell) | 78.31 kB | 27.84 kB |
+| `index-*.js` (home shell) | 79.10 kB | 28.08 kB |
 | `vendor-react-*.js` | 218.39 kB | 68.16 kB |
-| `LabShell-*.js` (lazy lab) | 77.35 kB | 21.69 kB |
-| `analysis-*.js` (lazy, with lab) | 65.35 kB | 21.10 kB |
-| `data-matchups-*.js` (lazy, with lab) | 175.45 kB | 60.46 kB |
-| `data-roster-*.js` (lazy/shared) | 96.12 kB | 25.51 kB |
-| `index-*.css` | 53.35 kB | 11.43 kB |
-| `LabShell-*.css` | 47.17 kB | 8.70 kB |
+| `LabShell-*.js` (lazy lab) | 78.48 kB | 21.97 kB |
+| `analysis-*.js` (lazy, with lab) | 65.64 kB | 21.20 kB |
+| `data-matchups-*.js` (lazy, with lab) | 175.61 kB | 60.51 kB |
+| `data-roster-*.js` (lazy/shared) | 96.18 kB | 25.59 kB |
+| `index-*.css` | 53.68 kB | 11.49 kB |
+| `LabShell-*.css` | 47.36 kB | 8.75 kB |
 
 `LabShell`, `MetaPage`, `BlitzPage` and `DataNotes` load with `React.lazy` + `Suspense`, their stylesheets travel with their chunks, and the home route reads a lightweight dataset metadata module (`src/data/dataset.ts`) rather than the full matchup/hero/profile data — keep it that way: importing the `src/data` barrel from a home component collapses the split. The lab chunks remain large because they carry the full directional matchup table and the analysis engine; both are required for offline, static analysis. No functionality was removed to hit a size target. Upload the whole `assets/` folder on deploy; never cherry-pick files by name.
 

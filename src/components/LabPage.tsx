@@ -110,7 +110,9 @@ export function LabPage({
     const status = labStatusRef.current;
     if (!root || !status || typeof ResizeObserver === 'undefined') return;
     const apply = () => {
-      root.style.setProperty('--lab-status-h', `${status.offsetHeight}px`);
+      if (status.offsetHeight > 0) {
+        root.style.setProperty('--lab-status-h', `${status.offsetHeight}px`);
+      }
     };
     apply();
     const observer = new ResizeObserver(apply);

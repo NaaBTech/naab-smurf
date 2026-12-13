@@ -32,7 +32,7 @@ dist/
   abilities/                 ability icons referenced by the dataset
 ```
 
-That is **~640 files, about 6.8 MB** (most files are the hero and ability images). There is no PHP, Node.js, database, Docker container, cron job or background process. Apache only has to serve files.
+That is **~649 files, about 21 MB** (most files are the uncompressed Steam CDN hero and ability PNGs). There is no PHP, Node.js, database, Docker container, cron job or background process. Apache only has to serve files.
 
 Three facts drive every instruction below:
 

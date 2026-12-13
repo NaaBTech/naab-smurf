@@ -200,6 +200,7 @@ const MAX_JSON_BYTES = 25_000_000;
 async function readJsonCapped(response) {
   const contentType = response.headers.get('content-type') ?? '';
   if (contentType && !contentType.toLowerCase().includes('json')) {
+    await response.body?.cancel().catch(() => {});
     throw new Error(`Unexpected content-type "${contentType}" for ${response.url}`);
   }
   if (!response.body) {
@@ -234,6 +235,7 @@ async function fetchJson(url, retries = 3) {
         signal: AbortSignal.timeout(30_000),
       });
       if (new URL(response.url).hostname !== 'api.opendota.com') {
+        await response.body?.cancel().catch(() => {});
         throw new Error(`Refusing response from unapproved host after redirects: ${new URL(response.url).hostname}`);
       }
       if (response.status === 429) {

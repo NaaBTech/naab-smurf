@@ -40,7 +40,7 @@ Lint is a real npm script (`oxlint src scripts`), not a placeholder or a typeche
 - Matchup confidence, Wilson intervals, shrinkage, missing pairs, composition, anti-synergy, lanes.
 - Recommendation ranking, worst picks, bans, Draft Advantage, bracket and patch warnings, candidate ranking parity with the single-pass pool.
 - Hero search/filter, keyboard focus and `/` shortcut, Ctrl/Cmd+Z and Shift+Z undo/redo outside inputs, mobile panel switching, share dialog, particle counts and reduced motion.
-- Dataset integrity: 127 unique hero ids/slugs/names, complete portrait and icon files, no dangling matchup ids, no reversed matchup rows, consistent wins/games, valid meta, CM availability and alias collisions.
+- Dataset integrity: 128 unique hero ids/slugs/names (127 CM-enabled), complete portrait and icon files, no dangling matchup ids, no reversed matchup rows, consistent wins/games, valid meta, CM availability and alias collisions.
 
 ## 2. Captains Mode order verification
 
