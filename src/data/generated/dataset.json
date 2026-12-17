@@ -1,16 +1,16 @@
 {
-  "id": "naab-2026.12.16",
-  "datasetVersion": "naab-2026.12.16",
-  "lastUpdated": "2026-12-16T16:04:20.102Z",
+  "id": "naab-2026.12.17",
+  "datasetVersion": "naab-2026.12.17",
+  "lastUpdated": "2026-12-17T11:46:58.515Z",
   "patch": "7.42",
   "patchReleased": "2026-11-18",
   "gamePatch": "7.42a",
   "gamePatchReleased": "2026-11-24",
   "patchVerifiedAt": "2026-12-10",
   "patchNotesUrl": "https://www.dota2.com/patches/7.42a",
-  "patchAlignment": "The matchup dataset was retrieved on 2026-12-16, after 7.42a shipped on 2026-11-24. OpenDota matchup and heroStats aggregates are rolling and are not patch-filtered, so the sample mixes matches across 7.42 and 7.42a and is not isolated to either patch. Captains Mode rules and curated mechanics were separately reviewed against the 7.42a notes on 2026-12-10. No 7.42a-only win rate is claimed.",
-  "generatedAt": "2026-12-16T16:04:20.102Z",
-  "sourceRetrievedAt": "2026-12-16T16:04:20.033Z",
+  "patchAlignment": "The matchup dataset was retrieved on 2026-12-17, after 7.42a shipped on 2026-11-24. OpenDota matchup and heroStats aggregates are rolling and are not patch-filtered, so the sample mixes matches across 7.42 and 7.42a and is not isolated to either patch. Captains Mode rules and curated mechanics were separately reviewed against the 7.42a notes on 2026-12-10. No 7.42a-only win rate is claimed.",
+  "generatedAt": "2026-12-17T11:46:58.515Z",
+  "sourceRetrievedAt": "2026-12-17T11:46:58.442Z",
   "provider": "OpenDota",
   "providerUrl": "https://www.opendota.com/",
   "sourceUrls": {
@@ -29,8 +29,8 @@
   "cmHeroCount": 127,
   "matchupTables": 128,
   "matchupDirections": 15982,
-  "totalMatchupGames": 870400,
-  "pairsWith50Games": 6228,
+  "totalMatchupGames": 869150,
+  "pairsWith50Games": 6214,
   "evidenceClasses": [
     {
       "id": "statistical",
