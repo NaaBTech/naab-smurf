@@ -1,4 +1,5 @@
 {
+  "id": "./",
   "name": "NaaB Smurf — Dota 2 Draft Lab",
   "short_name": "NaaB Smurf",
   "description": "Simulate Captains Mode, build both lineups, and inspect the matchup, mechanic, and composition evidence behind every pick.",

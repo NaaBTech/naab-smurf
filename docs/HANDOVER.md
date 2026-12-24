@@ -1,6 +1,6 @@
 # Handover — NaaB Smurf Draft Lab
 
-Last verified: **2026-12-10**. This document describes the repository as it actually is, not an earlier plan. Everything below was checked against the current source, the generated dataset and a fresh production build.
+Last verified: **2026-12-23**. This document describes the repository as it actually is, not an earlier plan. Everything below was checked against the current source, the generated dataset and a fresh production build.
 
 ---
 
@@ -14,7 +14,7 @@ Last verified: **2026-12-10**. This document describes the repository as it actu
 
 Every recommendation exposes its evidence: statistical matchup (games, Wilson interval, shrinkage, confidence), curated synergy, mechanically inferred interaction, role/lane fit and composition gaps. Draft Fit and Draft Advantage are **heuristics**, never win probabilities.
 
-**Architecture in one sentence:** a Vite + React single-page app with a small hand-written history router (`src/lib/router.ts`, no router dependency), no backend, no database and no runtime API calls; all statistics, hero art and fonts are bundled at build time into a static `dist/` folder built either for a domain root (`/`, `/lab`) or a `/draft/` subdirectory (`/draft/`, `/draft/lab`).
+**Architecture in one sentence:** a Vite + React single-page app with a small hand-written history router (`src/lib/router.ts`, no router dependency), no backend, no database and no runtime API calls; all statistics, hero art and fonts are bundled at build time into a static `dist/` folder built either for a domain root (`/`, `/lab`, `/meta`, `/blitz`) or a `/draft/` subdirectory (`/draft/`, `/draft/lab`, `/draft/meta`, `/draft/blitz`).
 
 Data flow:
 
@@ -105,17 +105,19 @@ Runtime dependencies are only `react` and `react-dom`. Everything else is a dev 
 
 | Field | Value |
 |---|---|
-| Dataset ID | `naab-2026.12.10` |
+| Dataset ID | `naab-2026.12.17` |
 | Statistical patch | `7.42`, released 2026-11-18 |
-| Source retrieved | 2026-12-10 |
+| Source retrieved | 2026-12-17 |
 | Game version | `7.42a`, released **2026-11-24** 23:39 UTC (Bex added **2026-12-09**) |
 | Curated/patch review | **2026-12-10** |
 | Heroes / CM pool | 128 / 127 |
-| Directional matchup rows | 15,978 |
-| Matchup games | 890,050 |
-| Pairs with >= 50 games | 6,334 |
+| Directional matchup rows | 15,982 |
+| Matchup games | 869,150 |
+| Pairs with >= 50 games | 6,214 |
+| Median games per direction | 37 |
+| Directions with >= 300 games | 90 |
 
-Read `gamePatch` (rules + curated mechanics) and `patch` (statistics) as **different things**. OpenDota matchup and hero-stat aggregates are rolling rather than patch-filtered (the `2026-12-10` pull blends matches across `7.42` and `7.42a` without isolating either cohort). Bex (`id: 150`, `cm_enabled: false`) was added on `2026-12-09` with no numbered balance patch. The UI therefore says `7.42a · stats 7.42 rolling` and never claims a 7.42a-only win rate. Tests assert both patch values, both dates and that the release date precedes the review date (`src/data/mechanics.test.ts`).
+Read `gamePatch` (rules + curated mechanics) and `patch` (statistics) as **different things**. OpenDota matchup and hero-stat aggregates are rolling rather than patch-filtered (the `2026-12-17` pull blends matches across `7.42` and `7.42a` without isolating either cohort). Bex (`id: 150`, `cm_enabled: false`) was added on `2026-12-09` with no numbered balance patch. The UI therefore says `7.42a · stats 7.42 rolling` and never claims a 7.42a-only win rate. Tests assert both patch values, both dates and that the release date precedes the review date (`src/data/mechanics.test.ts`).
 
 Patch 7.42a added no Captains Mode rule change; the 24-action order is unchanged. Its only draft-relevant curated addition was **Timbersaw Reactive Armor** gaining a stack from missed attacks, which was added as a counter to Phantom Assassin. Item/neutral changes are not modelled.
 
@@ -129,20 +131,25 @@ Patch 7.42a added no Captains Mode rule change; the 24-action order is unchanged
 index.html                  Vite entry, meta/OG/JSON-LD, asset refs from BASE_URL
 vite.config.ts              base: VITE_BASE || '/', React plugin, Vitest config
 src/main.tsx                React root
-src/App.tsx                 route state (/lab), share boot, persistence, lazy LabPage
-src/lib/router.ts           base-aware history routes, legacy hash migration
+src/App.tsx                 route state (/lab, /meta, /blitz), share boot, persistence, lazy routes
+src/lib/                    router (base-aware history routes, legacy hash migration), format, keyboard, draftDrag
 src/config/site.ts          brand, socials, NaaB Tech, navigation
-src/domain/                 rules, draft, analysis, share, mechanics, heroProfiles, types
-src/data/                   dataset access + editorial profiles + generated JSON
-src/components/             UI
-src/styles/                 tokens, base, home, lab CSS
+src/domain/                 rules, draft, analysis, share, meta, blitz, types
+src/data/                   mechanics, heroProfiles, dataset/heroes/abilities/meta access + generated JSON
+src/components/             UI (LabShell/LabPage, MetaPage, BlitzPage, DataNotes, ...)
+src/styles/                 tokens, base, home, lab, pages CSS
 src/test/setup.ts           jsdom shims (geometry, rAF, matchMedia)
-scripts/fetch-data.mjs      resumable OpenDota + Steam CDN fetch into data/cache
-scripts/build-dataset.mjs   validated compact dataset into src/data/generated
-scripts/check-data-update.mjs daily lightweight OpenDota change check for CI
+scripts/fetch-data.mjs      resumable OpenDota + Steam CDN fetch into data/cache (+ public/heroes, public/abilities)
+scripts/build-dataset.mjs   validated compact dataset into src/data/generated (only)
+scripts/check-data-update.mjs daily lightweight OpenDota change check for CI (+ test)
+scripts/check-docs.mjs      docs/dataset consistency guard (--check / --write)
+scripts/qa-browser.mjs      browser sweep against the draft dist (npm run test:browser)
+scripts/php-router.php      local Apache-contract emulator for the draft dist
 src/components/AppErrorBoundary.tsx  render-error recovery screen (no blank page)
-public/                     favicon.svg, og-cover.png, robots.txt, site.webmanifest, .htaccess, heroes/ (128 + icons)
-.github/workflows/          CI, security scans, CodeQL, release drafter, daily data check
+public/                     .htaccess, favicon.svg, favicon.ico, icon-192.png, icon-512.png, og-cover.png,
+                            robots.txt, site.webmanifest, heroes/ (128 + icons/), abilities/ (referenced icons)
+.github/workflows/          ci, data-update (daily), security, codeql, scorecard, docs-lint,
+                            auto-merge, labeler, first-interaction, release-drafter
 SECURITY.md                 static-site vulnerability disclosure policy
 docs/                       design, research, architecture, deployment, testing, this file
 screenshots/                captured production-build views referenced by docs
@@ -154,7 +161,7 @@ Generated files (`src/data/generated/*.json`) are committed on purpose: the buil
 
 ## 7. Install, run, test, build
 
-Requires Node.js `^20.19.0 || >=22.12.0` (the Vite 8 floor, also enforced by `engines` in `package.json`) and npm. There is no `.env` and no API key.
+Requires Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (enforced by `engines` in `package.json`) and npm. There is no required `.env` and no API key (optional `VITE_BASE` / `VITE_SITE_URL` build variables may come from the shell or a `.env` file).
 
 ```bash
 npm ci                 # or npm install
@@ -172,14 +179,17 @@ npm run test:browser   # headless Chrome audit of /draft/ dist/ across routes an
 Data tooling (network access needed; not required for normal development):
 
 ```bash
-npm run data:fetch     # OpenDota + Steam CDN → data/cache
-npm run data:build     # cache → src/data/generated + public/heroes
-npm run data:update    # both
+npm run data:check     # lightweight OpenDota change check (no full pull)
+npm run data:fetch     # OpenDota + Steam CDN → data/cache, public/heroes (+icons), public/abilities
+                       # (reuses cache; --refresh forces a fresh pull)
+npm run data:build     # cache → src/data/generated only (five JSON files)
+npm run data:update    # data:fetch --refresh, then data:build
+npm run check:docs     # docs/dataset consistency guard (--write refreshes anchored doc values)
 ```
 
-`npm run data:build` writes a **new dataset ID from today's date**. If you regenerate, update the patch metadata block in `scripts/build-dataset.mjs` and the docs table above, then re-run tests.
+`npm run data:build` writes a **new dataset ID from the build date**. A patch-label change requires a refreshed cache: reusing material fetched under a different `DOTA_PATCH` fails instead of relabelling it, so use `data:update` (or `data:fetch --refresh`) and set the `DOTA_*` release/verified dates for the new patch. After regenerating, run `node scripts/check-docs.mjs --write`, then re-run tests.
 
-Verification conventions used in this repo: exact test count from the run (currently **208 tests in 22 files**, plus 0 lint warnings/errors across the `src` + `scripts` tree), real command exit codes, and browser checks against the *production build*, not the dev server.
+Verification conventions used in this repo: report the actual test count and exit codes from the run you performed (exact counts are deliberately not pinned in prose — `npm run check:docs` forbids them here, in the README and in the current section of the testing report), and run browser checks against the *production build*, not the dev server.
 
 ---
 
@@ -188,7 +198,7 @@ Verification conventions used in this repo: exact test count from the run (curre
 The production target is `https://your-domain.com/draft/` on shared hosting. Full guide: [deployment-shared-hosting.md](deployment-shared-hosting.md). Short version:
 
 1. `npm run build:draft` (base `/draft/`; plain `npm run build` is only for a dedicated domain root). Optionally prefix `VITE_SITE_URL=https://your-domain.com` so `og:image`/`twitter:image` become absolute URLs instead of `/draft/og-cover.png`.
-2. Upload the **contents** of `dist/` (not the folder) to `public_html/draft/`: `.htaccess`, `index.html`, `favicon.svg`, `og-cover.png`, `robots.txt`, `site.webmanifest`, `assets/`, `heroes/`.
+2. Upload the **contents** of `dist/` (not the folder) to `public_html/draft/`: `.htaccess`, `index.html`, `favicon.svg`, `favicon.ico`, `icon-192.png`, `icon-512.png`, `og-cover.png`, `robots.txt`, `site.webmanifest`, `assets/`, `heroes/` (including `heroes/icons/`), `abilities/`, and `sitemap.xml` when the build emitted one (only builds made with `VITE_SITE_URL` do).
 3. Open `https://your-domain.com/draft/` — with the trailing slash — and `https://your-domain.com/draft/lab` for the lab.
 
 The base path is part of the build (`vite.config.ts` reads `VITE_BASE`, `build:draft` passes `--base=/draft/`), and the router derives its own base from `import.meta.env.BASE_URL`. Asset URLs are absolute (`/draft/assets/…`) on purpose: relative URLs 404 on a refresh at `/draft/lab`. Routing is history-based, so `public/.htaccess` (copied into `dist/`) must ship with the build: it sets `DirectoryIndex`, `Options -MultiViews`, a file/directory passthrough and a scoped `RewriteRule . index.html` with `RewriteBase /draft/`, plus `no-cache` for the shell. Without it, `/draft/lab` works in-app but 404s on refresh.
@@ -201,10 +211,10 @@ For a release package, zip the *contents* of `dist/` with hidden files included.
 
 ## 9. Environment assumptions and external dependencies
 
-- **Build machine:** Node 20+, npm, internet access only for the optional data scripts.
-- **Hosting:** static files over Apache; PHP/MySQL/Node are irrelevant. `mod_rewrite` **is** required for clean deep links (`/draft/lab` on refresh); without it the app loads at `/draft/` and in-app navigation works, but a direct hit on a nested route 404s. `mod_headers`, `mod_negotiation` and `mod_dir` helpers are optional (guarded by `<IfModule>`).
+- **Build machine:** Node `^22.22.2 || ^24.15.0 || >=26.0.0`, npm, internet access only for the optional data scripts.
+- **Hosting:** static files over Apache; PHP/MySQL/Node are irrelevant. `mod_rewrite` **is** required for clean deep links (`/draft/lab` on refresh); without it the app loads at `/draft/` and in-app navigation works, but a direct hit on a nested route 404s. `mod_headers`, `mod_negotiation` and `mod_dir` helpers are optional (guarded by `<IfModule>`). `TRACE` cannot be refused from `.htaccess` (Apache core answers it first); the host should set `TraceEnable Off` at server/vhost level.
 - **Runtime:** modern evergreen browser with ES2020 support; no polyfills shipped. `localStorage` is optional (failures are swallowed).
-- **Data provider:** OpenDota public API (no key used). Steam CDN for hero images, downloaded once into `public/heroes`, never fetched by the browser from Valve.
+- **Data provider:** OpenDota public API (no key used). Steam CDN for hero/ability images, downloaded once into `public/heroes` and `public/abilities`, never fetched by the browser from Valve.
 - **Fonts:** self-hosted WOFF2 (Inter, Space Grotesk), no Google Fonts request at runtime.
 - **No secrets, no accounts, no analytics, no cookies.** Nothing to configure per environment — the build is identical everywhere except the optional absolute OG/canonical URLs.
 

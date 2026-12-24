@@ -6,6 +6,7 @@ import {
   defaultPositionFor,
   executeCommand,
   exportDraftCore,
+  hasBoardContent,
   hasDraftContent,
   restoreDraftCore,
   type DraftCommand,
@@ -32,6 +33,8 @@ interface RestoredDraft {
 
 interface LabBoot {
   share: DecodedShare | null;
+  sharePayload: string | null;
+  seed: LabSeed | null;
   invalidShare: boolean;
   activeMode: DraftMode;
   restored: RestoredDraft | null;
@@ -107,10 +110,12 @@ function bootstrapLab(
   initialMode: DraftMode | null,
   initialSeed: LabSeed | null = null,
 ): LabBoot {
-  const isSeeded = Boolean(initialSeed && (initialSeed.allySlug || initialSeed.partnerSlug || initialSeed.enemySlug));
   if (typeof window === 'undefined') {
+    const isSeeded = Boolean(initialSeed && (initialSeed.allySlug || initialSeed.partnerSlug || initialSeed.enemySlug));
     return {
       share: null,
+      sharePayload: null,
+      seed: initialSeed,
       invalidShare: false,
       activeMode: isSeeded ? 'quick' : (initialMode ?? DEFAULT_MODE),
       restored: null,
@@ -121,9 +126,32 @@ function bootstrapLab(
     };
   }
   const location = window.location;
-  const share = readShareFromLocation(location);
-  const hasPayload = Boolean(readSharePayload(location.search));
+  // Back/Forward remount: the clean-URL replaceState stashed the share
+  // payload (or Blitz seed) in history.state, so returning to this entry
+  // restores what the user was looking at instead of a saved/fresh draft.
+  const historyState = window.history.state as { naabShare?: unknown; naabSeed?: unknown } | null;
+  const urlPayload = readSharePayload(location.search);
+  // readSharePayload drops oversized payloads (>= 12,000 chars) as if absent;
+  // check the raw `d` length so an oversized link still reports as unreadable
+  // (and gets cleaned from the URL) instead of silently starting fresh.
+  const rawPayload = new URLSearchParams(location.search).get('d');
+  const oversizedShare = Boolean(rawPayload && rawPayload.length >= 12_000);
+  const stashedPayload =
+    !urlPayload && typeof historyState?.naabShare === 'string' ? historyState.naabShare : null;
+  const sharePayload = urlPayload ?? stashedPayload;
+  const share = oversizedShare
+    ? null
+    : sharePayload
+      ? decodeDraft(sharePayload)
+      : readShareFromLocation(location);
+  const hasPayload = Boolean(urlPayload) || oversizedShare;
   const invalidShare = !share && hasPayload;
+  const seed =
+    initialSeed ??
+    (historyState?.naabSeed && typeof historyState.naabSeed === 'object'
+      ? (historyState.naabSeed as LabSeed)
+      : null);
+  const isSeeded = Boolean(seed && (seed.allySlug || seed.partnerSlug || seed.enemySlug));
   const urlMode = readLabMode(location);
   const activeMode: DraftMode = share
     ? share.state.mode
@@ -138,6 +166,8 @@ function bootstrapLab(
   const hadUnloadedSave = Boolean(saved && (share || savedOtherMode || isSeeded));
   return {
     share,
+    sharePayload: share ? sharePayload : null,
+    seed,
     invalidShare,
     activeMode,
     restored,
@@ -167,15 +197,15 @@ export function LabShell({
   onConsumedInitialSeed?: () => void;
   notify: (message: string, tone?: ToastTone) => void;
   onHome: () => void;
-  onOpenData: () => void;
+  onOpenData: (event?: { currentTarget: HTMLElement }) => void;
   onOpenMeta?: () => void;
   onOpenBlitz?: () => void;
 }) {
   const [boot] = useState(() => bootstrapLab(hadLegacyLabMigration, initialMode, initialSeed));
   const [state, setState] = useState<DraftState>(() => {
     if (boot.share) return boot.share.state;
-    if (initialSeed && (initialSeed.allySlug || initialSeed.partnerSlug || initialSeed.enemySlug)) {
-      return buildSeededDraft(initialSeed);
+    if (boot.seed && (boot.seed.allySlug || boot.seed.partnerSlug || boot.seed.enemySlug)) {
+      return buildSeededDraft(boot.seed);
     }
     if (boot.restored) return boot.restored.state;
     return createDraftState(boot.activeMode, 'radiant');
@@ -227,6 +257,10 @@ export function LabShell({
   useEffect(() => {
     if (isSaveProtected() && !touched.current) return;
     const timer = window.setTimeout(() => {
+      // Re-check protection at fire time: a storage event (another tab
+      // clearing/saving) can land inside the debounce window, and writing
+      // then would resurrect a cleared draft or overwrite the other tab.
+      if (isSaveProtected() && !touched.current) return;
       if (writeLocalDraft(state)) {
         // A later success re-arms the one-time warning for future failures.
         saveWarnedRef.current = false;
@@ -257,8 +291,23 @@ export function LabShell({
   useEffect(() => {
     if (!boot.cleanLabUrl) return;
     const nextHref = labHrefWithMode(boot.share ? boot.share.state.mode : boot.activeMode);
-    window.history.replaceState(null, '', nextHref);
-    if (boot.invalidShare) notify('That draft link could not be read. Starting a fresh draft.', 'error');
+    // Keep the payload on the history entry (not in the visible URL) so
+    // Back to this entry after leaving the lab restores the shared draft.
+    window.history.replaceState(
+      boot.sharePayload ? { naabShare: boot.sharePayload } : window.history.state,
+      '',
+      nextHref,
+    );
+    if (boot.invalidShare) {
+      notify(
+        boot.restored
+          ? 'That draft link could not be read. Your saved draft was restored instead.'
+          : boot.savedOtherMode
+            ? `That draft link could not be read. Your saved ${modeLabel(boot.savedOtherMode.state.mode)} draft is still on this device — restore it from the banner.`
+            : 'That draft link could not be read. Starting a fresh draft.',
+        'error',
+      );
+    }
     else if (boot.share?.warnings.length) notify('Shared draft opened with a compatibility warning.', 'warn');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -272,15 +321,29 @@ export function LabShell({
     if (readRoute(window.location) !== 'lab' || readSharePayload(window.location.search)) return;
     const target = labHrefWithMode(state.mode);
     const current = `${window.location.pathname}${window.location.search}`;
-    if (current !== target) window.history.replaceState(null, '', target);
+    if (current !== target) window.history.replaceState(window.history.state, '', target);
   }, [state.mode]);
 
   useEffect(() => {
     const onPop = () => {
       if (readRoute(window.location) !== 'lab') return;
+      const rawPayload = new URLSearchParams(window.location.search).get('d');
+      if (rawPayload && rawPayload.length >= 12_000) {
+        window.history.replaceState(window.history.state, '', labHrefWithMode(stateRef.current.mode));
+        notify('That draft link could not be read. Keeping your current draft.', 'error');
+        return;
+      }
       const payload = readSharePayload(window.location.search);
       if (!payload) return;
       const decoded = decodeDraft(payload);
+      if (!decoded) {
+        // Back/Forward landed on an unreadable payload: clean the URL and
+        // say so, exactly like a cold load, instead of leaving ?d= in place
+        // with no notice (the mode-sync effect refuses to clean payloads).
+        window.history.replaceState(window.history.state, '', labHrefWithMode(stateRef.current.mode));
+        notify('That draft link could not be read. Keeping your current draft.', 'error');
+        return;
+      }
       if (decoded) {
         stateRef.current = decoded.state;
         // Viewing a shared draft via Back is not an edit either: keep any
@@ -300,7 +363,7 @@ export function LabShell({
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, []);
+  }, [notify]);
 
   // Flush only on real pagehide or route unmount, reading live protection refs
   // so mid-session state/banner transitions never flush stale pre-conflict data.
@@ -320,15 +383,34 @@ export function LabShell({
   // through the saved-draft banner instead of overwriting each other silently.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== STORAGE_KEY || !event.newValue) return;
+      if (event.key !== STORAGE_KEY) return;
+      if (!event.newValue) {
+        // Another tab cleared the saved draft. Pause autosave/flush so this
+        // tab cannot resurrect it on pagehide/unmount; an explicit edit here
+        // (apply) lifts the pause and starts a fresh saved draft.
+        if (hasBoardContent(stateRef.current)) {
+          touched.current = false;
+          storagePausedRef.current = true;
+          notify('Another tab cleared the saved draft on this device. Autosave is paused until you edit here.', 'warn');
+        }
+        return;
+      }
       let parsed: { dataset?: unknown; core?: unknown };
       try {
         parsed = JSON.parse(event.newValue) as { dataset?: unknown; core?: unknown };
       } catch {
+        // Unreadable external write (e.g. a newer format): protect it from
+        // being overwritten by this tab until the user edits explicitly.
+        touched.current = false;
+        storagePausedRef.current = true;
         return;
       }
       const externalState = restoreDraftCore(parsed.core ?? parsed);
-      if (!externalState || !hasDraftContent(externalState)) return;
+      if (!externalState || !hasDraftContent(externalState)) {
+        touched.current = false;
+        storagePausedRef.current = true;
+        return;
+      }
       if (JSON.stringify(exportDraftCore(externalState)) === JSON.stringify(exportDraftCore(stateRef.current))) return;
       // Clear touched synchronously so local autosave/flush cannot overwrite the
       // external tab's changes until the user explicitly edits or restores.
@@ -353,7 +435,13 @@ export function LabShell({
         notify(result.error ?? 'That action is not legal in the current draft state.', 'error');
         return false;
       }
-      if (!touched.current) {
+      // A no-op (same state object: empty reset, re-selecting the current
+      // config) or a configuration-only change (mode, first-pick, RAP
+      // phase/side/role, swapping two empty lineups) must not lift
+      // save-protection: autosave would then overwrite or delete a protected
+      // saved draft before the user has placed a single hero.
+      if (result.state === stateRef.current) return true;
+      if (!touched.current && hasBoardContent(result.state)) {
         touched.current = true;
         noticeDismissedRef.current = false;
         storagePausedRef.current = false;
@@ -387,10 +475,22 @@ export function LabShell({
   };
 
   const dismissSaved = () => {
+    if (storagePausedRef.current && hasBoardContent(stateRef.current)) {
+      // Cross-tab conflict while this tab holds a real draft: dismissing means
+      // "keep the draft in this tab". Resume saving it immediately so
+      // pre-conflict edits are not lost on close. When this tab has no board
+      // content, fall through and keep the other tab's saved draft intact.
+      touched.current = true;
+      noticeDismissedRef.current = false;
+      storagePausedRef.current = false;
+      savedDraftRef.current = null;
+      setSavedDraft(null);
+      writeLocalDraft(stateRef.current);
+      return;
+    }
     // Dismissing the notice must not overwrite the saved copy with whatever
     // draft is currently on screen. Protection lifts only on a real edit.
     noticeDismissedRef.current = true;
-    storagePausedRef.current = false;
     savedDraftRef.current = null;
     setSavedDraft(null);
   };

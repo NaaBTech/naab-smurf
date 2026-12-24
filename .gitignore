@@ -1,9 +1,10 @@
 # Dependencies
 node_modules/
 
-# Build output & release archives
+# Build output & release archives (release zips are never committed)
 dist/
 release/
+*.zip
 
 # Local data cache & logs (generated JSON in src/data/generated/ IS tracked)
 data/cache/
@@ -12,11 +13,15 @@ data/fetch.log
 # Scratch & tooling
 .tmp/
 .freebuff/
+.vite/
 
-# Environment & OS files
+# Environment, keys & OS files
 .env
 .env.*
 !.env.example
+.envrc
+*.pem
+*.key
 .DS_Store
 Thumbs.db
 

@@ -8,7 +8,36 @@ const originalRaf = window.requestAnimationFrame;
 afterEach(() => {
   window.matchMedia = originalMatchMedia;
   window.requestAnimationFrame = originalRaf;
+  // Restore the shared setup's null-context stub.
+  HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext;
 });
+
+// The scene bails to a static frame without a 2d context, so animation tests
+// provide a no-op context with every method draw() touches.
+function mockCanvasContext() {
+  const gradient = { addColorStop: () => {} };
+  const ctx = {
+    setTransform: () => {},
+    clearRect: () => {},
+    beginPath: () => {},
+    moveTo: () => {},
+    lineTo: () => {},
+    stroke: () => {},
+    fill: () => {},
+    fillRect: () => {},
+    ellipse: () => {},
+    drawImage: () => {},
+    createRadialGradient: () => gradient,
+    globalCompositeOperation: 'source-over',
+    globalAlpha: 1,
+    lineCap: 'butt',
+    lineWidth: 1,
+    strokeStyle: '',
+    fillStyle: '',
+  };
+  HTMLCanvasElement.prototype.getContext = (() => ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  return ctx;
+}
 
 function environment({ reduced = false, narrow = false }: { reduced?: boolean; narrow?: boolean } = {}) {
   const listeners = new Map<string, Set<() => void>>();
@@ -56,6 +85,7 @@ function mockRect(element: Element) {
 describe('HeroScene', () => {
   it('renders the Dota 2 emblem as a canvas ember field and reacts to the pointer', () => {
     environment();
+    mockCanvasContext();
     const nextFrame = mockFrames();
 
     const { container } = render(<HeroScene />);
@@ -95,6 +125,7 @@ describe('HeroScene', () => {
     // Dispersion and reform magnitude are asserted on EmberField directly;
     // here we check that the scene wires the pointer to that field.
     environment();
+    mockCanvasContext();
     const nextFrame = mockFrames();
     const { container } = render(<HeroScene />);
     const scene = container.querySelector('.hero-scene') as HTMLElement;
@@ -128,6 +159,7 @@ describe('HeroScene', () => {
 
   it('scales the ember field to the device instead of a fixed count', () => {
     environment({ narrow: true });
+    mockCanvasContext();
     mockFrames();
     const { container } = render(<HeroScene />);
     const scene = container.querySelector('.hero-scene') as HTMLElement;
@@ -144,6 +176,7 @@ describe('HeroScene', () => {
 
   it('culls dust when a later frame window stays slow, not only at startup', () => {
     environment();
+    mockCanvasContext();
     const nextFrame = mockFrames();
     const { container } = render(<HeroScene />);
     const scene = container.querySelector('.hero-scene') as HTMLElement;
@@ -182,5 +215,51 @@ describe('HeroScene', () => {
     expect(scene.textContent).toContain('STATIC EMBER EMBLEM');
     expect(window.requestAnimationFrame).not.toHaveBeenCalled();
     expect(container.querySelector('.hero-scene__wordmark')?.textContent).toContain('NaaB Smurf');
+  });
+});
+
+describe('HeroScene pointer and context guards', () => {
+  it('clears the pointer on pointercancel and pointerup', () => {
+    environment();
+    mockCanvasContext();
+    const nextFrame = mockFrames();
+    const { container } = render(<HeroScene />);
+    const scene = container.querySelector('.hero-scene') as HTMLElement;
+    const canvas = container.querySelector('.hero-scene__embers') as HTMLCanvasElement;
+    mockRect(canvas);
+
+    scene.dispatchEvent(new MouseEvent('pointermove', { clientX: 900, clientY: 500, bubbles: true }));
+    act(() => nextFrame()?.(16));
+    expect(scene.style.getPropertyValue('--cursor-o')).toBe('1');
+
+    scene.dispatchEvent(new MouseEvent('pointercancel', { bubbles: true }));
+    act(() => nextFrame()?.(32));
+    expect(scene.style.getPropertyValue('--cursor-o')).toBe('0');
+
+    scene.dispatchEvent(new MouseEvent('pointermove', { clientX: 900, clientY: 500, bubbles: true }));
+    act(() => nextFrame()?.(48));
+    expect(scene.style.getPropertyValue('--cursor-o')).toBe('1');
+    scene.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    act(() => nextFrame()?.(64));
+    expect(scene.style.getPropertyValue('--cursor-o')).toBe('0');
+
+    // Desktop mouse clicks stay hovering over the scene until pointerleave.
+    scene.dispatchEvent(new MouseEvent('pointermove', { clientX: 900, clientY: 500, bubbles: true }));
+    act(() => nextFrame()?.(80));
+    expect(scene.style.getPropertyValue('--cursor-o')).toBe('1');
+    const mouseUp = new MouseEvent('pointerup', { bubbles: true });
+    Object.defineProperty(mouseUp, 'pointerType', { value: 'mouse' });
+    scene.dispatchEvent(mouseUp);
+    act(() => nextFrame()?.(96));
+    expect(scene.style.getPropertyValue('--cursor-o')).toBe('1');
+  });
+
+  it('bails to a static frame when the canvas has no 2d context', () => {
+    environment();
+    // Shared setup stubs getContext to null.
+    mockFrames();
+    const { container } = render(<HeroScene />);
+    expect(container.querySelector('.hero-scene')).not.toBeNull();
+    expect(window.requestAnimationFrame).not.toHaveBeenCalled();
   });
 });

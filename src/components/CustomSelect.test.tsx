@@ -16,7 +16,7 @@ describe('CustomSelect', () => {
 
     render(<CustomSelect ariaLabel="Role select" value="0" options={options} onChange={onChange} />);
 
-    const trigger = screen.getByRole('combobox', { name: 'Role select' });
+    const trigger = screen.getByRole('combobox', { name: /^Role select:/ });
     expect(trigger).toHaveTextContent('Any');
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
@@ -39,7 +39,7 @@ describe('CustomSelect', () => {
     const onChange = vi.fn();
 
     render(<CustomSelect ariaLabel="Keyboard select" value="0" options={options} onChange={onChange} />);
-    const trigger = screen.getByRole('combobox', { name: 'Keyboard select' });
+    const trigger = screen.getByRole('combobox', { name: /^Keyboard select:/ });
     trigger.focus();
 
     await user.keyboard('{ArrowDown}');
@@ -68,7 +68,7 @@ describe('CustomSelect', () => {
       </>,
     );
 
-    const trigger = screen.getByRole('combobox', { name: 'Click-through select' });
+    const trigger = screen.getByRole('combobox', { name: /^Click-through select:/ });
     await user.click(trigger);
     expect(screen.getByRole('listbox')).toBeInTheDocument();
 
@@ -92,7 +92,7 @@ describe('CustomSelect', () => {
     const onChange = vi.fn();
 
     render(<CustomSelect ariaLabel="Space select" value="0" options={options} onChange={onChange} />);
-    const trigger = screen.getByRole('combobox', { name: 'Space select' });
+    const trigger = screen.getByRole('combobox', { name: /^Space select:/ });
     trigger.focus();
 
     await user.keyboard('{ArrowDown}');
@@ -111,7 +111,7 @@ describe('CustomSelect', () => {
         <CustomSelect ariaLabel="Label select" value="0" options={options} onChange={vi.fn()} />
       </label>,
     );
-    const trigger = screen.getByRole('combobox', { name: 'Label select' });
+    const trigger = screen.getByRole('combobox', { name: /^Label select:/ });
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
     await user.click(screen.getByText('Position caption'));
@@ -122,7 +122,7 @@ describe('CustomSelect', () => {
   it('opens from closed with Space and with Enter without double-toggling', async () => {
     const user = userEvent.setup();
     render(<CustomSelect ariaLabel="Keys select" value="0" options={options} onChange={vi.fn()} />);
-    const trigger = screen.getByRole('combobox', { name: 'Keys select' });
+    const trigger = screen.getByRole('combobox', { name: /^Keys select:/ });
     trigger.focus();
 
     await user.keyboard(' ');
@@ -150,13 +150,75 @@ describe('CustomSelect', () => {
       </>,
     );
 
-    await user.click(screen.getByRole('combobox', { name: 'Right-click select' }));
+    await user.click(screen.getByRole('combobox', { name: /^Right-click select:/ }));
     expect(screen.getByRole('listbox')).toBeInTheDocument();
 
     fireEvent.mouseDown(screen.getByRole('button', { name: 'Underlying control' }), { button: 2 });
     expect(screen.queryByRole('listbox')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Underlying control' }));
+    expect(onOther).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CustomSelect shortcut containment', () => {
+  const options = [
+    { value: '0', label: 'Any', optionLabel: 'Any position' },
+    { value: '1', label: 'P1', optionLabel: 'P1 · Carry' },
+    { value: '5', label: 'P5', optionLabel: 'P5 · Hard Support' },
+  ];
+
+  it('does not leak slash or Ctrl/Cmd combos to global handlers while open', async () => {
+    const user = userEvent.setup();
+    const onWindowKey = vi.fn();
+    window.addEventListener('keydown', onWindowKey);
+    try {
+      render(<CustomSelect ariaLabel="Leak select" value="0" options={options} onChange={vi.fn()} />);
+      const trigger = screen.getByRole('combobox', { name: /^Leak select:/ });
+      await user.click(trigger);
+      expect(screen.getByRole('listbox')).toBeInTheDocument();
+      onWindowKey.mockClear();
+      fireEvent.keyDown(trigger, { key: '/' });
+      fireEvent.keyDown(trigger, { key: 'z', ctrlKey: true });
+      fireEvent.keyDown(trigger, { key: 'z', metaKey: true });
+      fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+      expect(onWindowKey).not.toHaveBeenCalled();
+      expect(screen.getByRole('listbox')).toBeInTheDocument();
+    } finally {
+      window.removeEventListener('keydown', onWindowKey);
+    }
+  });
+
+  it('mouse-open highlights the selected option', async () => {
+    const user = userEvent.setup();
+    render(<CustomSelect ariaLabel="Mouse select" value="5" options={options} onChange={vi.fn()} />);
+    const trigger = screen.getByRole('combobox', { name: /^Mouse select:/ });
+    await user.click(trigger);
+    expect(trigger.getAttribute('aria-activedescendant')).toMatch(/-opt-2$/);
+    expect(screen.getByRole('option', { name: /P5 · Hard Support/i }).className).toContain('is-focused');
+  });
+
+  it('disarms the click-swallower when the dismissing press ends without a click', async () => {
+    const user = userEvent.setup();
+    const onOther = vi.fn();
+    render(
+      <>
+        <CustomSelect ariaLabel="Disarm select" value="0" options={options} onChange={vi.fn()} />
+        <button type="button" onClick={onOther}>
+          Underlying control
+        </button>
+      </>,
+    );
+    await user.click(screen.getByRole('combobox', { name: /^Disarm select:/ }));
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    const other = screen.getByRole('button', { name: 'Underlying control' });
+    // Press and release with no click (drag-off): the swallower must disarm
+    // on the following tick instead of eating the next genuine click.
+    fireEvent.mouseDown(other, { button: 0, clientX: 10, clientY: 10 });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    fireEvent.mouseUp(other, { button: 0, clientX: 10, clientY: 10 });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await user.click(other);
     expect(onOther).toHaveBeenCalledTimes(1);
   });
 });

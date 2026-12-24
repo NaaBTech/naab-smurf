@@ -1,12 +1,12 @@
 # Data source evaluation
 
-Decision date: **2026-11-23**; 7.42 review: **2026-11-24**; 7.42a review: **2026-11-25**. Target: a static, client-side Dota 2 draft lab that can be deployed on ordinary shared hosting without an API key or a live backend.
+Decision date: **2026-11-23**; 7.42 review: **2026-11-24**; 7.42a review: **2026-11-25**, re-verified **2026-12-10**. Sections below describe the evaluation as made; where a figure is the November snapshot it is labelled historical, and the current shipped snapshot is `naab-2026.12.17` (retrieved 2026-12-17, 128 heroes / 127 CM). Target: a static, client-side Dota 2 draft lab that can be deployed on ordinary shared hosting without an API key or a live backend.
 
 ## 0. Patch 7.42a checkpoint
 
-Game version **7.42a** was released on **2026-11-24** (23:39 UTC). The complete official notes were reviewed on **2026-11-25** against the 127-hero pool, curated ability names, mechanical counters, synergies, frictions and Captains Mode rules. No draft-rule change was present. The only new draft-relevant interaction was Timbersaw's Reactive Armor gaining a stack from missed attacks; that interaction was added. No existing curated interaction was invalidated, so none was removed.
+Game version **7.42a** was released on **2026-11-24** (23:39 UTC). The complete official notes were reviewed on **2026-11-25** against the then 127-hero pool, curated ability names, mechanical counters, synergies, frictions and Captains Mode rules, and re-verified on **2026-12-10**. No draft-rule change was present. The only new draft-relevant interaction was Timbersaw's Reactive Armor gaining a stack from missed attacks; that interaction was added. No existing curated interaction was invalidated, so none was removed. Bex was added on 2026-12-09 (128 heroes, still 127 CM-enabled) with no numbered balance patch.
 
-The match statistics are still the **`naab-2026.11.23`** snapshot retrieved on **2026-11-23** for **7.42** (released 2026-11-18). They were deliberately not refreshed for 7.42a: OpenDota's `/heroes/{id}/matchups` and `heroStats` responses are rolling, unfiltered aggregates, so a new pull would still mix patches and could not honestly be labelled 7.42a-only. The dataset therefore states the separation in the data dialog, the analysis footer (`7.42a · stats 7.42 rolling`) and the manifest (`patch`, `gamePatch`, `patchAlignment`). No 7.42a-only win rate is claimed.
+Historically, the first match-statistics snapshot was **`naab-2026.11.23`**, retrieved on **2026-11-23** for **7.42** (released 2026-11-18) — one day before 7.42a shipped. The currently shipped snapshot is **`naab-2026.12.17`**, retrieved on **2026-12-17**: OpenDota's `/heroes/{id}/matchups` and `heroStats` responses are rolling, unfiltered aggregates, so this pull mixes matches across 7.42 and 7.42a and cannot honestly be labelled 7.42a-only. The dataset therefore states the separation in the data dialog, the analysis footer (`7.42a · stats 7.42 rolling`) and the manifest (`patch`, `gamePatch`, `patchAlignment`). No 7.42a-only win rate is claimed.
 
 Evidence is separated into three classes, mirrored in `dataset.json` and the UI:
 
@@ -56,7 +56,7 @@ Additional constraints:
 **Observed strengths**
 
 - Public, documented API; no key required for the free tier.
-- 127 heroes in the current roster, including Captains Mode flags.
+- 127 heroes in the roster at evaluation time (128 since Bex was added on 2026-12-09), including Captains Mode flags.
 - Directional matchup records return `games_played` and `wins`, which allows a real sample count and interval rather than a bare percentage.
 - Hero stats separate public and professional fields, so professional picks do not have to be merged into public matchups.
 - Constants include aliases, which materially improves search.
@@ -69,7 +69,7 @@ Additional constraints:
 - **No reliable rank-bracket split** in the public data used here. The free `/matchups` endpoint does not expose a bracket dimension in the shipped pipeline. Bracket selection is an explicit uncertainty downgrade, not a hidden filter.
 - **No patch split.** The provider does not stamp each matchup row with a patch. The dataset is stamped with the patch that was live at retrieval; old rows may include matches from earlier patches. This is stated in the UI.
 - **The exact rolling window is not documented** for `/heroes/{id}/matchups`. The dataset page says "recent parsed public matches" and does not pretend to know more.
-- **Pairwise samples are thin.** In the 2026-11-23 snapshot analysed here: 15,962 directions, 941,350 total directional game records (a sum across pairs, not a count of unique matches), median 40 games per direction, 6,138 directions under 30 games, only 122 directions at ≥300 games. (The currently shipped `naab-2026.12.10` snapshot has 15,978 directions and 890,050 directional games; the thin-sample conclusion is unchanged.) A raw percentage without a count would be misleading.
+- **Pairwise samples are thin.** In the 2026-11-23 snapshot analysed here: 15,962 directions, 941,350 total directional game records (a sum across pairs, not a count of unique matches), median 40 games per direction, 6,138 directions under 30 games, only 122 directions at ≥300 games. (The currently shipped `naab-2026.12.17` snapshot has 15,982 directions and 869,150 directional games; the thin-sample conclusion is unchanged.) A raw percentage without a count would be misleading.
 - **Parsed-match coverage** is a subset of all Dota matches, not the complete population. OpenDota's parsed sample is not the same as STRATZ's full-pub processing. The population string says "parsed public matches reported by OpenDota".
 - No position-by-matchup split, no lane data and no reliable per-patch ability metadata beyond constants.
 
@@ -141,7 +141,7 @@ Hero portraits (`256×144`) and icons (`32×32`) are downloaded from Valve's Ste
 | Lane outlook | Editorial profiles + pairwise sample | Modelled/statistical | Score labelled modelled; sample count in note |
 | Composition | Editorial capability traits | Modelled | Formula documented; not scouted data |
 | Ban threat | Pairwise + mechanics + their synergy + meta | Mixed | Confidence capped at limited |
-| Patch state | Dataset metadata + selector | Metadata | Mismatch warning + confidence downgrade |
+| Patch state | Dataset metadata (no patch selector — it was removed) | Metadata | Informational chips; internal context mismatch warns + downgrades |
 | Rank state | Dataset metadata (`all-ranks`) | Metadata | Bracket selection lowers confidence |
 
 ---
@@ -151,7 +151,7 @@ Hero portraits (`256×144`) and icons (`32×32`) are downloaded from Valve's Ste
 Every generated dataset carries:
 
 - `id` (date-based), `patch`, `patchReleased`, `generatedAt`, `sourceRetrievedAt`.
-- `datasetVersion` (the public version, currently `naab-2026.11.23`), `lastUpdated`, `patchVerifiedAt`, `patchNotesUrl`.
+- `datasetVersion` (the public version; currently `naab-2026.12.17`), `lastUpdated`, `patchVerifiedAt`, `patchNotesUrl`.
 - `patchAlignment`, `metaCaveat` and the three `evidenceClasses` entries.
 - `provider`, `providerUrl`, `sourceUrls`.
 - `rankScope`, `population`, `matchupWindow`, `metaPopulation`, `proPopulation`.
@@ -161,7 +161,7 @@ Every generated dataset carries:
 Rules enforced by the product:
 
 1. If the user selects a bracket different from `all-ranks`, the UI states that no bracket split is shipped and lowers recommendation confidence by one band.
-2. If the user selects a patch different from the dataset patch, the UI warns that mechanics may be unverified and lowers confidence.
+2. There is no patch selector: the UI shows the verified game version and the rolling statistics patch as informational chips. Internally, an analysis context whose patch differs from the verified game patch (`DATASET.gamePatch`, e.g. from an old share payload) warns that mechanics may be unverified and lowers confidence.
 3. A matchup with fewer than 5 games is **not displayed as a sample** at all. A 5–29 game sample is `insufficient`, 30–99 `limited`, 100–299 `moderate`, 300+ `strong`.
 4. A recommendation with no enemy picks is labelled `insufficient` and is clamped to a narrower score range; no matchup claim is made in the blind phase.
 5. Professional and public populations are never merged. Pro rates are displayed only with their own label and are not used in the recommendation formula.

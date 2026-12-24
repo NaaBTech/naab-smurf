@@ -9,14 +9,15 @@ export const DRAFT_DRAG_MIME = 'application/x-naab-draft';
 export function writeDraftDrag(dataTransfer: DataTransfer | null, payload: DraftDragPayload): void {
   if (!dataTransfer) return;
   const serialized = JSON.stringify(payload);
+  // Custom MIME only: a text/plain payload would let foreign text drops
+  // (or drops into text fields) masquerade as draft drags.
   dataTransfer.setData(DRAFT_DRAG_MIME, serialized);
-  dataTransfer.setData('text/plain', serialized);
   dataTransfer.effectAllowed = payload.kind === 'pick' ? 'move' : 'copyMove';
 }
 
 export function readDraftDrag(dataTransfer: DataTransfer | null): DraftDragPayload | null {
   if (!dataTransfer) return null;
-  const raw = dataTransfer.getData(DRAFT_DRAG_MIME) || dataTransfer.getData('text/plain');
+  const raw = dataTransfer.getData(DRAFT_DRAG_MIME);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<DraftDragPayload> | null;

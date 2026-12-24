@@ -21,13 +21,14 @@ const DEFAULT_MIN_ABS_PICK_DELTA = 1_000_000;
  * so comparisons against `src/data/generated/heroes.json` never noise-trigger.
  */
 export function extractDisplayAbilities(kit, abilityConstants) {
-  if (!kit) return [];
+  if (!kit || typeof kit !== 'object' || !Array.isArray(kit.abilities)) return [];
   const seen = new Set();
   const out = [];
-  for (const key of kit.abilities || []) {
+  for (const key of kit.abilities) {
+    if (typeof key !== 'string') continue;
     const raw = abilityConstants?.[key];
     const name = typeof raw === 'string' ? raw : raw?.dname;
-    if (!name) continue;
+    if (typeof name !== 'string' || !name) continue;
     if (/generic|hidden|special bonus|empty/i.test(key) || /generic|hidden|special bonus|empty/i.test(name)) continue;
     if (name.endsWith(':') || /APPLICATION DAMAGE/i.test(name)) continue;
     if (seen.has(name)) continue;
@@ -40,6 +41,21 @@ export function extractDisplayAbilities(kit, abilityConstants) {
 /**
  * Pure decision function shared by the CLI and unit tests.
  */
+/**
+ * Remote strings land in a Markdown report that becomes a PR/issue body.
+ * Strip anything that could break out of the list item, forge a heading,
+ * ping a user/team, or inject HTML/links.
+ */
+export function sanitizeReportText(value) {
+  return String(value ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[`<>[\]()]/g, '')
+    .replace(/@/g, '@\u200b')
+    .replace(/^\s*[#>-]+\s*/, '')
+    .trim()
+    .slice(0, 120);
+}
+
 export function evaluateDataUpdate({
   dataset,
   localHeroes,
@@ -53,8 +69,53 @@ export function evaluateDataUpdate({
 }) {
   const breakingReasons = [];
   const statsReasons = [];
+  // Null/garbage entries anywhere upstream must fail closed with a breaking
+  // reason, never crash the check (a crash reads as "no update" downstream
+  // if the workflow step is ever made non-blocking).
+  remote = remote && typeof remote === 'object' ? remote : {};
+  localHeroes = Array.isArray(localHeroes) ? localHeroes.filter((hero) => hero && typeof hero === 'object') : [];
+  localMeta = Array.isArray(localMeta) ? localMeta.filter((row) => row && typeof row === 'object') : [];
 
   const patches = Array.isArray(remote.patches) ? remote.patches : [];
+  // Fail closed: a malformed/degraded upstream payload must trigger manual
+  // review, never read as "no update needed" (or auto-merge downstream).
+  if (!Array.isArray(remote.patches) || remote.patches.length === 0) {
+    breakingReasons.push('OpenDota patch list missing or empty; manual review required.');
+  }
+  if (!remote.heroConstants || typeof remote.heroConstants !== 'object' || Object.keys(remote.heroConstants).length === 0) {
+    breakingReasons.push('OpenDota hero constants missing or empty; manual review required.');
+  }
+  if (!Array.isArray(remote.heroStats) || remote.heroStats.length === 0) {
+    breakingReasons.push('OpenDota heroStats missing or empty; manual review required.');
+  } else if (
+    remote.heroStats.some(
+      (row) =>
+        !row ||
+        typeof row !== 'object' ||
+        !Number.isInteger(row.pub_pick) ||
+        row.pub_pick < 0 ||
+        !Number.isInteger(row.pub_win) ||
+        row.pub_win < 0 ||
+        row.pub_win > row.pub_pick,
+    )
+  ) {
+    breakingReasons.push('OpenDota heroStats contains invalid pub_pick/pub_win values; manual review required.');
+  }
+  if (
+    !remote.heroAbilities ||
+    typeof remote.heroAbilities !== 'object' ||
+    Object.keys(remote.heroAbilities).length === 0 ||
+    !remote.abilityConstants ||
+    typeof remote.abilityConstants !== 'object' ||
+    Object.keys(remote.abilityConstants).length === 0
+  ) {
+    // Without both ability payloads the kit diff below silently no-ops and a
+    // renamed/removed ability would never trigger review.
+    breakingReasons.push('OpenDota heroAbilities/abilityConstants missing or empty; manual review required.');
+  }
+  if (patches.some((patch) => !patch || typeof patch !== 'object')) {
+    breakingReasons.push('OpenDota patch list contains malformed entries; manual review required.');
+  }
   // Select the latest patch by (release date, numeric id) instead of trusting
   // endpoint order. Note: letter patches (7.42a-style) never appear in this
   // endpoint at all, so they can only trigger review via roster/ability diffs.
@@ -63,9 +124,31 @@ export function evaluateDataUpdate({
       (a, b) =>
         String(a?.date ?? '').localeCompare(String(b?.date ?? '')) || ((Number(a?.id) || 0) - (Number(b?.id) || 0)),
     ).at(-1) ?? null;
-  const latestPatch = typeof latestPatchObj?.name === 'string' ? latestPatchObj.name : dataset.patch;
-  const latestPatchReleased =
-    typeof latestPatchObj?.date === 'string' ? latestPatchObj.date.slice(0, 10) : dataset.patchReleased;
+  const latestPatch =
+    typeof latestPatchObj?.name === 'string' && /^\d+\.\d+[a-z]?$/.test(latestPatchObj.name)
+      ? latestPatchObj.name
+      : dataset.patch;
+  if (latestPatchObj && latestPatch === dataset.patch && latestPatchObj.name !== dataset.patch) {
+    breakingReasons.push('OpenDota latest patch name is malformed; manual review required.');
+  }
+  const rawPatchDate = typeof latestPatchObj?.date === 'string' ? latestPatchObj.date.slice(0, 10) : '';
+  const patchDateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rawPatchDate);
+  const patchDateValid =
+    patchDateMatch !== null &&
+    (() => {
+      const date = new Date(Date.UTC(+patchDateMatch[1], +patchDateMatch[2] - 1, +patchDateMatch[3]));
+      return (
+        date.getUTCFullYear() === +patchDateMatch[1] &&
+        date.getUTCMonth() === +patchDateMatch[2] - 1 &&
+        date.getUTCDate() === +patchDateMatch[3]
+      );
+    })();
+  if (latestPatchObj && !patchDateValid) {
+    breakingReasons.push('OpenDota latest patch release date is malformed; manual review required.');
+  }
+  // Only a validated calendar date (or the shipped fallback) may reach the
+  // Markdown report / GitHub outputs; raw remote text never does.
+  const latestPatchReleased = patchDateValid ? rawPatchDate : dataset.patchReleased;
 
   if (latestPatch && latestPatch !== dataset.patch) {
     breakingReasons.push(
@@ -73,13 +156,21 @@ export function evaluateDataUpdate({
     );
   }
 
-  const remoteHeroes = Object.values(remote.heroConstants || {});
+  const remoteHeroEntries = Object.values(remote.heroConstants || {});
+  if (remoteHeroEntries.some((hero) => !hero || typeof hero !== 'object')) {
+    breakingReasons.push('OpenDota hero constants contain malformed entries; manual review required.');
+  }
+  const remoteHeroes = remoteHeroEntries.filter((hero) => hero && typeof hero === 'object');
+  const remoteIds = remoteHeroes.map((hero) => hero?.id);
+  if (remoteIds.some((id) => !Number.isInteger(id) || id <= 0) || new Set(remoteIds).size !== remoteIds.length) {
+    breakingReasons.push('OpenDota hero constants contain invalid or duplicate hero ids; manual review required.');
+  }
   const localById = new Map(localHeroes.map((hero) => [hero.id, hero]));
   const remoteById = new Map(remoteHeroes.map((hero) => [hero.id, hero]));
 
   const addedHeroes = remoteHeroes
     .filter((hero) => !localById.has(hero.id))
-    .map((hero) => hero.localized_name || hero.name);
+    .map((hero) => sanitizeReportText(hero.localized_name || hero.name));
   const removedHeroes = localHeroes
     .filter((hero) => !remoteById.has(hero.id))
     .map((hero) => hero.name);
@@ -109,7 +200,7 @@ export function evaluateDataUpdate({
       const localAbilities = new Set(localHero.abilities || []);
       const missing = [...localAbilities].filter((ability) => !nextAbilities.has(ability));
       const added = [...nextAbilities].filter((ability) => !localAbilities.has(ability));
-      if (missing.length) abilityRemoved.push(`${localHero.name} (-${missing.join(', -')})`);
+      if (missing.length) abilityRemoved.push(`${localHero.name} (-${missing.map(sanitizeReportText).join(', -')})`);
       if (added.length) abilityAdded.push(localHero.name);
     }
   }
@@ -130,7 +221,7 @@ export function evaluateDataUpdate({
 
   const localPubPicks = localMeta.reduce((sum, row) => sum + (row.pubPicks || 0), 0);
   const remoteStats = Array.isArray(remote.heroStats) ? remote.heroStats : [];
-  const remotePubPicks = remoteStats.reduce((sum, row) => sum + (row.pub_pick || 0), 0);
+  const remotePubPicks = remoteStats.reduce((sum, row) => sum + (Number.isInteger(row?.pub_pick) ? row.pub_pick : 0), 0);
   const deltaPubPicks = remotePubPicks - localPubPicks;
   const absDelta = Math.abs(deltaPubPicks);
   const growthRatio = localPubPicks > 0 ? absDelta / localPubPicks : remotePubPicks > 0 ? 1 : 0;
@@ -142,7 +233,9 @@ export function evaluateDataUpdate({
     );
   }
 
-  const generatedMs = Date.parse(dataset.generatedAt);
+  // Age measures data freshness, so it runs from when the source material
+  // was retrieved, not when the dataset files were generated from cache.
+  const generatedMs = Date.parse(dataset.sourceRetrievedAt ?? dataset.generatedAt);
   const ageDays = Number.isFinite(generatedMs)
     ? Math.max(0, (now.getTime() - generatedMs) / 86_400_000)
     : Infinity;
@@ -226,18 +319,42 @@ async function readJsonCapped(response) {
   return JSON.parse(text);
 }
 
+/** Manual redirects with an https host allowlist, checked BEFORE each hop
+ * is requested (same contract as scripts/fetch-data.mjs): following a
+ * redirect first and checking response.url afterwards would already have
+ * issued the request to the unapproved host. */
+async function fetchAllowed(url, options = {}) {
+  let current = url;
+  for (let hop = 0; hop <= 3; hop += 1) {
+    const parsed = new URL(current);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'api.opendota.com' || parsed.username || parsed.password) {
+      const err = new Error(`Refusing request to unapproved URL: ${current}`);
+      err.nonRetryable = true;
+      throw err;
+    }
+    const response = await fetch(current, { ...options, redirect: 'manual' });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location');
+      await response.body?.cancel().catch(() => {});
+      if (!location) return response;
+      current = new URL(location, current).toString();
+      continue;
+    }
+    return response;
+  }
+  const err = new Error(`Too many redirects for ${url}`);
+  err.nonRetryable = true;
+  throw err;
+}
+
 async function fetchJson(url, retries = 3) {
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     try {
-      const response = await fetch(url, {
+      const response = await fetchAllowed(url, {
         headers: { 'User-Agent': 'NaaB-Smurf-Draft-Lab/1.0 (daily dataset check)' },
         signal: AbortSignal.timeout(30_000),
       });
-      if (new URL(response.url).hostname !== 'api.opendota.com') {
-        await response.body?.cancel().catch(() => {});
-        throw new Error(`Refusing response from unapproved host after redirects: ${new URL(response.url).hostname}`);
-      }
       if (response.status === 429) {
         const retryAfter = Number(response.headers.get('retry-after'));
         const err = new Error(`HTTP 429 for ${url}`);
@@ -253,7 +370,7 @@ async function fetchJson(url, retries = 3) {
       return await readJsonCapped(response);
     } catch (error) {
       lastError = error;
-      const retryable = error.status === undefined || error.status === 429 || error.status >= 500;
+      const retryable = !error.nonRetryable && (error.status === undefined || error.status === 429 || error.status >= 500);
       if (!retryable || attempt === retries) throw error;
       const wait = error.waitMs ?? 1500 * (attempt + 1);
       await new Promise((resolve) => setTimeout(resolve, wait));

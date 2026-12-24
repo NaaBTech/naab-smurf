@@ -57,6 +57,14 @@ export default function App() {
   const [initialMode, setInitialMode] = useState<DraftMode | null>(null);
   const [initialSeed, setInitialSeed] = useState<LabSeed | null>(null);
   const [dataOpen, setDataOpen] = useState(false);
+  // DataNotes is lazy: capture the trigger at click time so focus returns
+  // there on close even if it moved while the chunk loaded.
+  const dataTriggerRef = useRef<HTMLElement | null>(null);
+  const openData = (event?: { currentTarget: HTMLElement }) => {
+    const trigger = event?.currentTarget ?? (document.activeElement as HTMLElement | null);
+    dataTriggerRef.current = trigger && trigger !== document.body ? trigger : null;
+    setDataOpen(true);
+  };
 
   useEffect(() => {
     document.title = ROUTE_TITLES[route];
@@ -111,13 +119,28 @@ export default function App() {
     if (!fromPopstate && focusMainOnRoute.current) {
       focusMainOnRoute.current = false;
       let attempts = 0;
+      // The control that triggered navigation may persist across routes
+      // (shared header); only a focus move *during* the load aborts rescue.
+      const initialActive = document.activeElement;
       const tryFocus = () => {
+        // Abort if the user already moved focus to a real control while the
+        // lazy route loaded; keep retrying only while focus sits on <body>
+        // (cap ~10s of rAF so a failed chunk cannot spin forever).
+        const active = document.activeElement;
+        if (
+          active &&
+          active !== initialActive &&
+          active !== document.body &&
+          active !== document.documentElement
+        ) {
+          return;
+        }
         const main = document.querySelector<HTMLElement>('main#main, main[tabindex="-1"]');
         if (main) {
           main.focus({ preventScroll: true });
           return;
         }
-        if (attempts++ < 120) focusRaf = window.requestAnimationFrame(tryFocus);
+        if (attempts++ < 600) focusRaf = window.requestAnimationFrame(tryFocus);
       };
       focusRaf = window.requestAnimationFrame(tryFocus);
     }
@@ -135,7 +158,12 @@ export default function App() {
     if (route !== 'lab') focusMainOnRoute.current = true;
     setInitialMode(resolvedMode ?? null);
     setInitialSeed(seed ?? null);
-    navigate('lab', { search: resolvedMode && resolvedMode !== 'quick' ? `?mode=${resolvedMode}` : '' });
+    navigate('lab', {
+      search: resolvedMode && resolvedMode !== 'quick' ? `?mode=${resolvedMode}` : '',
+      // Stash the seed on the history entry so Back to the lab after leaving
+      // restores the seeded preview instead of a saved/fresh draft.
+      state: seed ? { naabSeed: seed } : undefined,
+    });
     setRoute('lab');
   };
 
@@ -178,7 +206,7 @@ export default function App() {
             onOpenLab={openLab}
             onOpenMeta={openMeta}
             onOpenBlitz={openBlitz}
-            onOpenData={() => setDataOpen(true)}
+            onOpenData={openData}
           />
         </AppErrorBoundary>
       ) : route === 'meta' ? (
@@ -189,7 +217,7 @@ export default function App() {
               onOpenLab={() => openLab()}
               onOpenMeta={openMeta}
               onOpenBlitz={openBlitz}
-              onOpenData={() => setDataOpen(true)}
+              onOpenData={openData}
             />
           </Suspense>
         </AppErrorBoundary>
@@ -201,7 +229,7 @@ export default function App() {
               onOpenLab={(seed) => openLab('quick', seed)}
               onOpenMeta={openMeta}
               onOpenBlitz={openBlitz}
-              onOpenData={() => setDataOpen(true)}
+              onOpenData={openData}
             />
           </Suspense>
         </AppErrorBoundary>
@@ -219,7 +247,7 @@ export default function App() {
             onConsumedInitialSeed={() => setInitialSeed(null)}
             notify={notify}
             onHome={goHome}
-            onOpenData={() => setDataOpen(true)}
+            onOpenData={openData}
             onOpenMeta={openMeta}
             onOpenBlitz={openBlitz}
             />
@@ -227,9 +255,14 @@ export default function App() {
         </AppErrorBoundary>
       )}
       {dataOpen ? (
-        <AppErrorBoundary compact resetKey="data-notes" onClose={() => setDataOpen(false)}>
+        <AppErrorBoundary
+          compact
+          resetKey="data-notes"
+          onClose={() => setDataOpen(false)}
+          restoreFocusTo={dataTriggerRef.current}
+        >
           <Suspense fallback={null}>
-            <DataNotes onClose={() => setDataOpen(false)} />
+            <DataNotes onClose={() => setDataOpen(false)} restoreFocusTo={dataTriggerRef.current} />
           </Suspense>
         </AppErrorBoundary>
       ) : null}

@@ -5,14 +5,12 @@
 }
 
 html {
-  min-width: 320px;
   background: var(--bg-0);
   scroll-behavior: smooth;
 }
 
 body {
   margin: 0;
-  min-width: 320px;
   min-height: 100vh;
   font-family: var(--font-ui);
   color: var(--text);
@@ -911,7 +909,7 @@ kbd {
 .modal {
   position: relative;
   width: min(640px, 100%);
-  max-height: min(86vh, 920px);
+  max-height: min(86dvh, 920px);
   overflow: auto;
   border: 1px solid var(--line-2);
   border-radius: var(--radius-lg);
@@ -962,6 +960,11 @@ kbd {
   gap: 8px;
   width: min(370px, calc(100vw - 32px));
   pointer-events: none;
+}
+.toast-viewport__live {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .toast {
   display: flex;
@@ -1039,6 +1042,10 @@ kbd {
 .prose a {
   display: inline-flex;
   align-items: center;
+  /* 24px target without changing line rhythm (negative block margin). */
+  min-height: 24px;
+  padding-block: 3px;
+  margin-block: -3px;
   gap: 3px;
   color: var(--gold);
   text-decoration: underline;
@@ -1196,7 +1203,7 @@ kbd {
 @media (max-width: 640px) {
   .modal {
     padding: 20px 16px;
-    max-height: 92vh;
+    max-height: 92dvh;
   }
   .fact-grid,
   .confidence-legend {
@@ -1254,8 +1261,15 @@ kbd {
   margin-top: 8px;
 }
 .crash--compact {
-  max-width: 480px;
-  margin: 24px auto;
+  /* Overlay, not in-flow at page bottom: the failure is triggered from a
+     header control and focus moves here, so it must be where the user is. */
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 90;
+  width: min(480px, calc(100vw - 32px));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
   padding: 20px 22px;
   border: 1px solid var(--line);
   border-radius: 12px;

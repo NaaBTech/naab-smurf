@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { HERO_BY_ID, heroProfile } from '../data';
 import {
   buildCmSequence,
@@ -64,7 +64,7 @@ export function DraftBoard({
   state: DraftState;
   activeTarget: Target | null;
   onFocusSlot: (side: Side, slot?: number, position?: Position) => void;
-  onOpenPicker: () => void;
+  onOpenPicker: (side?: Side) => void;
   onRemove: (side: Side, heroId: number) => void;
   onPosition: (side: Side, heroId: number, position: Position) => void;
   onFitPositions?: (side: Side) => void;
@@ -91,12 +91,26 @@ export function DraftBoard({
     }
   }, [swapSource, state, onMovePick]);
 
+  // Cancelling a swap (banner button or Escape) unmounts the banner; return
+  // focus to the origin slot's swap button instead of dropping to <body>.
+  const cancelSwapWithFocus = () => {
+    const origin = swapSource;
+    setSwapSource(null);
+    if (origin) {
+      window.requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLElement>(`[data-swap-origin="${origin.side}-${origin.position}"]`)
+          ?.focus({ preventScroll: true });
+      });
+    }
+  };
+
   useEffect(() => {
     if (!swapSource) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      setSwapSource(null);
+      cancelSwapWithFocus();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -107,11 +121,28 @@ export function DraftBoard({
     dire: CM_TIMERS.reserveSeconds,
   });
 
+  // One-shot expiry announcement per turn: once turn + reserve both reach
+  // zero the status text mounts once and the toggle shows an expired state.
+  const [expiredTurn, setExpiredTurn] = useState<number | null>(null);
+  useEffect(() => {
+    if (
+      timerOn &&
+      state.mode === 'captains' &&
+      action &&
+      clock.turn === 0 &&
+      clock[action.side] === 0 &&
+      expiredTurn !== state.cmTurn
+    ) {
+      setExpiredTurn(state.cmTurn);
+    }
+  }, [timerOn, state.mode, state.cmTurn, action, clock, expiredTurn]);
+
   const actionPhase = action?.phaseShort ?? '';
   const actionSide = action?.side ?? null;
 
   useEffect(() => {
     const isFreshDraft = state.cmTurn === 0 && state.log.length === 0;
+    setExpiredTurn(null);
     if (state.mode !== 'captains' || !actionSide || isFreshDraft) {
       setTimerOn(false);
       if (state.mode !== 'captains') return;
@@ -124,19 +155,34 @@ export function DraftBoard({
     }));
   }, [state.mode, state.cmTurn, state.log.length, actionPhase, actionSide]);
 
+  // Wall-clock based: setInterval is throttled to ~1/min in background tabs,
+  // so decrementing by 1 per tick would effectively pause the practice
+  // clock. Charge the real elapsed seconds (turn first, then reserve).
+  const lastTickRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!timerOn || state.mode !== 'captains' || !actionSide) return;
+    if (!timerOn || state.mode !== 'captains' || !actionSide) {
+      lastTickRef.current = null;
+      return;
+    }
+    lastTickRef.current = Date.now();
     const interval = window.setInterval(() => {
+      const now = Date.now();
+      const elapsed = Math.floor((now - (lastTickRef.current ?? now)) / 1000);
+      if (elapsed <= 0) return;
+      lastTickRef.current = (lastTickRef.current ?? now) + elapsed * 1000;
       setClock((curr) => {
-        if (curr.turn > 0) return { ...curr, turn: curr.turn - 1 };
+        const fromTurn = Math.min(curr.turn, elapsed);
+        const fromReserve = Math.min(curr[actionSide], elapsed - fromTurn);
+        if (fromTurn === 0 && fromReserve === 0) return curr;
         return {
           ...curr,
-          [actionSide]: Math.max(0, curr[actionSide] - 1),
+          turn: curr.turn - fromTurn,
+          [actionSide]: curr[actionSide] - fromReserve,
         };
       });
-    }, 1000);
+    }, 250);
     return () => window.clearInterval(interval);
-  }, [timerOn, state.mode, actionSide]);
+  }, [timerOn, state.mode, actionSide, state.cmTurn]);
   const sequence = useMemo(() => buildCmSequence(state.firstPick), [state.firstPick]);
   const totalPicks = getTeamPicks(state, 'radiant').length + getTeamPicks(state, 'dire').length;
 
@@ -154,6 +200,30 @@ export function DraftBoard({
           : 'Build both sides.'
         : `Phase ${state.allPick.phase} · Revealed picks`;
 
+  const timerExpired = expiredTurn === state.cmTurn && state.mode === 'captains';
+  const cmTimer = action ? (
+    <div className={`cm-timer${timerExpired ? ' is-expired' : ''}`}>
+      <button
+        type="button"
+        className={
+          timerOn
+            ? `status-chip status-chip--button is-active${timerExpired ? ' is-expired' : ''}`
+            : 'status-chip status-chip--button'
+        }
+        onClick={() => setTimerOn((v) => !v)}
+        aria-pressed={timerOn}
+      >
+        <Icon name="clock" size={12} />
+        {timerOn ? `${formatClock(clock.turn)} · Res ${formatClock(clock[action.side])}` : 'Practice timer'}
+      </button>
+      {timerExpired ? (
+        <span className="sr-only" role="status">
+          Practice timer expired for this turn.
+        </span>
+      ) : null}
+    </div>
+  ) : null;
+
   return (
     <section className="board" aria-label="Draft board">
       <header className="board__head">
@@ -167,7 +237,7 @@ export function DraftBoard({
       </header>
 
       {state.mode === 'captains' ? (
-        <div className="turn-rail" aria-label={`Draft sequence, ${state.cmTurn} of 24 complete`}>
+        <div className="turn-rail" role="list" aria-label={`Draft sequence, ${state.cmTurn} of 24 complete`}>
           {sequence.map((entry, index) => {
             const done = index < state.cmTurn;
             const current = index === state.cmTurn;
@@ -176,6 +246,7 @@ export function DraftBoard({
             return (
               <div
                 key={index}
+                role="listitem"
                 className={`rail-step rail-step--${entry.side} rail-step--${entry.kind}${done ? ' is-done' : ''}${current ? ' is-current' : ''}`}
                 title={`Turn ${index + 1}: ${entry.side === 'radiant' ? 'Radiant' : 'Dire'} ${entry.kind}${hero ? ` — ${hero.name}` : ''}`}
                 aria-current={current ? 'step' : undefined}
@@ -240,6 +311,7 @@ export function DraftBoard({
             </button>
           </div>
           <small>Turn order is mirrored for Dire first pick. {CM_TIMERS.pickSeconds}s picks · first ban {CM_TIMERS.firstPhaseBanSeconds}s.</small>
+          {cmTimer}
         </div>
       ) : state.mode === 'captains' ? (
         <div className="firstpick firstpick--locked">
@@ -249,19 +321,7 @@ export function DraftBoard({
           </span>
           <SideBadge side={state.firstPick} />
           {action ? (
-            <div className="cm-timer">
-              <button
-                type="button"
-                className={timerOn ? 'status-chip status-chip--button is-active' : 'status-chip status-chip--button'}
-                onClick={() => setTimerOn((v) => !v)}
-                aria-pressed={timerOn}
-              >
-                <Icon name="clock" size={12} />
-                {timerOn
-                  ? `${formatClock(clock.turn)} · Res ${formatClock(clock[action.side])}`
-                  : 'Practice timer'}
-              </button>
-            </div>
+            cmTimer
           ) : (
             <small>{CM_TIMERS.pickSeconds}s pick · {CM_TIMERS.otherBanSeconds}s ban · undo available</small>
           )}
@@ -275,7 +335,7 @@ export function DraftBoard({
             Moving <strong>{swapSource.heroName}</strong> — tap any highlighted slot to{' '}
             {state.mode === 'captains' ? 'swap within this team' : 'move or swap'}.
           </span>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setSwapSource(null)}>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={cancelSwapWithFocus}>
             Cancel
           </button>
         </div>
@@ -311,8 +371,9 @@ export function DraftBoard({
           onDropSlot={(payload, toSide, toPosition) => {
             setDraggingPick(null);
             setDropOver(null);
-            setSwapSource(null);
+            // An unparsed/foreign drop must not cancel an armed swap.
             if (!payload) return;
+            setSwapSource(null);
             if (payload.kind === 'hero') onDropHero?.(payload.heroId, toSide, toPosition);
             else if (payload.kind === 'pick') onMovePick?.(payload.side, payload.position, toSide, toPosition);
           }}
@@ -352,8 +413,9 @@ export function DraftBoard({
           onDropSlot={(payload, toSide, toPosition) => {
             setDraggingPick(null);
             setDropOver(null);
-            setSwapSource(null);
+            // An unparsed/foreign drop must not cancel an armed swap.
             if (!payload) return;
+            setSwapSource(null);
             if (payload.kind === 'hero') onDropHero?.(payload.heroId, toSide, toPosition);
             else if (payload.kind === 'pick') onMovePick?.(payload.side, payload.position, toSide, toPosition);
           }}
@@ -461,7 +523,7 @@ function TeamPanel({
   onDropSlot: (payload: ReturnType<typeof readDraftDrag>, toSide: Side, toPosition: Position) => void;
   onMovePick?: (fromSide: Side, fromPosition: Position, toSide: Side, toPosition: Position) => void;
   onFocusSlot: (side: Side, slot?: number, position?: Position) => void;
-  onOpenPicker: () => void;
+  onOpenPicker: (side?: Side) => void;
   onRemove: (side: Side, heroId: number) => void;
   onPosition: (side: Side, heroId: number, position: Position) => void;
   onFitPositions?: (side: Side) => void;
@@ -501,7 +563,15 @@ function TeamPanel({
             <button
               type="button"
               className="text-button text-button--fit"
-              onClick={() => onFitPositions?.(side)}
+              onClick={() => {
+                onFitPositions?.(side);
+                // Fitting usually unmounts this button; land on the board title.
+                window.requestAnimationFrame(() => {
+                  if (!document.activeElement || document.activeElement === document.body) {
+                    document.getElementById('board-title')?.focus({ preventScroll: true });
+                  }
+                });
+              }}
               title="Match placed heroes on this side to their natural Dota 2 roles"
               aria-label={`Auto-fit ${side} roles`}
             >
@@ -512,7 +582,7 @@ function TeamPanel({
           <button
             type="button"
             className="text-button"
-            onClick={onOpenPicker}
+            onClick={() => onOpenPicker(side)}
             aria-label={state.mode === 'quick' ? `Add hero to ${side}` : `Open hero pool for ${side}`}
           >
             <Icon name="plus" size={14} />
@@ -570,7 +640,7 @@ function TeamPanel({
                   } else if (state.mode === 'allpick') {
                     onFocusSlot(side, undefined, position);
                   } else {
-                    onOpenPicker();
+                    onOpenPicker(side);
                   }
                 }}
               >
@@ -681,6 +751,7 @@ function TeamPanel({
                 {onMovePick ? (
                   <button
                     type="button"
+                    data-swap-origin={`${side}-${position}`}
                     className={`icon-button${isSwapOrigin ? ' is-swap-active' : ''}`}
                     onClick={() => {
                       if (isSwapOrigin) {

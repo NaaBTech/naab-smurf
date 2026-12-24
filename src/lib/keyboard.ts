@@ -36,7 +36,7 @@ export function optionDigit(
 ): number | null {
   if (event.metaKey || event.ctrlKey || event.altKey) return null;
   if (event.key >= '1' && event.key <= '4') return Number(event.key);
-  if (event.key in EXTENDED_DIGITS) return EXTENDED_DIGITS[event.key];
+  if (Object.hasOwn(EXTENDED_DIGITS, event.key)) return EXTENDED_DIGITS[event.key];
   const codeMatch = /^(?:Digit|Numpad)([1-4])$/.exec(event.code);
   return codeMatch ? Number(codeMatch[1]) : null;
 }

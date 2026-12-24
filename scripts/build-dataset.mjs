@@ -10,25 +10,48 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE = path.join(ROOT, 'data', 'cache');
 const OUT = path.join(ROOT, 'src', 'data', 'generated');
+// Strict CLI: this stage takes no arguments; a stray flag must fail loudly
+// instead of building with silently-ignored intent.
+if (process.argv.length > 2) {
+  throw new Error(`Unknown argument(s): ${process.argv.slice(2).join(' ')}. Usage: node scripts/build-dataset.mjs`);
+}
 const PATCH = process.env.DOTA_PATCH || '7.42';
-const PATCH_RELEASED = '2026-11-18';
 const GAME_PATCH = process.env.DOTA_GAME_PATCH || '7.42a';
 // Valve shipped 7.42a on 24 November 2026 and added Bex (non-CM, hero 128)
 // on 9 December 2026 with no numbered balance patch. Keep release & review dates separate.
-const GAME_PATCH_RELEASED = '2026-11-24';
 const GAME_PATCH_VERIFIED = process.env.DOTA_PATCH_VERIFIED_AT || '2026-12-10';
-
-/** Write via a temp sibling + rename so an interrupted build never leaves a truncated generated JSON behind. */
-async function writeFileAtomic(file, data) {
-  const tmp = `${file}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  try {
-    await writeFile(tmp, data);
-    await rename(tmp, file);
-  } catch (error) {
-    await unlink(tmp).catch(() => {});
-    throw error;
-  }
+for (const [name, value] of [['DOTA_PATCH', PATCH], ['DOTA_GAME_PATCH', GAME_PATCH]]) {
+  if (!/^\d+\.\d+[a-z]?$/.test(value)) throw new Error(`${name} must look like 7.42 or 7.42a, got: ${value}`);
 }
+/** Real calendar date check: 2026-02-31 matches the shape but is not a date. */
+function assertCalendarDate(name, value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const date = match ? new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])) : null;
+  if (
+    !date ||
+    date.getUTCFullYear() !== +match[1] ||
+    date.getUTCMonth() !== +match[2] - 1 ||
+    date.getUTCDate() !== +match[3]
+  ) {
+    throw new Error(`${name} must be a real YYYY-MM-DD calendar date, got: ${value}`);
+  }
+  return value;
+}
+assertCalendarDate('DOTA_PATCH_VERIFIED_AT', GAME_PATCH_VERIFIED);
+// Release dates belong to a specific patch label. Overriding the label
+// without its release date would publish false provenance, so require both.
+function releaseDate(envName, patch, defaultPatch, defaultDate) {
+  const value = process.env[envName];
+  if (value) {
+    return assertCalendarDate(envName, value);
+  }
+  if (patch !== defaultPatch) {
+    throw new Error(`${envName} must be set when the patch label is overridden (${patch} != ${defaultPatch})`);
+  }
+  return defaultDate;
+}
+const PATCH_RELEASED = releaseDate('DOTA_PATCH_RELEASED', PATCH, '7.42', '2026-11-18');
+const GAME_PATCH_RELEASED = releaseDate('DOTA_GAME_PATCH_RELEASED', GAME_PATCH, '7.42a', '2026-11-24');
 
 /**
  * Basename of a remote image path, or null when unsafe. Both separators are
@@ -43,6 +66,24 @@ function safeImageFilename(rawPath) {
   return name;
 }
 
+/** Write every output to a temp sibling first, then rename them all: a
+ * validation or write failure leaves the previous generated set untouched
+ * instead of a half-updated mix. */
+async function writeAllAtomic(entries) {
+  const temps = [];
+  try {
+    for (const [file, data] of entries) {
+      const tmp = `${file}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      temps.push([tmp, file]);
+      await writeFile(tmp, data);
+    }
+    for (const [tmp, file] of temps) await rename(tmp, file);
+  } catch (error) {
+    for (const [tmp] of temps) await unlink(tmp).catch(() => {});
+    throw error;
+  }
+}
+
 await mkdir(OUT, { recursive: true });
 const raw = JSON.parse(await readFile(path.join(CACHE, 'raw.json'), 'utf8'));
 const abilityNames = raw.abilityNames || {};
@@ -54,6 +95,43 @@ if (!Array.isArray(raw.heroStats)) {
 }
 if (!raw.matchups || typeof raw.matchups !== 'object') {
   throw new Error('Cache raw.json has no matchups object; refusing to build without matchup tables');
+}
+if (!raw.source || typeof raw.source !== 'object') {
+  throw new Error('Cache raw.json has no source block; run data:fetch first');
+}
+if (raw.source.patch && raw.source.patch !== PATCH) {
+  throw new Error(
+    `Cache was fetched for patch ${raw.source.patch} but build labels it ${PATCH}; re-fetch with DOTA_PATCH=${PATCH} (data:update refreshes) instead of relabelling old statistics`,
+  );
+}
+const retrievedMs = Date.parse(raw.source.retrievedAt);
+if (typeof raw.source.retrievedAt !== 'string' || Number.isNaN(retrievedMs)) {
+  throw new Error(`Cache raw.json source.retrievedAt is not a date: ${raw.source.retrievedAt}`);
+}
+if (retrievedMs > Date.now() + 5 * 60_000) {
+  throw new Error(`Cache raw.json source.retrievedAt is in the future: ${raw.source.retrievedAt}; refusing to stamp false freshness`);
+}
+// Date ordering: review cannot predate the game patch it reviewed, and
+// neither release can postdate the retrieval it supposedly fed.
+if (GAME_PATCH_VERIFIED < GAME_PATCH_RELEASED) {
+  throw new Error(`DOTA_PATCH_VERIFIED_AT (${GAME_PATCH_VERIFIED}) predates game patch release (${GAME_PATCH_RELEASED})`);
+}
+{
+  const retrievedDateOnly = new Date(retrievedMs).toISOString().slice(0, 10);
+  if (PATCH_RELEASED > retrievedDateOnly || GAME_PATCH_RELEASED > retrievedDateOnly) {
+    throw new Error(
+      `Patch release date(s) (${PATCH_RELEASED} / ${GAME_PATCH_RELEASED}) postdate source retrieval (${retrievedDateOnly}); check the DOTA_*_RELEASED env values`,
+    );
+  }
+}
+// Completeness floors: a degraded upstream payload (empty/truncated tables)
+// must fail here, not build into a plausible-looking dataset that the test
+// suite then validates against its own claims. Floors sit well below the
+// current snapshot (128 heroes, ~16k directions, ~870k games, ~6.2k pairs
+// >=50 games; a sparse new hero like Bex barely moves those totals) so
+// normal rolling-sample drift never trips them.
+if (raw.heroes.length < 100) {
+  throw new Error(`Only ${raw.heroes.length} heroes in cache; refusing to build a truncated roster`);
 }
 
 const slugOf = (hero) => hero.name.replace('npc_dota_hero_', '');
@@ -88,6 +166,19 @@ const heroes = raw.heroes
     if (!portrait || !icon) {
       throw new Error(`Refusing unsafe hero image path for ${hero.localized_name}: img=${hero.img} icon=${hero.icon}`);
     }
+    if (!/^[a-z0-9_]+$/.test(slug)) throw new Error(`Hero ${hero.id} has an unsafe slug: ${slug}`);
+    if (!['str', 'agi', 'int', 'all'].includes(hero.primary_attr)) {
+      throw new Error(`Hero ${hero.id} has unknown primary_attr: ${hero.primary_attr}`);
+    }
+    if (!['Melee', 'Ranged'].includes(hero.attack_type)) {
+      throw new Error(`Hero ${hero.id} has unknown attack_type: ${hero.attack_type}`);
+    }
+    if (hero.roles !== undefined && (!Array.isArray(hero.roles) || hero.roles.some((r) => typeof r !== 'string'))) {
+      throw new Error(`Hero ${hero.id} roles is not a string array`);
+    }
+    if (hero.aliases !== undefined && (!Array.isArray(hero.aliases) || hero.aliases.some((a) => typeof a !== 'string'))) {
+      throw new Error(`Hero ${hero.id} aliases is not a string array`);
+    }
     return {
       id: hero.id,
       slug,
@@ -102,20 +193,35 @@ const heroes = raw.heroes
       abilities: displayAbilities(hero.name),
     };
   })
-  .sort((a, b) => a.name.localeCompare(b.name));
+  .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)); // codepoint order, locale-independent
 
 const byId = new Map(heroes.map((hero) => [hero.id, hero]));
 if (byId.size !== heroes.length) {
   throw new Error(`Duplicate hero ids in cache (${heroes.length} rows, ${byId.size} unique)`);
 }
+for (const field of ['slug', 'portrait', 'icon']) {
+  const values = new Set(heroes.map((hero) => hero[field]));
+  if (values.size !== heroes.length) throw new Error(`Duplicate hero ${field} values in cache`);
+}
 const heroStats = new Map(raw.heroStats.map((row) => [row.id, row]));
+if (heroStats.size !== raw.heroStats.length) {
+  throw new Error('Duplicate hero ids in heroStats cache');
+}
 const meta = heroes.map((hero) => {
-  const row = heroStats.get(hero.id) || {};
+  const row = heroStats.get(hero.id);
+  if (!row) {
+    throw new Error(`heroStats has no row for hero ${hero.id} (${hero.name}); refusing to zero-fill meta`);
+  }
   for (const key of ['pub_pick', 'pub_win', 'pro_pick', 'pro_win', 'pro_ban']) {
     const value = row[key];
-    if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
-      throw new Error(`Invalid ${key} for hero ${hero.id} in cache: ${value}`);
+    // Required, not optional: a missing pub_win zero-filled downstream would
+    // publish a fabricated 0% win rate for that hero.
+    if (!Number.isInteger(value) || value < 0) {
+      throw new Error(`Invalid/missing ${key} for hero ${hero.id} in cache: ${value}`);
     }
+  }
+  if (!Number.isInteger(row.pub_pick) || row.pub_pick <= 0) {
+    throw new Error(`heroStats pub_pick missing/zero for hero ${hero.id} (${hero.name}); degraded upstream payload`);
   }
   const pubPicks = row.pub_pick || 0;
   const pubWins = row.pub_win || 0;
@@ -132,9 +238,22 @@ const meta = heroes.map((hero) => {
     proPicks,
     proWins,
     proRate: proPicks >= 20 ? proWins / proPicks : null,
-    proBans: row.pro_ban || 0,
+    proBans: row.pro_ban,
   };
 });
+// Aggregate sanity band: across all heroes pub wins/picks must sit near
+// 50% (every public game produces ~5 winning and ~5 losing hero picks).
+// Outside 0.35..0.65 the upstream payload is degraded or mislabelled.
+{
+  const totalPicks = meta.reduce((sum, row) => sum + row.pubPicks, 0);
+  const totalWins = meta.reduce((sum, row) => sum + row.pubWins, 0);
+  const aggregateRate = totalPicks > 0 ? totalWins / totalPicks : 0;
+  if (aggregateRate < 0.35 || aggregateRate > 0.65) {
+    throw new Error(
+      `Aggregate public win rate ${aggregateRate.toFixed(3)} (${totalWins}/${totalPicks}) outside sanity band 0.35..0.65; refusing to build from a degraded heroStats payload`,
+    );
+  }
+}
 
 // Compact directional table: each hero's win/loss record against each opponent.
 // Keeping both directions preserves exactly what the provider reports rather
@@ -151,6 +270,9 @@ for (const hero of heroes) {
   const compact = [];
   const seenOpps = new Set();
   for (const row of rows) {
+    if (row?.opp === hero.id) {
+      throw new Error(`Self-matchup row for hero ${hero.id} in cache`);
+    }
     if (!Number.isInteger(row?.opp) || !byId.has(row.opp)) {
       throw new Error(`Matchup for hero ${hero.id} references unknown opponent: ${row?.opp}`);
     }
@@ -167,6 +289,15 @@ for (const hero of heroes) {
     if (row.games >= 50) largePairs += 1;
   }
   matchups[hero.id] = compact;
+}
+if (pairs < 12_000 || totalGames < 400_000 || largePairs < 3_000) {
+  throw new Error(
+    `Matchup sample implausibly small (${pairs} directions, ${totalGames} games, ${largePairs} pairs >=50 games; floors 12000/400000/3000); refusing to build from a degraded payload`,
+  );
+}
+const emptyTables = heroes.filter((hero) => matchups[hero.id].length === 0);
+if (emptyTables.length > 0) {
+  throw new Error(`Matchup tables empty for: ${emptyTables.map((h) => h.name).join(', ')}`);
 }
 
 const generatedAt = new Date().toISOString();
@@ -235,28 +366,59 @@ const dataset = {
     'Match statistics: OpenDota (open source Dota 2 data platform). Hero names and imagery: Valve Corporation. NaaB Smurf is an independent fan tool, not affiliated with or endorsed by Valve.',
 };
 
-await writeFileAtomic(path.join(OUT, 'heroes.json'), JSON.stringify(heroes));
-await writeFileAtomic(path.join(OUT, 'matchups.json'), JSON.stringify(matchups));
-await writeFileAtomic(path.join(OUT, 'meta.json'), JSON.stringify(meta));
-await writeFileAtomic(path.join(OUT, 'dataset.json'), JSON.stringify(dataset, null, 2));
-
-if (raw.abilityImages) {
+// Build and validate the ability index BEFORE writing anything: a bad
+// ability payload must not leave four fresh files beside a stale fifth.
+if (!raw.abilityImages || typeof raw.abilityImages !== 'object' || Object.keys(raw.abilityImages).length === 0) {
+  throw new Error('Cache raw.json has no abilityImages; refusing to leave a stale abilities.json in place');
+}
+const abilityIndex = {};
+{
   const norm = (value) =>
     String(value)
       .toLowerCase()
-      .replace(/[’']/g, '')
+      .replace(/[\u2019']/g, '')
       .replace(/[^a-z0-9]+/g, ' ')
       .trim();
-  const abilityIndex = {};
+  const seenFilenames = new Map();
+  const skippedAbilities = [];
   for (const [key, imgPath] of Object.entries(raw.abilityImages)) {
     const dname = abilityNames[key];
-    if (!dname || !imgPath) continue;
+    if (!dname || !imgPath) {
+      skippedAbilities.push(`${key}: missing display name or image path`);
+      continue;
+    }
     const filename = safeImageFilename(String(imgPath));
-    if (!filename) continue;
-    abilityIndex[norm(dname)] = { name: dname, icon: `abilities/${filename}` };
+    if (!filename) {
+      skippedAbilities.push(`${key} (${dname}): unsafe image filename ${imgPath}`);
+      continue;
+    }
+    const normalized = norm(dname);
+    if (Object.hasOwn(abilityIndex, normalized)) {
+      throw new Error(`Duplicate normalized ability name "${normalized}" (${key}); refusing to silently overwrite its icon`);
+    }
+    if (seenFilenames.has(filename)) {
+      throw new Error(
+        `Duplicate ability icon filename "${filename}" for ${seenFilenames.get(filename)} and ${key}; one icon would shadow the other`,
+      );
+    }
+    seenFilenames.set(filename, key);
+    abilityIndex[normalized] = { name: dname, icon: `abilities/${filename}` };
   }
-  await writeFileAtomic(path.join(OUT, 'abilities.json'), JSON.stringify(abilityIndex));
+  if (skippedAbilities.length > 0) {
+    console.warn(`  ${skippedAbilities.length} ability image(s) skipped:\n    ${skippedAbilities.join('\n    ')}`);
+  }
+  if (Object.keys(abilityIndex).length === 0) {
+    throw new Error('Ability image index built empty; refusing to overwrite abilities.json');
+  }
 }
+
+await writeAllAtomic([
+  [path.join(OUT, 'heroes.json'), JSON.stringify(heroes)],
+  [path.join(OUT, 'matchups.json'), JSON.stringify(matchups)],
+  [path.join(OUT, 'meta.json'), JSON.stringify(meta)],
+  [path.join(OUT, 'dataset.json'), JSON.stringify(dataset, null, 2)],
+  [path.join(OUT, 'abilities.json'), JSON.stringify(abilityIndex)],
+]);
 
 console.log(`Generated ${heroes.length} heroes, ${pairs} directional matchup rows, ${totalGames.toLocaleString()} matchup games.`);
 console.log(`CM pool: ${dataset.cmHeroCount}. Dataset ${dataset.id} statistics for ${PATCH}; game rules and mechanics for ${GAME_PATCH}.`);

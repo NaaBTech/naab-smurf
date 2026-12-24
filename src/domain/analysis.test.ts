@@ -418,3 +418,113 @@ describe('Draft Advantage', () => {
     expect(oracle!.primaryPosition).toBe(5);
   });
 });
+
+describe('replace-aware ranking and input hardening', () => {
+  it('does not count the replaced occupant as an ally', () => {
+    // Magnus+Sven is a curated combo; replacing Sven must not credit a
+    // candidate with completing a combo involving the hero being removed,
+    // nor flag duplicate-position anti-synergy against the occupant.
+    const state = quickDraft(['magnataur', 'sven'], ['medusa']);
+    const occupant = hero('sven');
+    const { picks: ranked } = rankCandidates(state, 'radiant', context, {
+      position: 1,
+      replaceHeroId: occupant.id,
+      limit: HEROES.length,
+    });
+    for (const pick of ranked) {
+      for (const reason of pick.reasons) {
+        expect(reason.text).not.toContain('Sven');
+      }
+    }
+    expect(ranked.some((pick) => pick.hero.id === occupant.id)).toBe(false);
+  });
+
+  it('credits ban candidates that complete an enemy combo', () => {
+    const state = quickDraft([], ['magnataur', 'sven']);
+    const bans = banRecommendations(state, 'radiant', context, HEROES.length);
+    const withCombo = bans.filter((ban) =>
+      ban.reasons.some((reason) => reason.text.startsWith('Completes their combo')),
+    );
+    expect(withCombo.length).toBeGreaterThan(0);
+  });
+
+  it('returns no rows for negative or NaN limits', () => {
+    const state = quickDraft(['antimage'], ['medusa']);
+    expect(rankCandidates(state, 'radiant', context, { limit: -1 }).picks).toEqual([]);
+    expect(rankCandidates(state, 'radiant', context, { limit: Number.NaN }).picks).toEqual([]);
+    expect(rankCandidates(state, 'radiant', context, { limit: Number.NEGATIVE_INFINITY }).picks).toEqual([]);
+    expect(banRecommendations(state, 'radiant', context, -5)).toEqual([]);
+    expect(banRecommendations(state, 'radiant', context, Number.NEGATIVE_INFINITY)).toEqual([]);
+  });
+
+  it('treats a +Infinity limit as unbounded', () => {
+    const state = quickDraft(['antimage'], ['medusa']);
+    const ranked = rankCandidates(state, 'radiant', context, {
+      limit: Number.POSITIVE_INFINITY,
+      worstLimit: Number.POSITIVE_INFINITY,
+    });
+    // Every available hero is evaluated and returned (2 heroes are picked).
+    expect(ranked.picks).toHaveLength(HEROES.length - 2);
+    expect(ranked.worst).toHaveLength(HEROES.length - 2);
+    expect(banRecommendations(state, 'radiant', context, Number.POSITIVE_INFINITY)).toHaveLength(
+      HEROES.length - 2,
+    );
+  });
+
+  it('hardens downgradeConfidence against fractional/NaN steps', () => {
+    expect(downgradeConfidence('strong', Number.NaN)).toBe('strong');
+    expect(downgradeConfidence('strong', 1.9)).toBe('moderate');
+    expect(downgradeConfidence('strong', -3)).toBe('strong');
+    expect(downgradeConfidence('strong', Number.NEGATIVE_INFINITY)).toBe('strong');
+    expect(downgradeConfidence('strong', Number.POSITIVE_INFINITY)).toBe('insufficient');
+    expect(downgradeConfidence('limited', Number.POSITIVE_INFINITY)).toBe('insufficient');
+  });
+
+  it('aggregates evidence over the full set, not the display-truncated list', () => {
+    // Silencer vs five spell-reliant enemies produces 5 curated mechanical
+    // notes plus 4 statistical samples >=30 games (Storm 76, Ember 84,
+    // Puck 73, Invoker 86; Tinker's 14-game sample is below the evidence
+    // threshold). That is 9 evidence items, so the top-8 display slice
+    // drops the smallest statistical sample — the aggregates must not.
+    const state = quickDraft([], ['storm_spirit', 'ember_spirit', 'puck', 'tinker', 'invoker']);
+    const picks = recommendPicks(state, 'radiant', context, { position: 4, limit: HEROES.length });
+    const silencer = picks.find((pick) => pick.hero.slug === 'silencer');
+    expect(silencer).toBeDefined();
+    expect(silencer!.sampleGames).toBe(76 + 84 + 73 + 86);
+    expect(silencer!.evidenceSummary).toContain('4 matchup samples ≥30 games');
+    expect(silencer!.evidenceSummary).toContain('5 mechanical notes');
+    // Display evidence stays truncated.
+    expect(silencer!.counters.length).toBeLessThanOrEqual(4);
+    const enemies = ['storm_spirit', 'ember_spirit', 'puck', 'tinker', 'invoker'].map(hero);
+    expect(countersAgainst(hero('silencer'), enemies)).toHaveLength(8);
+  });
+
+  it('surfaces negative ban matchup points as a reason that accounts for the score', () => {
+    // Windranger's head-to-head into Treant Protector is strongly
+    // unfavourable (34/108), so banning her scores below the 50 baseline;
+    // that deduction must be visible, not silently absorbed.
+    const state = quickDraft(['treant'], []);
+    const bans = banRecommendations(state, 'radiant', context, HEROES.length);
+    const windranger = bans.find((ban) => ban.hero.slug === 'windrunner');
+    expect(windranger).toBeDefined();
+    const unfavourable = windranger!.reasons.find((reason) =>
+      reason.text.startsWith('Unfavourable head-to-head into Treant Protector'),
+    );
+    expect(unfavourable).toBeDefined();
+    expect(unfavourable!.weight).toBeLessThan(0);
+    // An unfavourable head-to-head is not a threat to our lineup.
+    expect(windranger!.threatTo.map((threat) => threat.slug)).not.toContain('treant');
+    // All reasons fit in the top-5 display here, so their weights must
+    // account for the score's distance from the 50 baseline (rounding only).
+    expect(windranger!.reasons.length).toBeLessThanOrEqual(5);
+    const weightSum = windranger!.reasons.reduce((sum, reason) => sum + reason.weight, 0);
+    expect(Math.abs(weightSum - (windranger!.score - 50))).toBeLessThanOrEqual(0.51);
+  });
+
+  it('does not label empty or partial teams with Weak identities', () => {
+    const empty = compositionFor([], 'radiant');
+    expect(empty.identities.some((identity) => identity.startsWith('Weak'))).toBe(false);
+    const partial = compositionFor([hero('antimage')], 'radiant');
+    expect(partial.identities.some((identity) => identity.startsWith('Weak'))).toBe(false);
+  });
+});

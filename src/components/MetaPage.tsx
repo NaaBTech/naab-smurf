@@ -26,7 +26,7 @@ export function MetaPage({
   onOpenLab: () => void;
   onOpenMeta: () => void;
   onOpenBlitz: () => void;
-  onOpenData: () => void;
+  onOpenData: (event?: { currentTarget: HTMLElement }) => void;
 }) {
   const [view, setView] = useState<MetaView>('pub');
   const [position, setPosition] = useState<0 | Position>(0);
@@ -40,6 +40,7 @@ export function MetaPage({
     const onKey = (event: KeyboardEvent) => {
       if (!isSlashShortcut(event)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (document.querySelector('[role="combobox"][aria-expanded="true"]')) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       event.preventDefault();
@@ -61,6 +62,8 @@ export function MetaPage({
     setAttr('any');
     setMechanic('any');
     setQuery('');
+    // The clear control unmounts once filters are empty; land on search.
+    searchRef.current?.focus();
   };
 
   return (
@@ -199,7 +202,15 @@ export function MetaPage({
               autoComplete="off"
             />
             {query ? (
-              <button type="button" onClick={() => setQuery('')} title="Clear search" aria-label="Clear search">
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  searchRef.current?.focus();
+                }}
+                title="Clear search"
+                aria-label="Clear search"
+              >
                 <Icon name="close" size={14} />
               </button>
             ) : (

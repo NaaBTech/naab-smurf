@@ -149,22 +149,19 @@ This is an **assistant**, not a matchmaking client. The current matchmaking rule
 
 It is JSON → UTF-8 → base64url. The log is included, so a restored Captains Mode draft retains its action history where valid. The envelope carries the dataset ID and the **game version** the draft was shared on (`p`); an older patch or dataset returns a warning rather than silently reinterpreting the draft. The statistical dataset patch is shown separately in the UI and is not encoded as if it were the game version.
 
-`restoreDraftCore` treats the payload as hostile:
+`decodeDraft` treats the payload as hostile and **rejects rather than sanitizes**: a tampered or truncated link must never silently restore a different board under a success message.
 
-- Rejects a non-object, wrong version, unknown mode/side/kind/phase/position, non-integer or out-of-range turn values, malformed pick/ban/log tuples and oversized arrays.
-- Drops unknown hero IDs.
-- Deduplicates heroes across picks and bans.
-- Replays the log against the verified CM sequence; out-of-turn entries are dropped.
-- Enforces pick/ban caps and CM availability.
-- Rebuilds slots; missing positions fall back to the hero's profile.
+- Rejects a non-object, wrong version, unknown mode/side/kind/phase/position, non-integer or out-of-range turn values, malformed pick/ban/log tuples, dataset/patch labels outside their plausible shapes, and oversized arrays.
 - Caps payload length before decoding (12,000 characters).
-- Returns `null` for malformed data; the UI starts a fresh draft with an error toast.
+- Replays the log through `restoreDraftCore` against the verified CM sequence, then cross-checks the redundant encodings against each other: the turn counter, both teams' pick/ban sets, the All Pick known-ban set and the full log length must all agree with the restored state. Any disagreement — including entries the restore would have dropped (unknown heroes, duplicates, out-of-turn or CM-unavailable picks, cap violations) — rejects the whole payload.
+- Returns `null` for malformed or inconsistent data; the UI starts a fresh draft with an error toast.
+- The only soft failures are provenance warnings: a payload shared from a different dataset ID or game patch still restores, with a visible warning naming both versions.
 
 `buildShareUrl` drops any existing hash and query, then sets `?d=...`. This keeps links working on static hosting and in a WordPress subdirectory. On load, `readShareFromLocation` reads `?d`; the router is history-based, so legacy `#/lab` links are migrated to the clean `/lab` route (payload preserved) and the share payload is then removed with `history.replaceState` so the address bar is clean. A relative asset base must never be reintroduced — with history routing a refresh on `/draft/lab` would resolve assets one level too deep.
 
 ## 8. Local persistence
 
-`localStorage` key: `naab-smurf.draft.v1`. The stored object is `{ dataset, patch, core }`; it is written 280 ms after a change. On load the core is restored even when the stored dataset ID differs (hero IDs are stable), and the UI warns that the saved draft predates the current dataset instead of silently discarding the user's work. Restoring uses `restoreDraftCore`, so a corrupted or old payload cannot crash the app. Private browsing/quota errors are swallowed so drafting still works.
+`localStorage` key: `naab-smurf.draft.v1`. The stored object is `{ dataset, patch, core }`; it is written 280 ms after a change. On load the core is restored even when the stored dataset ID differs (hero IDs are stable), and the UI warns that the saved draft predates the current dataset instead of silently discarding the user's work. Local restore uses `restoreDraftCore` directly (without the share path's strict cross-checks — it is the user's own saved work, so unknown/duplicate entries are dropped rather than rejecting the whole draft), so a corrupted or old payload cannot crash the app. Private browsing/quota errors are swallowed so drafting still works.
 
 ## 9. Determinism and testing
 

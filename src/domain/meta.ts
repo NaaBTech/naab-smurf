@@ -74,6 +74,28 @@ export function wilsonLowerBound(rate: number | null, picks: number): number {
   return Math.max(0, centre - margin);
 }
 
+/**
+ * Ranked-list comparators, shared verbatim by the highlights below so a
+ * highlight can never disagree with the #1 row of its list — including
+ * exact ties (pro contested ties break by pro rate, then pub picks, then
+ * name; pub ties break by pub picks, then name).
+ */
+function comparePubEntries(a: MetaEntry, b: MetaEntry): number {
+  const boundA = wilsonLowerBound(a.pubRate, a.pubPicks);
+  const boundB = wilsonLowerBound(b.pubRate, b.pubPicks);
+  if (boundB !== boundA) return boundB - boundA;
+  if (b.pubPicks !== a.pubPicks) return b.pubPicks - a.pubPicks;
+  return a.hero.name.localeCompare(b.hero.name);
+}
+
+function compareProEntries(a: MetaEntry, b: MetaEntry): number {
+  if (b.proContested !== a.proContested) return b.proContested - a.proContested;
+  const rateDiff = (b.proRate ?? -1) - (a.proRate ?? -1);
+  if (rateDiff !== 0) return rateDiff;
+  if (b.pubPicks !== a.pubPicks) return b.pubPicks - a.pubPicks;
+  return a.hero.name.localeCompare(b.hero.name);
+}
+
 /** Rank shipped rolling public and pro aggregates without fabricating item builds or patch isolation. */
 export function filterMetaEntries(options: MetaFilterOptions): MetaEntry[] {
   const { view, position = 0, attr = 'any', mechanic = 'any', query = '' } = options;
@@ -88,46 +110,25 @@ export function filterMetaEntries(options: MetaFilterOptions): MetaEntry[] {
     if (position !== 0 && !entry.profile.positions[position]) return false;
     if (!matchesMechanicFilter(entry.profile, mechanic)) return false;
     return true;
-  }).sort((a, b) => {
-    if (view === 'pro') {
-      if (b.proContested !== a.proContested) return b.proContested - a.proContested;
-      const rateDiff = (b.proRate ?? -1) - (a.proRate ?? -1);
-      if (rateDiff !== 0) return rateDiff;
-      if (b.pubPicks !== a.pubPicks) return b.pubPicks - a.pubPicks;
-      return a.hero.name.localeCompare(b.hero.name);
-    }
-    const boundA = wilsonLowerBound(a.pubRate, a.pubPicks);
-    const boundB = wilsonLowerBound(b.pubRate, b.pubPicks);
-    if (boundB !== boundA) return boundB - boundA;
-    if (b.pubPicks !== a.pubPicks) return b.pubPicks - a.pubPicks;
-    return a.hero.name.localeCompare(b.hero.name);
-  });
+  }).sort(view === 'pro' ? compareProEntries : comparePubEntries);
 }
 
 export function metaHighlights(): MetaHighlights {
-  // Keep the >=5,000-pick floor, and rank inside it by the same Wilson lower
-  // bound as the main list so the highlight agrees with the #1 row.
-  // Same deterministic tie-breaks as the filtered list (picks, then name) so
-  // a highlight can never disagree with the #1 row on an exact tie.
+  // Each highlight is the head of its ranked list, using that list's own
+  // comparator. No extra pick floor on topPubWin: the Wilson lower bound
+  // already shrinks small samples, and a floor the list does not apply
+  // would let the highlight diverge from the #1 pub row. (The pubRate
+  // filter cannot change the head while any rated hero exists: an unrated
+  // hero's bound is -1, below every rated hero's bound.)
   const topPubWin =
-    [...ALL_META_ENTRIES]
-      .filter((entry) => entry.pubRate !== null && entry.pubPicks >= 5000)
-      .sort(
-        (a, b) =>
-          wilsonLowerBound(b.pubRate, b.pubPicks) - wilsonLowerBound(a.pubRate, a.pubPicks) ||
-          b.pubPicks - a.pubPicks ||
-          a.hero.name.localeCompare(b.hero.name),
-      )[0] ?? null;
+    [...ALL_META_ENTRIES].filter((entry) => entry.pubRate !== null).sort(comparePubEntries)[0] ?? null;
 
   const mostPickedPub =
     [...ALL_META_ENTRIES].sort(
       (a, b) => b.pubPicks - a.pubPicks || a.hero.name.localeCompare(b.hero.name),
     )[0] ?? null;
 
-  const mostContestedPro =
-    [...ALL_META_ENTRIES].sort(
-      (a, b) => b.proContested - a.proContested || a.hero.name.localeCompare(b.hero.name),
-    )[0] ?? null;
+  const mostContestedPro = [...ALL_META_ENTRIES].sort(compareProEntries)[0] ?? null;
 
   return { topPubWin, mostPickedPub, mostContestedPro };
 }

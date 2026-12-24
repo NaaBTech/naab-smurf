@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { filterMetaEntries, metaHighlights, wilsonLowerBound } from './meta';
 
 describe('meta domain', () => {
@@ -38,15 +38,15 @@ describe('meta domain', () => {
     expect(matches.some((entry) => entry.hero.slug === 'rattletrap')).toBe(true);
 
     const highlights = metaHighlights();
-    expect(highlights.topPubWin?.pubPicks).toBeGreaterThanOrEqual(5000);
+    expect(highlights.topPubWin?.pubPicks).toBeGreaterThan(0);
     expect(highlights.mostPickedPub?.pubPicks).toBeGreaterThan(0);
     expect(highlights.mostContestedPro?.proContested).toBeGreaterThan(0);
-    // The highlight must agree with the filtered list's first >=5k-pick row
-    // (same Wilson ranking and the same deterministic tie-breaks).
-    const firstEligible = filterMetaEntries({ view: 'pub' }).find(
-      (entry) => entry.pubRate !== null && entry.pubPicks >= 5000,
-    );
-    expect(highlights.topPubWin?.hero.id).toBe(firstEligible?.hero.id);
+    // Each highlight is exactly the head of its ranked list (same comparator,
+    // no extra floor or weaker tie-breaks).
+    expect(highlights.topPubWin?.hero.id).toBe(filterMetaEntries({ view: 'pub' })[0]?.hero.id);
+    expect(highlights.mostContestedPro?.hero.id).toBe(filterMetaEntries({ view: 'pro' })[0]?.hero.id);
+    const pubRows = filterMetaEntries({ view: 'pub' });
+    expect(highlights.mostPickedPub?.pubPicks).toBe(Math.max(...pubRows.map((entry) => entry.pubPicks)));
   });
 
   it('filters heroes by mechanic capability without breaking sort order', () => {
@@ -67,5 +67,49 @@ describe('meta domain', () => {
 
     const reveals = filterMetaEntries({ view: 'pub', mechanic: 'detection' });
     expect(reveals.some((entry) => entry.hero.slug === 'zuus')).toBe(true);
+  });
+
+  it('keeps highlights on the list head for synthetic floor and pro-tie cases', async () => {
+    // Aaron: pub list head by Wilson bound despite only 4,000 picks (below
+    // the old 5,000 highlight floor), and tied on pro contested (100) with
+    // Zed but behind on pro rate. Zed must win the pro highlight via the
+    // list's rate tie-break, not lose it to Aaron's earlier name.
+    const heroes = [
+      { id: 1, slug: 'aaron', name: 'Aaron', aliases: ['Aaron'], attr: 'str' },
+      { id: 2, slug: 'zed', name: 'Zed', aliases: ['Zed'], attr: 'agi' },
+      { id: 3, slug: 'mid', name: 'Mid', aliases: ['Mid'], attr: 'int' },
+    ];
+    const rows: Record<number, unknown> = {
+      1: { pubPicks: 4000, pubRate: 0.7, proPicks: 50, proBans: 50, proRate: 0.4 },
+      2: { pubPicks: 300_000, pubRate: 0.5, proPicks: 60, proBans: 40, proRate: 0.6 },
+      3: { pubPicks: 100_000, pubRate: 0.54, proPicks: 45, proBans: 45, proRate: 0.9 },
+    };
+    vi.doMock('../data/heroes', () => ({
+      HEROES: heroes,
+      heroProfile: () => ({ positions: { 1: 1, 2: 0, 3: 0, 4: 0, 5: 0 } }),
+    }));
+    vi.doMock('../data/meta', () => ({
+      TOTAL_PUB_PICKS: 404_000,
+      heroMeta: (id: number) => rows[id],
+    }));
+    vi.doMock('./draft', () => ({ preferredPositionsFor: () => [1] }));
+    vi.doMock('./rules', () => ({ matchesMechanicFilter: () => true }));
+    try {
+      vi.resetModules();
+      const synthetic = await import('./meta');
+      const highlights = synthetic.metaHighlights();
+      expect(synthetic.filterMetaEntries({ view: 'pub' })[0]?.hero.name).toBe('Aaron');
+      expect(highlights.topPubWin?.hero.name).toBe('Aaron');
+      expect(highlights.topPubWin?.pubPicks).toBeLessThan(5000);
+      expect(synthetic.filterMetaEntries({ view: 'pro' })[0]?.hero.name).toBe('Zed');
+      expect(highlights.mostContestedPro?.hero.name).toBe('Zed');
+      expect(highlights.mostPickedPub?.hero.name).toBe('Zed');
+    } finally {
+      vi.doUnmock('../data/heroes');
+      vi.doUnmock('../data/meta');
+      vi.doUnmock('./draft');
+      vi.doUnmock('./rules');
+      vi.resetModules();
+    }
   });
 });

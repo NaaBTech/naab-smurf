@@ -30,9 +30,10 @@ dist/
   heroes/                    128 portraits (256×144 PNG)
   heroes/icons/              128 icons (32×32 PNG)
   abilities/                 ability icons referenced by the dataset
+  sitemap.xml                only when built with VITE_SITE_URL (see below)
 ```
 
-That is **~649 files, about 21 MB** (most files are the uncompressed Steam CDN hero and ability PNGs). There is no PHP, Node.js, database, Docker container, cron job or background process. Apache only has to serve files.
+That is several hundred files, most of them the uncompressed Steam CDN hero and ability PNGs. There is no PHP, Node.js, database, Docker container, cron job or background process. Apache only has to serve files.
 
 Three facts drive every instruction below:
 
@@ -44,7 +45,7 @@ Three facts drive every instruction below:
 
 ## 2. Build on your own computer
 
-Node.js `^20.19.0 || >=22.12.0` (the Vite 8 floor, also enforced by `engines` in `package.json`) and npm are required **locally only**.
+Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (enforced by `engines` in `package.json`) and npm are required **locally only**.
 
 ```bash
 npm ci
@@ -54,19 +55,7 @@ npm run build:draft   # for https://example.com/draft/
 # npm run build       # instead, for a dedicated domain root
 ```
 
-Both scripts run `tsc --noEmit` first, then Vite. Do not upload a `dist/` from a failed or interrupted build. The expected `/draft/` output is roughly:
-
-```text
-dist/index.html                          ~4.7 kB │ gzip   1.7 kB
-dist/assets/index-<hash>.js             ~75 kB │ gzip    27 kB
-dist/assets/vendor-react-<hash>.js     ~218 kB │ gzip    68 kB
-dist/assets/LabShell-<hash>.js          ~75 kB │ gzip    21 kB
-dist/assets/data-matchups-<hash>.js    ~176 kB │ gzip    60 kB
-dist/assets/data-roster-<hash>.js       ~95 kB │ gzip    25 kB
-dist/assets/analysis-<hash>.js          ~65 kB │ gzip    21 kB
-```
-
-Exact sizes move slightly between builds; the chunk names are the stable part. If you see one giant `index` bundle instead of the split above, you are on an old checkout.
+Both scripts run `tsc --noEmit` first, then Vite. Do not upload a `dist/` from a failed or interrupted build. The expected `/draft/` output contains the shell plus split chunks — `index-<hash>.js/css` (home), `vendor-react-<hash>.js`, lazy `LabShell`/`MetaPage`/`BlitzPage`/`DataNotes` chunks, `analysis-<hash>.js` and the `data-matchups` / `data-roster` / `data-abilities` data chunks. Exact sizes and hashes move between builds (none are pinned here); the chunk names are the stable part. If you see one giant `index` bundle instead of that split, you are on an old checkout.
 
 The final `dist/` is the only thing you upload. Never upload `src/`, `scripts/`, `data/`, `node_modules/`, `docs/`, `.tmp/` or any `.env` file.
 
@@ -76,7 +65,7 @@ The final `dist/` is the only thing you upload. Never upload `src/`, `scripts/`,
 VITE_SITE_URL=https://your-domain.com npm run build:draft
 ```
 
-The two social image tags then become absolute (`https://your-domain.com/draft/og-cover.png`) while everything else stays the same. No origin is configured by default, and none is invented.
+The two social image tags then become absolute (`https://your-domain.com/draft/og-cover.png`), `og:url` and the canonical link are added, and a `sitemap.xml` listing the four routes under that origin+base is emitted. Without an origin none of those absolute URLs can be formed, so no sitemap is emitted and none is invented.
 
 > Note: the two builds overwrite the same `dist/`. If you switch between them, rebuild — do not upload a root build into `/draft/` or the reverse.
 
@@ -114,6 +103,7 @@ assets/
 heroes/
 heroes/icons/
 abilities/
+sitemap.xml          (only in VITE_SITE_URL builds)
 ```
 
 Every root file matters: browsers request `icon-192.png` (apple-touch-icon) and `site.webmanifest` directly, so a partial upload that ships only `assets/` + `index.html` leaves `GET /draft/icon-192.png` at 404 even though the app itself boots. Upload the full `dist/` contents every time; `npm run test:browser` verifies these root assets resolve in the build before you zip it.
@@ -202,7 +192,7 @@ DirectoryIndex index.html
 </IfModule>
 ```
 
-The snippet above is abbreviated: the shipped file also sets the security headers (CSP, `nosniff`, framing, HSTS on HTTPS) and returns real `404`s for missing file-like requests instead of the HTML shell. Always upload the shipped `.htaccess` as-is; never recreate it from this snippet. The host must honour `.htaccess` with at least `AllowOverride` covering `Options` and `Rewrite` (a restrictive `AllowOverride` makes the whole directory fail with a 500, not just the deep links).
+The snippet above is abbreviated: the shipped file also sets the security headers (CSP, `nosniff`, framing, HSTS on HTTPS) and returns real `404`s for missing file-like requests instead of the HTML shell. Always upload the shipped `.htaccess` as-is; never recreate it from this snippet. The host must honour `.htaccess` with at least `AllowOverride` covering `Options` and `Rewrite` (a restrictive `AllowOverride` makes the whole directory fail with a 500, not just the deep links). The host should also set `TraceEnable Off` at server/vhost level: Apache answers `TRACE` before per-directory rules run, so `.htaccess` cannot refuse it.
 
 What each part is for:
 
@@ -238,7 +228,7 @@ Open the site in a private/incognito window (so your local cache is not in play)
 Hashed assets make updates safe if you upload in the right order:
 
 1. Upload the new `assets/` folder (new hashed filenames, no overwrite of anything a user is still loading).
-2. Upload `heroes/` if the data changed.
+2. Upload `heroes/`, `heroes/icons/` and `abilities/` if the data changed, plus any changed root files (`favicon.*`, `icon-*.png`, `og-cover.png`, `robots.txt`, `site.webmanifest`, and `sitemap.xml` when present).
 3. Upload the new `index.html` **last**. Until it lands, visitors keep using the previous shell and previous assets, which are both still present.
 4. Upload `.htaccess` if it changed (rare).
 
@@ -271,5 +261,5 @@ Diagnostic order: open DevTools → Network, reload with *Disable cache*, and re
 - `.htaccess` is Apache-only. Nginx, Caddy or a managed static host needs the equivalent `try_files … /index.html` fallback for `/lab`, `/meta` and `/blitz`.
 - No real DirectAdmin/cPanel host was used during development; the rewrite rules were verified against a local server that applies the same fallback logic, not against a live panel.
 - `og:image`, `og:url` and canonical links are relative or absent until the production domain is chosen; social crawlers generally need absolute URLs. The build warns when `VITE_SITE_URL` is unset; set it for release builds.
-- `robots.txt` shipped inside `/draft/` is only honoured on a domain-root deployment: per RFC 9309 crawlers fetch `/robots.txt` at the domain root, which belongs to the surrounding site (e.g. WordPress). Coordinate any root robots/sitemap policy with that site's owner; there is no sitemap in this build.
+- `robots.txt` shipped inside `/draft/` is only honoured on a domain-root deployment: per RFC 9309 crawlers fetch `/robots.txt` at the domain root, which belongs to the surrounding site (e.g. WordPress). Coordinate any root robots/sitemap policy with that site's owner. A `sitemap.xml` is emitted only by builds made with `VITE_SITE_URL` (it lists the four routes under that origin+base); submit that URL to search consoles explicitly, since the root `robots.txt` belongs to the surrounding site.
 - Social links and the NaaB Tech URL in `src/config/site.ts` point to live NaaB Tech channels, while any unset channel automatically renders as a disabled "Soon" control.

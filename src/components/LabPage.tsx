@@ -8,6 +8,7 @@ import {
   currentCmAction,
   defaultPositionFor,
   getTeamPicks,
+  hasBoardContent,
   openPositions,
   rapMaxPerTeam,
   type DraftCommand,
@@ -76,7 +77,7 @@ export function LabPage({
   apply: (command: DraftCommand) => boolean;
   notify: (message: string, tone?: ToastTone) => void;
   onHome: () => void;
-  onOpenData: () => void;
+  onOpenData: (event?: { currentTarget: HTMLElement }) => void;
   onOpenMeta?: () => void;
   onOpenBlitz?: () => void;
   shareNotice: string[];
@@ -261,6 +262,7 @@ export function LabPage({
       const isRedo = (key === 'z' && event.shiftKey) || (key === 'y' && !event.shiftKey);
       if (!isUndo && !isRedo) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (document.querySelector('[role="combobox"][aria-expanded="true"]')) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       event.preventDefault();
@@ -292,6 +294,19 @@ export function LabPage({
     setFocusSignal((value) => value + 1);
   };
 
+  // Team-header "Add hero / Hero pool" must target that team, not whatever
+  // side the picker happened to be on.
+  const openPickerForSide = (side?: Side) => {
+    if (side) {
+      if (state.mode === 'captains') setAnalysisSide(side);
+      else {
+        if (state.mode === 'allpick') setBanEntry(false);
+        handleTargetSide(side);
+      }
+    }
+    openPicker();
+  };
+
   // Switching back to the board column unmounts/hides the column holding the
   // focused picker or analysis button; without a rescue focus falls to
   // <body>. On the single-column layout, land on the board heading instead.
@@ -299,6 +314,28 @@ export function LabPage({
     if (typeof window === 'undefined' || !window.matchMedia('(max-width: 1279px)').matches) return;
     window.requestAnimationFrame(() => {
       document.getElementById('board-title')?.focus({ preventScroll: true });
+    });
+  };
+
+  // Banner/toggle rescues: the clicked control unmounts with its banner, so
+  // land on the board heading (or the surviving toggle) instead of <body>.
+  const focusBoardTitle = () => {
+    window.requestAnimationFrame(() => {
+      document.getElementById('board-title')?.focus({ preventScroll: true });
+    });
+  };
+  const recordBansRef = useRef<HTMLButtonElement>(null);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const redoRef = useRef<HTMLButtonElement>(null);
+  // Undo/redo can disable themselves (last history step): move focus to the
+  // other history button when it is enabled, else the board title.
+  const rescueHistoryFocus = (self: 'undo' | 'redo') => {
+    window.requestAnimationFrame(() => {
+      const selfEl = self === 'undo' ? undoRef.current : redoRef.current;
+      if (selfEl && !selfEl.disabled) return;
+      const other = self === 'undo' ? redoRef.current : undoRef.current;
+      if (other && !other.disabled) other.focus({ preventScroll: true });
+      else document.getElementById('board-title')?.focus({ preventScroll: true });
     });
   };
 
@@ -523,12 +560,14 @@ export function LabPage({
               <Icon name="info" size={17} />
             </button>
             <button type="button"
+              ref={undoRef}
               className="icon-button"
               onClick={() => {
                 if (apply({ type: 'undo' })) {
                   setTarget(null);
                   setRapTargetPos(null);
                   notify('Undid the last draft action.', 'info');
+                  rescueHistoryFocus('undo');
                 }
               }}
               disabled={!state.past.length}
@@ -538,12 +577,14 @@ export function LabPage({
               <Icon name="undo" size={17} />
             </button>
             <button type="button"
+              ref={redoRef}
               className="icon-button"
               onClick={() => {
                 if (apply({ type: 'redo' })) {
                   setTarget(null);
                   setRapTargetPos(null);
                   notify('Redid the draft action.', 'info');
+                  rescueHistoryFocus('redo');
                 }
               }}
               disabled={!state.future.length}
@@ -560,6 +601,15 @@ export function LabPage({
             <button type="button"
               className="icon-button"
               onClick={() => {
+                if (
+                  !hasBoardContent(state) &&
+                  state.allPick.phase === 1 &&
+                  state.allPick.userSide === 'radiant' &&
+                  state.allPick.userPosition === 1
+                ) {
+                  notify('Nothing to reset — the draft is already empty.', 'info');
+                  return;
+                }
                 if (apply({ type: 'reset' })) {
                   setTarget(null);
                   setAnalysisSide(state.mode === 'captains' ? state.firstPick : 'radiant');
@@ -646,7 +696,9 @@ export function LabPage({
                 />
               </label>
               <button type="button"
+                ref={recordBansRef}
                 className={banEntry ? 'status-chip status-chip--button is-active' : 'status-chip status-chip--button'}
+                aria-pressed={banEntry}
                 onClick={() => {
                   setRapTargetPos(null);
                   setBanEntry((value) => !value);
@@ -659,7 +711,11 @@ export function LabPage({
               {state.allPick.bans.length ? (
                 <button type="button"
                   className="status-chip status-chip--button"
-                  onClick={() => apply({ type: 'rapClearBans' })}
+                  onClick={() => {
+                    apply({ type: 'rapClearBans' });
+                    // This button unmounts once bans are cleared.
+                    window.requestAnimationFrame(() => recordBansRef.current?.focus({ preventScroll: true }));
+                  }}
                 >
                   Clear bans
                 </button>
@@ -670,6 +726,10 @@ export function LabPage({
             <button type="button"
               className="btn btn--ghost btn--sm"
               onClick={() => {
+                if (totalPicks === 0) {
+                  notify('Nothing to swap — both lineups are empty.', 'info');
+                  return;
+                }
                 if (apply({ type: 'swapSides' })) {
                   const nextSide: Side = activeSide === 'radiant' ? 'dire' : 'radiant';
                   setAnalysisSide(nextSide);
@@ -760,12 +820,22 @@ export function LabPage({
               {savedDraft.note ?? 'The Lab opens in Quick Draft by default. Restore it whenever you want to continue.'}
             </span>
           </div>
-          <button type="button" className="btn btn--secondary btn--sm" onClick={onRestoreSaved}>
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={() => {
+              onRestoreSaved?.();
+              focusBoardTitle();
+            }}
+          >
             Restore
           </button>
           <button type="button"
             className="icon-button"
-            onClick={onDismissSaved}
+            onClick={() => {
+              onDismissSaved?.();
+              focusBoardTitle();
+            }}
             aria-label="Dismiss saved draft notice"
           >
             <Icon name="close" size={14} />
@@ -780,7 +850,15 @@ export function LabPage({
             <strong>Shared draft opened</strong>
             {shareNotice.map((line) => <span key={line}>{line}</span>)}
           </div>
-          <button type="button" className="icon-button" onClick={onDismissShareNotice} aria-label="Dismiss shared draft notice">
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => {
+              onDismissShareNotice();
+              focusBoardTitle();
+            }}
+            aria-label="Dismiss shared draft notice"
+          >
             <Icon name="close" size={14} />
           </button>
         </div>
@@ -795,6 +873,7 @@ export function LabPage({
             activeSide={activeSide}
             context={context}
             targetPosition={pickerTargetPosition}
+            replaceHeroId={state.mode === 'quick' ? targetPick?.heroId ?? null : null}
             targetLabel={targetLabel}
             targetDetail={targetDetail}
             focusSignal={focusSignal}
@@ -808,7 +887,7 @@ export function LabPage({
             state={state}
             activeTarget={state.mode === 'allpick' ? rapTargetPos : target}
             onFocusSlot={handleFocusSlot}
-            onOpenPicker={openPicker}
+            onOpenPicker={openPickerForSide}
             onRemove={(side, heroId) => {
               const removed = state[side].picks.find((pick) => pick?.heroId === heroId);
               if (apply({ type: 'remove', side, heroId })) {
@@ -859,6 +938,12 @@ export function LabPage({
             onPick={handleSelect}
             onBan={handleBan}
             onOpenData={onOpenData}
+            banEntry={state.mode === 'allpick' && banEntry}
+            replaceHeroId={
+              state.mode === 'quick' && target && target.side === analysisSide
+                ? targetPick?.heroId ?? null
+                : null
+            }
           />
         </aside>
       </main>

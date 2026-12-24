@@ -43,3 +43,25 @@ describe('MetaPage', () => {
     expect(screen.queryByText('Anti-Mage')).toBeNull();
   });
 });
+
+describe('MetaPage focus rescue', () => {
+  it('returns focus to search after clearing search and filters', async () => {
+    const user = userEvent.setup();
+    render(
+      <MetaPage
+        onHome={vi.fn()}
+        onOpenLab={vi.fn()}
+        onOpenMeta={vi.fn()}
+        onOpenBlitz={vi.fn()}
+        onOpenData={vi.fn()}
+      />,
+    );
+    const search = screen.getByRole('searchbox', { name: /Search meta heroes/i });
+    await user.type(search, 'crystal');
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(search).toHaveFocus();
+    await user.type(search, 'axe');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(search).toHaveFocus();
+  });
+});

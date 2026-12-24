@@ -525,3 +525,34 @@ describe('App routing and restore', () => {
     expect(radiantTeam.querySelectorAll('.pick-hero')).toHaveLength(2);
   });
 });
+
+describe('App share-link messages', () => {
+  it('reports an oversized share payload as unreadable and cleans the URL', async () => {
+    window.history.replaceState(null, '', `/lab?d=${'x'.repeat(12_000)}`);
+    render(<App />);
+    expect(
+      await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/could not be read/i)).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+    expect(window.location.pathname).toBe('/lab');
+  });
+
+  it('does not claim a fresh draft when an invalid link meets a saved other-mode draft', async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        dataset: DATASET.id,
+        patch: DATASET.gamePatch,
+        core: exportDraftCore(captainsDraftWithBan('abaddon')),
+      }),
+    );
+    window.history.replaceState(null, '', '/lab?d=not-a-payload');
+    render(<App />);
+    expect(
+      await screen.findByRole('heading', { name: /Build both sides/i }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect((await screen.findAllByText(/saved Captains Mode draft is still on this device/i)).length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/Starting a fresh draft/i)).toBeNull();
+  });
+});

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { DATASET, heroProfile } from '../data';
 import {
   banRecommendations,
@@ -7,7 +7,7 @@ import {
   teamAnalysis,
   type AnalysisContext,
 } from '../domain/analysis';
-import { currentCmAction, getTeamPicks, type DraftState } from '../domain/draft';
+import { currentCmAction, getTeamPicks, rapMaxPerTeam, type DraftState } from '../domain/draft';
 import { POSITION_LABELS } from '../domain/rules';
 import type {
   BanRecommendation,
@@ -100,6 +100,8 @@ export function AnalysisPanel({
   onPick,
   onBan,
   onOpenData,
+  banEntry = false,
+  replaceHeroId = null,
 }: {
   state: DraftState;
   side: Side;
@@ -109,9 +111,18 @@ export function AnalysisPanel({
   onPositionChange: (position: Position | 0) => void;
   onPick: (hero: Hero, side?: Side) => void;
   onBan: (hero: Hero) => void;
-  onOpenData: () => void;
+  onOpenData: (event?: { currentTarget: HTMLElement }) => void;
+  /** Ranked All Pick "record known bans" mode: the card action records a ban. */
+  banEntry?: boolean;
+  /**
+   * Quick Draft target-slot occupant on the analysis side. Adding a candidate
+   * replaces this hero regardless of the position filter; scoring only treats
+   * it as a replacement when the filter matches the occupant's position.
+   */
+  replaceHeroId?: number | null;
 }) {
   const [tab, setTab] = useState<Tab>('picks');
+  const panelRef = useRef<HTMLElement>(null);
   const manualTabRef = useRef(false);
   const prevModeRef = useRef(state.mode);
   const selectTab = (next: Tab) => {
@@ -136,6 +147,9 @@ export function AnalysisPanel({
       return;
     }
     manualTabRef.current = false;
+    // Never yank the tab out from under a user who is interacting inside the
+    // panel (their focused card/tab would unmount and focus would be lost).
+    if (panelRef.current?.contains(document.activeElement)) return;
     if (state.mode === 'captains') {
       const current = currentCmAction(state);
       setTab(current?.kind === 'ban' ? 'bans' : 'picks');
@@ -147,12 +161,34 @@ export function AnalysisPanel({
   }, [state.mode, state.cmTurn, state.firstPick]);
 
   // One pool evaluation feeds both the best and the weakest reads.
+  // Quick Draft: the scoring occupant is the target-slot hero ONLY when the
+  // position filter matches that hero's position; any other filter is an
+  // addition read (the occupant stays an ally in the evaluation), even though
+  // the Add action itself still replaces the target occupant.
+  // Other modes keep the occupied-position replacement read.
+  const replacePick =
+    replaceHeroId !== null
+      ? getTeamPicks(state, side).find((pick) => pick.heroId === replaceHeroId)
+      : undefined;
+  const occupantId =
+    state.mode === 'quick'
+      ? replacePick && position === replacePick.position
+        ? replaceHeroId
+        : null
+      : position
+        ? getTeamPicks(state, side).find((pick) => pick.position === position)?.heroId ?? null
+        : null;
   const ranked = useMemo(
     () =>
       tab === 'picks'
-        ? rankCandidates(state, side, context, { position: position || null, limit: 30, worstLimit: 5 })
+        ? rankCandidates(state, side, context, {
+            position: position || null,
+            limit: 30,
+            worstLimit: 5,
+            replaceHeroId: occupantId,
+          })
         : { picks: [], worst: [] },
-    [state, side, context, position, tab],
+    [state, side, context, position, tab, occupantId],
   );
   const picks = ranked.picks;
   const worst = ranked.worst;
@@ -163,19 +199,22 @@ export function AnalysisPanel({
 
   const teamFull = analysis.composition.heroes.length >= 5;
   const pickWindow = state.mode === 'captains' ? action?.kind === 'pick' && action.side === side : true;
-  const canPick =
-    state.mode === 'captains'
+  const rapPhaseFull =
+    state.mode === 'allpick' && getTeamPicks(state, side).length >= rapMaxPerTeam(state.allPick.phase);
+  const canPick = banEntry
+    ? state.allPick.bans.length < 16
+    : state.mode === 'captains'
       ? Boolean(pickWindow)
       : state.mode === 'quick'
-        ? !teamFull
-        : !teamFull && state.allPick.userSide === side;
+        ? !teamFull || replaceHeroId !== null
+        : !teamFull && !rapPhaseFull && state.allPick.userSide === side;
   const canBan = state.mode === 'captains' && action?.kind === 'ban' && action.side === side;
 
   const sidePicks = getTeamPicks(state, side);
   const totalBoardPicks = sidePicks.length + getTeamPicks(state, otherSide(side)).length;
 
   return (
-    <section className="analysis" aria-label="Draft analysis">
+    <section className="analysis" aria-label="Draft analysis" ref={panelRef}>
       <header className="analysis__head">
         <div>
           <span className="eyebrow">Draft intelligence</span>
@@ -333,18 +372,36 @@ export function AnalysisPanel({
                     rank={index + 1}
                     recommendation={pick}
                     canAct={canPick}
-                    actionLabel={state.mode === 'captains' ? `Pick for ${side}` : side === 'radiant' ? 'Add to Radiant' : 'Add to Dire'}
-                    onAction={() => onPick(pick.hero, side)}
-                    disabledReason={
-                      teamFull
-                        ? 'Lineup full — adjust a slot on the board.'
+                    actionLabel={
+                      banEntry
+                        ? 'Record ban'
                         : state.mode === 'captains'
-                          ? action
-                            ? 'Pick window closed — wait for this side’s pick turn.'
-                            : 'Draft complete — reset or undo to keep drafting.'
-                          : state.mode === 'allpick'
-                            ? 'Your side only — switch hero pool target to record enemy picks.'
-                            : undefined
+                          ? `Pick for ${side}`
+                          : state.mode === 'quick' && replaceHeroId !== null
+                            ? side === 'radiant'
+                              ? 'Replace on Radiant'
+                              : 'Replace on Dire'
+                            : side === 'radiant'
+                              ? 'Add to Radiant'
+                              : 'Add to Dire'
+                    }
+                    onAction={() => (banEntry ? onPick(pick.hero) : onPick(pick.hero, side))}
+                    disabledReason={
+                      banEntry
+                        ? state.allPick.bans.length >= 16
+                          ? 'Ban list full — clear a recorded ban.'
+                          : undefined
+                        : teamFull && !(state.mode === 'quick' && replaceHeroId !== null)
+                          ? 'Lineup full — adjust a slot on the board.'
+                          : state.mode === 'captains'
+                            ? action
+                              ? 'Pick window closed — wait for this side’s pick turn.'
+                              : 'Draft complete — reset or undo to keep drafting.'
+                            : state.mode === 'allpick'
+                              ? rapPhaseFull
+                                ? `Phase ${state.allPick.phase} cap reached — advance the phase after the round is revealed.`
+                                : 'Your side only — switch hero pool target to record enemy picks.'
+                              : undefined
                     }
                   />
                 ))}
@@ -352,7 +409,21 @@ export function AnalysisPanel({
             )}
 
             {picks.length > limit ? (
-              <button type="button" className="btn btn--secondary btn--block" onClick={() => setLimit((value) => Math.min(30, value + 6))}>
+              <button
+                type="button"
+                className="btn btn--secondary btn--block"
+                onClick={() => {
+                  // The final expansion unmounts this button; rescue focus to
+                  // the panel heading instead of dropping it to <body>.
+                  const willUnmount = picks.length <= limit + 6;
+                  setLimit((value) => Math.min(30, value + 6));
+                  if (willUnmount) {
+                    window.requestAnimationFrame(() => {
+                      document.getElementById('analysis-title')?.focus({ preventScroll: true });
+                    });
+                  }
+                }}
+              >
                 Show more recommendations
                 <Icon name="chevronDown" size={15} />
               </button>
@@ -559,6 +630,7 @@ function RecommendationCard({
   onAction: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const detailsId = useId();
   const hero = recommendation.hero;
   const profile = heroProfile(hero);
   const primaryReasons = recommendation.reasons.filter((reason) => reason.weight > 0).slice(0, 3);
@@ -612,7 +684,7 @@ function RecommendationCard({
       ) : null}
 
       <div className="rec-actions">
-        <button type="button" className="rec-expand" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+        <button type="button" className="rec-expand" onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-controls={detailsId}>
           {open ? 'Hide evidence' : 'Why this pick?'}
           <Icon name={open ? 'chevronUp' : 'chevronDown'} size={14} />
         </button>
@@ -633,7 +705,7 @@ function RecommendationCard({
       </div>
 
       {open ? (
-        <div className="rec-details">
+        <div className="rec-details" id={detailsId}>
           <div className="rec-details__reasons">
             <h4>Reason chain</h4>
             {recommendation.reasons.map((reason, index) => {

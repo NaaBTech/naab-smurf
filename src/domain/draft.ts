@@ -774,6 +774,25 @@ export function hasDraftContent(state: DraftState): boolean {
   return hasResettableContent(state) || state.firstPick !== 'radiant';
 }
 
+/**
+ * True only when heroes are actually on the board (picks, bans, recorded
+ * turns or known All Pick bans). Configuration-only states (first-pick side,
+ * RAP phase/side/role, mode) return false: persistence protection for a
+ * saved draft must not lift on a config-only or no-op action, or autosave
+ * would overwrite/delete the protected draft before any hero is placed.
+ */
+export function hasBoardContent(state: DraftState): boolean {
+  return (
+    state.radiant.picks.some(Boolean) ||
+    state.dire.picks.some(Boolean) ||
+    state.radiant.bans.length > 0 ||
+    state.dire.bans.length > 0 ||
+    state.allPick.bans.length > 0 ||
+    state.cmTurn > 0 ||
+    state.log.length > 0
+  );
+}
+
 /** Validate untrusted share-link data without throwing. */
 export function restoreDraftCore(input: unknown): DraftState | null {
   if (!input || typeof input !== 'object') return null;

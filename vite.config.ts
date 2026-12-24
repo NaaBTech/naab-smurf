@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { loadEnv } from 'vite';
@@ -59,20 +59,52 @@ function absoluteSocialImages(siteOrigin: string): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler(html: string) {
+        // A base without its trailing slash (`--base=/draft`) makes Vite
+        // substitute %BASE_URL% as `/draft`, producing `/draftog-cover.png`
+        // style URLs that 404 in production while the build stays green.
+        // Assert the three %BASE_URL% references resolved under the base.
+        for (const asset of ['og-cover.png', 'favicon.svg', 'site.webmanifest']) {
+          if (!html.includes(`${base}${asset}`)) {
+            throw new Error(
+              `naab-smurf-social-images: index.html does not reference ${base}${asset}; ` +
+                'the build base is probably missing its trailing slash (use --base=/draft/, not --base=/draft).',
+            );
+          }
+        }
         if (!siteOrigin) return html;
+        let imageReplacements = 0;
         const withImages = html.replace(
           /(<meta (?:property|name)="(?:og:image|twitter:image)" content=")([^"]*)(")/g,
-          (_match, open: string, value: string, close: string) =>
-            `${open}${/^https?:\/\//i.test(value) ? value : `${siteOrigin}${value}`}${close}`,
+          (_match, open: string, value: string, close: string) => {
+            imageReplacements += 1;
+            return `${open}${/^https?:\/\//i.test(value) ? value : `${siteOrigin}${value}`}${close}`;
+          },
         );
+        if (imageReplacements !== 2 || !withImages.includes('</head>')) {
+          throw new Error(
+            `naab-smurf-social-images: expected exactly 2 og:image/twitter:image metas and a </head> anchor in index.html, found ${imageReplacements} image metas; refusing to ship relative social URLs.`,
+          );
+        }
         // The canonical URL is the app root: /lab is a client route of the same
         // document, so it must not compete with the homepage as a canonical.
         const root = `${siteOrigin}${base}`;
+        // JSON-LD gets the same absolute url/image; without an origin the
+        // fields are omitted entirely rather than guessed.
+        let ldReplacements = 0;
+        const withLd = withImages.replace(/"@type":\s*"WebApplication",/, (match) => {
+          ldReplacements += 1;
+          return `${match}\n        "url": "${root}",\n        "image": "${siteOrigin}${base}og-cover.png",`;
+        });
+        if (ldReplacements !== 1) {
+          throw new Error(
+            'naab-smurf-social-images: JSON-LD "@type": "WebApplication" anchor not found exactly once in index.html; refusing to ship structured data without url/image.',
+          );
+        }
         const head =
           `    <meta property="og:url" content="${root}" />\n` +
           `    <link rel="canonical" href="${root}" />\n` +
           '  </head>';
-        return withImages.replace('</head>', () => head);
+        return withLd.replace('</head>', () => head);
       },
     },
   };
@@ -85,7 +117,7 @@ function absoluteSocialImages(siteOrigin: string): Plugin {
 const META_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; " +
   "style-src-elem 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; " +
-  "worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'";
+  "worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 function buildOnlyMetaCsp(): Plugin {
   return {
@@ -114,51 +146,67 @@ function buildOnlyMetaCsp(): Plugin {
 // used — `/` for a root deploy, `/draft/` for the subdirectory deploy.
 // Release builds must use an explicit root-or-subdirectory path starting and ending with `/`.
 function assertSafeBase(base: string, source: string): void {
-  if (!/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(base)) {
+  if (!/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(base) || base.split('/').some((seg) => seg === '.' || seg === '..')) {
     throw new Error(`${source} must be an absolute base with a trailing slash (e.g. /draft/): ${base}`);
   }
 }
 
 function htaccessBase(): Plugin {
-  let outDir = resolve('dist');
+  let publicDir = resolve('public');
   let base = '/';
   return {
     name: 'naab-smurf-htaccess-base',
     apply: 'build',
     configResolved(config) {
       assertSafeBase(config.base, 'Build base');
-      outDir = resolve(config.root, config.build.outDir);
+      publicDir = config.publicDir;
       base = config.base;
     },
-    async closeBundle() {
-      const file = resolve(outDir, '.htaccess');
+    // Emitted as a bundle asset (overwriting the verbatim public/ copy)
+    // rather than patched on disk in closeBundle: the public-dir copy is
+    // not guaranteed complete when closeBundle runs.
+    async generateBundle() {
+      const file = resolve(publicDir, '.htaccess');
       // A build without .htaccess ships broken deep links silently; fail the
       // build instead so the missing SPA fallback is never deployed.
       const source = await readFile(file, 'utf8').catch(() => {
         throw new Error(
-          `Expected ${file} after the build (public/.htaccess copy). Refusing to ship without the SPA fallback.`,
+          `Expected ${file} (public/.htaccess). Refusing to ship without the SPA fallback.`,
         );
       });
+      const matches = source.match(/^\s*RewriteBase\s+.*$/gm) ?? [];
+      if (matches.length !== 1) {
+        throw new Error(
+          `Expected exactly one RewriteBase line in public/.htaccess, found ${matches.length}; refusing to ship a possibly mis-scoped SPA fallback.`,
+        );
+      }
       const next = source.replace(/^(\s*RewriteBase\s+).*$/m, (_match, prefix: string) => `${prefix}${base}`);
-      if (next !== source) await writeFile(file, next);
+      if (!next.includes(`RewriteBase ${base}`)) {
+        throw new Error('RewriteBase rewrite did not take effect; refusing to ship.');
+      }
+      this.emitFile({ type: 'asset', fileName: '.htaccess', source: next });
     },
   };
 }
 
 // Sitemap for release builds with a configured origin. Without an origin
-// there is no valid absolute URL to list, so no file is emitted (the static
-// robots.txt only makes sense at a domain root and stays a host-level file).
+// there is no valid absolute URL to list, so no file is emitted. With one,
+// the copied robots.txt also gains the matching `Sitemap:` line so the two
+// can never disagree about the origin or base.
 function sitemapXml(siteOrigin: string): Plugin {
-  let outDir = resolve('dist');
+  let publicDir = resolve('public');
   let base = '/';
   return {
     name: 'naab-smurf-sitemap',
     apply: 'build',
     configResolved(config) {
-      outDir = resolve(config.root, config.build.outDir);
+      publicDir = config.publicDir;
       base = config.base;
     },
-    async closeBundle() {
+    // Both files are emitted as bundle assets (robots.txt overwrites the
+    // verbatim public/ copy) rather than written in closeBundle, where the
+    // public-dir copy is not guaranteed complete yet.
+    async generateBundle() {
       if (!siteOrigin) return;
       const urls = ['', 'lab', 'meta', 'blitz'].map((route) => `${siteOrigin}${base}${route}`);
       const xml =
@@ -166,7 +214,18 @@ function sitemapXml(siteOrigin: string): Plugin {
         `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
         urls.map((url) => `  <url><loc>${url}</loc></url>`).join('\n') +
         `\n</urlset>\n`;
-      await writeFile(resolve(outDir, 'sitemap.xml'), xml);
+      this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: xml });
+      const robotsFile = resolve(publicDir, 'robots.txt');
+      const robots = await readFile(robotsFile, 'utf8').catch(() => {
+        throw new Error(
+          `Expected ${robotsFile} (public/robots.txt). Refusing to ship a sitemap robots.txt cannot point at.`,
+        );
+      });
+      const sitemapLine = `Sitemap: ${siteOrigin}${base}sitemap.xml`;
+      const next = robots.split(/\r?\n/).includes(sitemapLine)
+        ? robots
+        : `${robots}${robots.endsWith('\n') || robots === '' ? '' : '\n'}${sitemapLine}\n`;
+      this.emitFile({ type: 'asset', fileName: 'robots.txt', source: next });
     },
   };
 }
@@ -191,7 +250,9 @@ export default defineConfig(({ mode }) => {
     sourcemap: false,
     target: 'es2020',
     cssCodeSplit: true,
-    assetsInlineLimit: 2048,
+    // Never inline assets as data: URLs — the CSP allows no data: sources,
+    // so an inlined font/image would be blocked at runtime.
+    assetsInlineLimit: 0,
     rollupOptions: {
       output: {
         manualChunks(id) {

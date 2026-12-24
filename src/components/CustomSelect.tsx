@@ -117,19 +117,36 @@ export function CustomSelect({
       // pointerdown would land on the underlying control (e.g. picking the
       // hero card the user clicked). Swallow exactly that next click.
       swallowCleanupRef.current?.();
+      const startX = event.clientX;
+      const startY = event.clientY;
       const swallow = (clickEvent: MouseEvent) => {
-        clickEvent.preventDefault();
-        clickEvent.stopPropagation();
+        // Only the click completing this exact press is swallowed; a click
+        // landing elsewhere (dragged off, or a later genuine click) is not.
+        if (Math.abs(clickEvent.clientX - startX) <= 4 && Math.abs(clickEvent.clientY - startY) <= 4) {
+          clickEvent.preventDefault();
+          clickEvent.stopPropagation();
+        }
         cleanup();
+      };
+      // If the press ends without a click (drag-off, release outside), disarm
+      // on the tick after mouseup instead of eating the next genuine click
+      // any time in the next two seconds. The click completing this press
+      // fires synchronously after mouseup, before that tick.
+      let disarmTimerId = 0;
+      const onMouseUp = () => {
+        disarmTimerId = window.setTimeout(() => cleanup(), 0);
       };
       const timerId = window.setTimeout(() => cleanup(), 2000);
       const cleanup = () => {
         window.removeEventListener('click', swallow, true);
+        window.removeEventListener('mouseup', onMouseUp, true);
         window.clearTimeout(timerId);
+        window.clearTimeout(disarmTimerId);
         if (swallowCleanupRef.current === cleanup) swallowCleanupRef.current = null;
       };
       swallowCleanupRef.current = cleanup;
       window.addEventListener('click', swallow, true);
+      window.addEventListener('mouseup', onMouseUp, true);
     };
     // Scroll fires per wheel tick on every scroller; reading layout and
     // setting state per tick thrashes. Coalesce to one rAF pass and bail out
@@ -201,29 +218,42 @@ export function CustomSelect({
     if (!open) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
+        event.stopPropagation();
         setFocusIndex(selectedIndex);
         setOpen(true);
       }
       return;
     }
 
+    // While open, handled keys must not leak to global shortcuts: '/' would
+    // yank focus to hero search and Ctrl/Cmd+Z would undo the draft behind
+    // the menu. Browser-level combos still work (no preventDefault there).
+    if (event.ctrlKey || event.metaKey) {
+      event.stopPropagation();
+      return;
+    }
+
     if (options.length === 0) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
+      event.stopPropagation();
       const next = (focusIndex + 1) % options.length;
       setFocusIndex(next);
       menuRef.current?.querySelector<HTMLElement>(`[data-index="${next}"]`)?.scrollIntoView?.({ block: 'nearest' });
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
+      event.stopPropagation();
       const next = (focusIndex - 1 + options.length) % options.length;
       setFocusIndex(next);
       menuRef.current?.querySelector<HTMLElement>(`[data-index="${next}"]`)?.scrollIntoView?.({ block: 'nearest' });
     } else if (event.key === 'Home') {
       event.preventDefault();
+      event.stopPropagation();
       setFocusIndex(0);
       menuRef.current?.querySelector<HTMLElement>('[data-index="0"]')?.scrollIntoView?.({ block: 'nearest' });
     } else if (event.key === 'End') {
       event.preventDefault();
+      event.stopPropagation();
       const last = Math.max(0, options.length - 1);
       setFocusIndex(last);
       menuRef.current?.querySelector<HTMLElement>(`[data-index="${last}"]`)?.scrollIntoView?.({ block: 'nearest' });
@@ -232,16 +262,19 @@ export function CustomSelect({
       // it into type-ahead would close the menu via the trigger's click
       // activation instead of committing the highlighted option.
       event.preventDefault();
+      event.stopPropagation();
       const picked = options[focusIndex];
       if (picked) commit(picked);
-    } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    } else if (event.key.length === 1 && !event.altKey) {
+      // Type-ahead consumes the key even with no match ('/' included).
+      event.preventDefault();
+      event.stopPropagation();
       const char = event.key.toLowerCase();
       const start = (focusIndex + 1) % options.length;
       const offset = Array.from({ length: options.length }, (_, i) => (start + i) % options.length).find((idx) =>
         (options[idx]?.optionLabel ?? options[idx]?.label ?? '').trim().toLowerCase().startsWith(char),
       );
       if (offset !== undefined) {
-        event.preventDefault();
         setFocusIndex(offset);
         menuRef.current?.querySelector<HTMLElement>(`[data-index="${offset}"]`)?.scrollIntoView?.({ block: 'nearest' });
       }
@@ -263,10 +296,11 @@ export function CustomSelect({
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
         aria-activedescendant={activeDescendantId}
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ? `${ariaLabel}: ${activeOption?.label ?? ''}` : undefined}
         className={`cselect__trigger ${open ? 'is-open' : ''} ${triggerToneClass}`.trim()}
         onClick={() => {
           const willOpen = !open;
+          if (willOpen) setFocusIndex(selectedIndex);
           setOpen(willOpen);
           // Safari does not focus a button on click; without this the
           // trigger-keyboard handling below never sees arrow keys.

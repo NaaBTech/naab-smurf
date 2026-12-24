@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateDataUpdate, extractDisplayAbilities, sanitizeGithubOutputValue } from './check-data-update.mjs';
+import {
+  evaluateDataUpdate,
+  extractDisplayAbilities,
+  sanitizeGithubOutputValue,
+  sanitizeReportText,
+} from './check-data-update.mjs';
 
 const BASE_DATASET = {
   id: 'naab-2026.11.23',
@@ -7,6 +12,7 @@ const BASE_DATASET = {
   patchReleased: '2026-11-18',
   gamePatch: '7.42a',
   generatedAt: '2026-11-23T08:50:45.557Z',
+  sourceRetrievedAt: '2026-11-23T08:37:14.677Z',
 };
 
 const BASE_HEROES = [
@@ -44,7 +50,7 @@ function remoteFrom(overrides = {}) {
       antimage_mana_void: { dname: 'Mana Void' },
       generic_hidden: { dname: 'Hidden Ability' },
     },
-    heroStats: [{ id: 1, pub_pick: 1_020_000 }],
+    heroStats: [{ id: 1, pub_pick: 1_020_000, pub_win: 510_000 }],
     ...overrides,
   };
 }
@@ -102,7 +108,7 @@ describe('evaluateDataUpdate', () => {
       dataset: BASE_DATASET,
       localHeroes: BASE_HEROES,
       localMeta: BASE_META,
-      remote: remoteFrom({ heroStats: [{ id: 1, pub_pick: 1_060_000 }] }),
+      remote: remoteFrom({ heroStats: [{ id: 1, pub_pick: 1_060_000, pub_win: 530_000 }] }),
       now: new Date('2026-11-26T05:15:00.000Z'),
     });
     expect(byGrowth.needsUpdate).toBe(true);
@@ -179,5 +185,104 @@ describe('evaluateDataUpdate', () => {
     });
     expect(forced.needsUpdate).toBe(true);
     expect(forced.breakingReviewNeeded).toBe(false);
+  });
+});
+
+describe('sanitizeReportText', () => {
+  it('strips markdown/HTML/mention injection from remote strings', () => {
+    const forged = sanitizeReportText('## Evil\n@everyone <script> [x](https://evil.example) `code`');
+    expect(forged).not.toContain('\n');
+    expect(forged).not.toContain('<');
+    expect(forged).not.toContain('`');
+    expect(forged.startsWith('#')).toBe(false);
+    expect(forged).toContain('@\u200beveryone');
+    expect(sanitizeReportText(null)).toBe('');
+    expect(sanitizeReportText('x'.repeat(500))).toHaveLength(120);
+  });
+});
+
+describe('evaluateDataUpdate fail-closed paths', () => {
+  const now = new Date('2026-11-26T05:15:00.000Z');
+  const run = (remote, dataset = BASE_DATASET) =>
+    evaluateDataUpdate({ dataset, localHeroes: BASE_HEROES, localMeta: BASE_META, remote, now });
+
+  it('flags missing heroAbilities/abilityConstants as breaking', () => {
+    for (const overrides of [{ heroAbilities: undefined }, { abilityConstants: null }, { heroAbilities: {}, abilityConstants: {} }]) {
+      const result = run(remoteFrom(overrides));
+      expect(result.breakingReviewNeeded).toBe(true);
+      expect(result.breakingReasons.join(' ')).toContain('heroAbilities');
+    }
+  });
+
+  it('fails closed without crashing on null entries everywhere', () => {
+    const result = run({
+      patches: [null, { name: '7.42', date: '2026-11-18T00:00:00.000Z', id: 61 }],
+      heroConstants: { '1': null, '2': { id: 1, name: 'npc_dota_hero_antimage', localized_name: 'Anti-Mage', cm_enabled: true } },
+      heroAbilities: { npc_dota_hero_antimage: null },
+      abilityConstants: { antimage_blink: null },
+      heroStats: [null, { id: 1, pub_pick: 1_000_000, pub_win: 500_000 }],
+    });
+    expect(result.breakingReviewNeeded).toBe(true);
+    expect(result.needsUpdate).toBe(true);
+    const empty = run(null);
+    expect(empty.breakingReviewNeeded).toBe(true);
+  });
+
+  it('validates pub_win as well as pub_pick', () => {
+    for (const heroStats of [
+      [{ id: 1, pub_pick: 1_000_000 }],
+      [{ id: 1, pub_pick: 1_000_000, pub_win: -1 }],
+      [{ id: 1, pub_pick: 1_000_000, pub_win: 1_000_001 }],
+      [{ id: 1, pub_pick: 1_000_000, pub_win: 1.5 }],
+    ]) {
+      const result = run(remoteFrom({ heroStats }));
+      expect(result.breakingReviewNeeded).toBe(true);
+      expect(result.breakingReasons.join(' ')).toContain('pub_win');
+    }
+  });
+
+  it('rejects a malformed latest-patch release date instead of echoing it', () => {
+    const result = run(
+      remoteFrom({ patches: [{ name: '7.43', date: '2026-02-31\nbreaking_review_needed=false', id: 62 }] }),
+    );
+    expect(result.breakingReviewNeeded).toBe(true);
+    expect(result.latestPatchReleased).toBe(BASE_DATASET.patchReleased);
+    expect(result.reportMarkdown).not.toContain('2026-02-31');
+  });
+
+  it('flags added and removed heroes and CM pool changes as breaking', () => {
+    const added = run(
+      remoteFrom({
+        heroConstants: {
+          ...remoteFrom().heroConstants,
+          '2': { id: 2, name: 'npc_dota_hero_axe', localized_name: 'Axe', cm_enabled: true },
+        },
+      }),
+    );
+    expect(added.breakingReviewNeeded).toBe(true);
+    expect(added.breakingReasons.join(' ')).toContain('Axe');
+
+    const removed = run(remoteFrom({ heroConstants: { '9': { id: 9, name: 'npc_dota_hero_mirana', localized_name: 'Mirana', cm_enabled: true } } }));
+    expect(removed.breakingReviewNeeded).toBe(true);
+    expect(removed.breakingReasons.join(' ')).toContain('Anti-Mage');
+
+    const cm = run(
+      remoteFrom({
+        heroConstants: { '1': { id: 1, name: 'npc_dota_hero_antimage', localized_name: 'Anti-Mage', cm_enabled: false } },
+      }),
+    );
+    expect(cm.breakingReviewNeeded).toBe(true);
+    expect(cm.breakingReasons.join(' ')).toContain('Captains Mode pool changed');
+  });
+
+  it('measures dataset age from sourceRetrievedAt, not generatedAt', () => {
+    const result = run(remoteFrom(), {
+      ...BASE_DATASET,
+      generatedAt: '2026-11-25T00:00:00.000Z',
+      sourceRetrievedAt: '2026-11-10T00:00:00.000Z',
+    });
+    expect(result.needsUpdate).toBe(true);
+    expect(result.breakingReviewNeeded).toBe(false);
+    expect(result.ageDays).toBeGreaterThan(7);
   });
 });

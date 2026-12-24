@@ -4,29 +4,29 @@ Date: **2026-11-25** (original pass); §1 refreshed **2026-12-11**. Build: `npm 
 
 This report separates what was executed from what was inspected. No live cPanel deployment, physical phone test, screen-reader audit, cross-browser matrix or Lighthouse run is claimed.
 
-> **Section 1 describes the current build** (refreshed 2026-12-11 against the shipped dataset `naab-2026.12.10`). Sections 2–14 are dated passes kept for history: where they report 8 files / 65 tests, Nov-23 dataset counts, or hash routing, they describe that earlier build and not the shipped one.
+> **Section 1 describes the current build** (refreshed 2026-12-23 against the shipped dataset `naab-2026.12.17`). Sections 2–14 are dated passes kept for history: where they report earlier test counts, Nov-23 dataset counts, or hash routing, they describe that earlier build and not the shipped one. Exact test counts and bundle sizes are deliberately not pinned in §1 (or in the README/HANDOVER) — `npm run check:docs` forbids them there because they go stale on the next commit; run the commands for the live numbers.
 
 ## 1. Automated results
 
 | Command | Result |
 |---|---|
 | `npm run typecheck` (`tsc --noEmit`) | **Pass** (exit 0) |
-| `npm run lint` (oxlint 1.96) | **Pass** — 0 warnings, 0 errors |
-| `npx vitest run` | **Pass** — 22 files, **208 tests** |
+| `npm run lint` (oxlint) | **Pass** |
+| `npx vitest run` | **Pass** (run it for the exact live count) |
 | `npm run build` (root base `/`) | **Pass** (exit 0) |
 | `npm run build:draft` (base `/draft/`) | **Pass** (exit 0) |
 | `VITE_SITE_URL=https://example.com` throwaway build | **Pass** — `og:image`/`og:url`/canonical become absolute under the build base |
 | Deep-link asset resolution (`/draft/lab?d=…`) | **Pass** — `/draft/favicon.svg` `200 image/svg+xml`, `/draft/og-cover.png` `200 image/png` |
 | `dist/` artifact | Built per base; the shipped `.htaccess` `RewriteBase` is rewritten to the build base by the Vite plugin |
-| Browser sweep (`npm run test:browser`, 3 viewports × 4 routes + reduced motion) | **Pass** — 13 checks, 0 failures |
+| Browser sweep (`npm run test:browser`, 3 viewports × 4 routes + reduced motion) | **Pass** |
 
 Lint is a real npm script (`oxlint src scripts`), not a placeholder or a typecheck alias.
 
 ### Test files
 
-22 test files: the domain suites (`draft`, `analysis`, `blitz`, `meta`, `share` via draft, `router`, `keyboard`), the data suites (`dataset`, `mechanics`), the config suite (`site`), the scripts suite (`check-data-update`), and the component suites (`App`, `LabPage`, `HomePage`, `MetaPage`, `BlitzPage`, `CustomSelect`, `HeroScene`, `emberField`, `SiteFooter`, `Toast`, `AppErrorBoundary`, `Modal`). Run `npm test` for the exact live count; it is the only count that cannot go stale.
+The suites span the domain (`draft`, `analysis`, `blitz`, `meta`, `share`, `router`, `keyboard`, `format`), the data layer (`dataset`, `mechanics`), the config (`site`), the scripts (`check-data-update`), and the components (`App`, `LabPage`, `HomePage`, `MetaPage`, `BlitzPage`, `CustomSelect`, `HeroScene`, `emberField`, `SiteFooter`, `Toast`, `AppErrorBoundary`, `Modal`). Run `npm test` for the exact live count; it is the only count that cannot go stale.
 
-*(Historical)* Fifteen tests were added during the audit and 7.42a compatibility pass (dataset integrity, app routing/persistence, explicit-position handling, two-team All Pick recording, keyboard undo/redo, malformed share payloads, and the Reactive Armor interaction). Later passes added the routing, footer, ember-field, Quick Draft and footer-navigation regressions; no existing test was weakened or deleted.
+*(Historical)* Regression tests were added during the audit and 7.42a compatibility pass (dataset integrity, app routing/persistence, explicit-position handling, two-team All Pick recording, keyboard undo/redo, malformed share payloads, and the Reactive Armor interaction). Later passes added the routing, footer, ember-field, Quick Draft and footer-navigation regressions; no existing test was weakened or deleted.
 
 ### Covered behaviour
 

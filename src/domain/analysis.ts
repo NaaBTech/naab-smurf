@@ -126,7 +126,28 @@ const CONFIDENCE_ORDER: Confidence[] = ['insufficient', 'limited', 'moderate', '
 
 export function downgradeConfidence(confidence: Confidence, steps = 1): Confidence {
   const index = CONFIDENCE_ORDER.indexOf(confidence);
-  return CONFIDENCE_ORDER[clamp(index - steps, 0, CONFIDENCE_ORDER.length - 1)];
+  if (index < 0) return 'insufficient';
+  // +Infinity steps downgrade all the way; NaN/-Infinity are not a downgrade
+  // request, so they leave the band unchanged (like negative steps).
+  const safeSteps =
+    steps === Number.POSITIVE_INFINITY
+      ? CONFIDENCE_ORDER.length
+      : Number.isFinite(steps)
+        ? Math.max(0, Math.floor(steps))
+        : 0;
+  return CONFIDENCE_ORDER[clamp(index - safeSteps, 0, CONFIDENCE_ORDER.length - 1)];
+}
+
+/**
+ * Clamp a caller-supplied list limit: negative/NaN/-Infinity must mean
+ * "none", not slice-from-end; +Infinity means unbounded (every call site
+ * only feeds the result to slice(), which clamps to the list length).
+ */
+function safeLimit(limit: number | undefined, fallback: number): number {
+  if (limit === undefined) return fallback;
+  if (limit === Number.POSITIVE_INFINITY) return Number.MAX_SAFE_INTEGER;
+  if (!Number.isFinite(limit)) return 0;
+  return Math.max(0, Math.floor(limit));
 }
 
 function traitFor(hero: Hero, key: Capability) {
@@ -218,7 +239,13 @@ export function mechanicalCountersFor(hero: Hero, enemies: Hero[]): CounterEvide
   return out.sort((a, b) => b.edge - a.edge);
 }
 
-export function countersAgainst(hero: Hero, enemies: Hero[]): CounterEvidence[] {
+/**
+ * Full evidence list, unsliced. Candidate evaluation aggregates (sample
+ * counts, sample games, confidence) must use this so the display top-8
+ * slice can neither hide a matchup sample nor understate the evidence —
+ * mirroring analyzeAntiSynergyAll.
+ */
+function countersAgainstAll(hero: Hero, enemies: Hero[]): CounterEvidence[] {
   const evidence: CounterEvidence[] = [];
   for (const enemy of enemies) {
     const sample = matchupSample(hero.id, enemy.id);
@@ -245,7 +272,12 @@ export function countersAgainst(hero: Hero, enemies: Hero[]): CounterEvidence[] 
     }
   }
   evidence.push(...mechanicalCountersFor(hero, enemies));
-  return evidence.sort((a, b) => Math.abs(b.edge) - Math.abs(a.edge)).slice(0, 8);
+  return evidence.sort((a, b) => Math.abs(b.edge) - Math.abs(a.edge));
+}
+
+/** Display list: the eight strongest pieces of evidence. */
+export function countersAgainst(hero: Hero, enemies: Hero[]): CounterEvidence[] {
+  return countersAgainstAll(hero, enemies).slice(0, 8);
 }
 
 export function threatsAgainst(hero: Hero, targets: Hero[]): CounterEvidence[] {
@@ -548,7 +580,9 @@ export function compositionFor(heroes: Hero[], side: Side, positioned: Array<{ h
     // a "strong balance" identity (same >=3 guard as the heavy profiles).
     if (dimension.key === 'damageBalance' && heroes.length < 3) continue;
     if (dimension.value >= 70) identities.push(`Strong ${dimension.label.toLowerCase()}`);
-    if (dimension.value <= 30) identities.push(`Weak ${dimension.label.toLowerCase()}`);
+    // An empty/partial lineup is trivially "weak" everywhere; that is not an
+    // identity. Same >=3 guard as damage balance / heavy profiles.
+    if (dimension.value <= 30 && heroes.length >= 3) identities.push(`Weak ${dimension.label.toLowerCase()}`);
   }
   if (physicalShare >= 0.7 && heroes.length >= 3) identities.push('Physical-heavy damage profile');
   if (magicalShare >= 0.7 && heroes.length >= 3) identities.push('Magical-heavy damage profile');
@@ -924,6 +958,15 @@ function laneFitForCandidate(
 export interface RecommendationOptions {
   position?: Position | null;
   limit?: number;
+  /**
+   * Quick Draft replace flow: the ally currently occupying the target slot.
+   * The candidate is evaluated as that hero's replacement (the occupant is
+   * excluded from allies/positions/composition), not as a sixth addition —
+   * otherwise every candidate is charged a false duplicate-position
+   * anti-synergy and credited with synergies/combos involving the hero who
+   * would leave.
+   */
+  replaceHeroId?: number | null;
 }
 
 export interface CandidateEvaluation {
@@ -947,7 +990,10 @@ function evaluateCandidate(
   context: AnalysisContext,
   pool: EvaluationPool,
 ): CandidateEvaluation {
-  const counters = countersAgainst(candidate, enemies);
+  // Unsliced evidence: reasons/display slice below, but the aggregates
+  // (statSamples, maxSample, mechanical count, sampleGames) describe the
+  // full evidence set, not the display truncation.
+  const counters = countersAgainstAll(candidate, enemies);
   const synergies = [...synergiesFor(candidate, allies), ...combosForCandidate(candidate, allies)].sort((a, b) => b.edge - a.edge);
   const role = roleFit(candidate, position);
   const composition = dimensionGapFit(candidate, pool.dimensions);
@@ -1172,10 +1218,17 @@ export function rankCandidates(
   context: AnalysisContext = DEFAULT_CONTEXT,
   options: RecommendationOptions & { worstLimit?: number } = {},
 ): RankedCandidates {
-  const allies = teamHeroes(state, side);
+  const replaceHeroId = options.replaceHeroId ?? null;
+  const allies = teamHeroes(state, side).filter((hero) => hero.id !== replaceHeroId);
   const enemyPicks = getTeamPicks(state, side === 'radiant' ? 'dire' : 'radiant');
   const enemies = enemyPicks.map((pick) => HERO_BY_ID.get(pick.heroId)).filter((hero): hero is Hero => Boolean(hero));
-  const open = openPositions(state, side);
+  const occupantPosition =
+    replaceHeroId != null
+      ? getTeamPicks(state, side).find((pick) => pick.heroId === replaceHeroId)?.position
+      : undefined;
+  const open = occupantPosition
+    ? [...new Set<Position>([...openPositions(state, side), occupantPosition])].sort((a, b) => a - b)
+    : openPositions(state, side);
   // Fail closed on a runtime-cast position: an invalid value must not leak
   // into primaryPosition or role/lane scoring.
   const fixedPosition = options.position != null && isPosition(options.position) ? options.position : null;
@@ -1183,7 +1236,7 @@ export function rankCandidates(
   const candidates = HEROES.filter(
     (hero) => !blocked.has(hero.id) && (state.mode !== 'captains' || hero.cmEnabled),
   );
-  const positions = teamPositions(state, side);
+  const positions = teamPositions(state, side).filter((entry) => entry.hero.id !== replaceHeroId);
   const antiSeverityByLabel = new Map<string, number>();
   for (const finding of analyzeAntiSynergyAll(allies, positions)) {
     const rank = SEVERITY_RANK[finding.severity];
@@ -1203,8 +1256,8 @@ export function rankCandidates(
   evaluations.sort((a, b) => b.score - a.score || a.hero.name.localeCompare(b.hero.name));
   const worst = [...evaluations]
     .sort((a, b) => a.score - b.score || a.hero.name.localeCompare(b.hero.name))
-    .slice(0, options.worstLimit ?? 5);
-  return { picks: evaluations.slice(0, options.limit ?? 10), worst };
+    .slice(0, safeLimit(options.worstLimit, 5));
+  return { picks: evaluations.slice(0, safeLimit(options.limit, 10)), worst };
 }
 
 export function recommendPicks(
@@ -1260,6 +1313,18 @@ export function banRecommendations(
             evidence: 'statistical',
             confidence: sample.confidence,
           });
+        } else if (points < 0) {
+          // Negative matchup points already lowered the score; surface them
+          // as a reason so the displayed weights can account for the score.
+          // threatTo/stat-sample confidence stay positive-only: an
+          // unfavourable head-to-head is not a threat to our lineup.
+          reasons.push({
+            kind: 'matchup',
+            text: `Unfavourable head-to-head into ${ours.name}: ${Math.round(sample.rate * 100)}% over ${sample.games.toLocaleString()} games.`,
+            weight: points,
+            evidence: 'statistical',
+            confidence: sample.confidence,
+          });
         }
       }
       const mechanical = mechanicalCountersFor(candidate, [ours]);
@@ -1291,6 +1356,19 @@ export function banRecommendations(
           weight: evidence.edge * 0.7,
           ability: evidence.ability,
           evidence: evidence.kind === 'curated' ? 'curated' : 'modelled',
+        });
+      }
+      // Completing a curated combo is exactly what a ban exists to prevent;
+      // pick evaluation credits it, so ban evaluation must see it too.
+      for (const evidence of combosForCandidate(candidate, theirHeroes)) {
+        const weight = clamp(evidence.edge * 0.7, 0, 5);
+        score += weight;
+        reasons.push({
+          kind: 'synergy',
+          text: `Completes their combo: ${evidence.label}. ${evidence.detail}`,
+          weight,
+          ability: evidence.ability,
+          evidence: 'curated',
         });
       }
     }
@@ -1325,7 +1403,7 @@ export function banRecommendations(
       confidence,
     });
   }
-  return out.sort((a, b) => b.score - a.score || a.hero.name.localeCompare(b.hero.name)).slice(0, limit);
+  return out.sort((a, b) => b.score - a.score || a.hero.name.localeCompare(b.hero.name)).slice(0, safeLimit(limit, 6));
 }
 
 export function teamAnalysis(state: DraftState, side: Side): TeamAnalysis {

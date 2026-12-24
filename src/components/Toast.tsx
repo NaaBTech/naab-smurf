@@ -22,6 +22,9 @@ export function useToasts() {
   const counter = useRef(0);
   const timers = useRef(new Map<number, number>());
   const orderRef = useRef<number[]>([]);
+  // Hover and focus pause independently: mouse-leave must not resume the
+  // clock while keyboard focus is still inside the toast (and vice versa).
+  const pauseSources = useRef(new Map<number, Set<'hover' | 'focus'>>());
 
   const dismiss = useCallback((id: number) => {
     setToasts((current) => current.filter((toast) => toast.id !== id));
@@ -29,6 +32,7 @@ export function useToasts() {
     const timer = timers.current.get(id);
     if (timer) window.clearTimeout(timer);
     timers.current.delete(id);
+    pauseSources.current.delete(id);
   }, []);
 
   const notify = useCallback(
@@ -46,6 +50,7 @@ export function useToasts() {
         const evictedTimer = timers.current.get(evicted);
         if (evictedTimer) window.clearTimeout(evictedTimer);
         timers.current.delete(evicted);
+        pauseSources.current.delete(evicted);
       }
     },
     [dismiss],
@@ -53,7 +58,10 @@ export function useToasts() {
 
   // Pausing on hover/focus keeps a toast (and its dismiss button) alive while
   // the user is actually reading or tabbing to it; resuming restarts the clock.
-  const pause = useCallback((id: number) => {
+  const pause = useCallback((id: number, source: 'hover' | 'focus' = 'hover') => {
+    const sources = pauseSources.current.get(id) ?? new Set<'hover' | 'focus'>();
+    sources.add(source);
+    pauseSources.current.set(id, sources);
     const timer = timers.current.get(id);
     if (timer) {
       window.clearTimeout(timer);
@@ -62,7 +70,15 @@ export function useToasts() {
   }, []);
 
   const resume = useCallback(
-    (id: number, tone: ToastTone) => {
+    (id: number, tone: ToastTone, source: 'hover' | 'focus' = 'hover') => {
+      // A resume for a dismissed/evicted toast must not arm a dead timer.
+      if (!orderRef.current.includes(id)) return;
+      const sources = pauseSources.current.get(id);
+      if (sources) {
+        sources.delete(source);
+        if (sources.size > 0) return;
+        pauseSources.current.delete(id);
+      }
       if (timers.current.has(id)) return;
       timers.current.set(id, window.setTimeout(() => dismiss(id), tone === 'error' ? 6000 : 3800));
     },
@@ -88,37 +104,42 @@ export function ToastViewport({
 }: {
   toasts: ToastItem[];
   onDismiss: (id: number) => void;
-  onPause?: (id: number) => void;
-  onResume?: (id: number, tone: ToastTone) => void;
+  onPause?: (id: number, source?: 'hover' | 'focus') => void;
+  onResume?: (id: number, tone: ToastTone, source?: 'hover' | 'focus') => void;
 }) {
+  const renderToast = (toast: ToastItem) => (
+    <div
+      key={toast.id}
+      className={`toast toast--${toast.tone}`}
+      role={toast.tone === 'error' ? 'alert' : undefined}
+      onMouseEnter={() => onPause?.(toast.id, 'hover')}
+      onMouseLeave={() => onResume?.(toast.id, toast.tone, 'hover')}
+      onFocus={() => onPause?.(toast.id, 'focus')}
+      onBlur={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        onResume?.(toast.id, toast.tone, 'focus');
+      }}
+    >
+      <span className="toast__icon">
+        <Icon name={TONE_ICON[toast.tone]} size={16} />
+      </span>
+      <span>{toast.message}</span>
+      <button type="button" onClick={() => onDismiss(toast.id)} aria-label="Dismiss message">
+        <Icon name="close" size={14} />
+      </button>
+    </div>
+  );
+
   const viewport = (
-    // Single live region: the viewport announces additions. Error toasts keep
-    // role="alert" so they assert; info/success/warn rely on the container
-    // instead of nesting a second live region per toast. Portaled outside
-    // #root so modal inertness never suppresses live toast announcements.
-    <div className="toast-viewport" data-toast-viewport="" aria-live="polite" aria-atomic="false">
-      {toasts.map((toast) => (
-        <div
-          key={toast.id}
-          className={`toast toast--${toast.tone}`}
-          role={toast.tone === 'error' ? 'alert' : undefined}
-          onMouseEnter={() => onPause?.(toast.id)}
-          onMouseLeave={() => onResume?.(toast.id, toast.tone)}
-          onFocus={() => onPause?.(toast.id)}
-          onBlur={(event) => {
-            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-            onResume?.(toast.id, toast.tone);
-          }}
-        >
-          <span className="toast__icon">
-            <Icon name={TONE_ICON[toast.tone]} size={16} />
-          </span>
-          <span>{toast.message}</span>
-          <button type="button" onClick={() => onDismiss(toast.id)} aria-label="Dismiss message">
-            <Icon name="close" size={14} />
-          </button>
-        </div>
-      ))}
+    // Errors announce assertively via role="alert" and live OUTSIDE the
+    // polite container, so they are not announced twice (once politely by
+    // the container, once assertively by the alert). Portaled outside #root
+    // so modal inertness never suppresses live toast announcements.
+    <div className="toast-viewport" data-toast-viewport="">
+      <div className="toast-viewport__live" aria-live="polite" aria-atomic="false">
+        {toasts.filter((toast) => toast.tone !== 'error').map(renderToast)}
+      </div>
+      {toasts.filter((toast) => toast.tone === 'error').map(renderToast)}
     </div>
   );
 

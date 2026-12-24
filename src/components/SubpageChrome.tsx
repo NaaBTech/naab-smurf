@@ -23,7 +23,7 @@ export function SubpageHeader({
   onOpenLab: () => void;
   onOpenMeta?: () => void;
   onOpenBlitz?: () => void;
-  onOpenData: () => void;
+  onOpenData: (event?: { currentTarget: HTMLElement }) => void;
   actions?: ReactNode;
   className?: string;
 }) {
@@ -94,7 +94,7 @@ export function SubpageFooter({
 }: {
   onHome: () => void;
   onOpenLab: () => void;
-  onOpenData: () => void;
+  onOpenData: (event?: { currentTarget: HTMLElement }) => void;
 }) {
   return (
     <footer className="subpage-footer" aria-label="Page footer">

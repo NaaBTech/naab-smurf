@@ -132,6 +132,8 @@ export function legacyRedirect(
 export interface NavigateOptions {
   replace?: boolean;
   search?: string;
+  /** history.state payload for the new entry (e.g. a Blitz seed for Back). */
+  state?: unknown;
 }
 
 /**
@@ -162,9 +164,9 @@ export function navigate(route: Route, options: NavigateOptions = {}, base: stri
   // Include the hash: navigating to the current route while a #main fragment
   // is present must still push the clean URL instead of silently keeping it.
   const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-  if (current === href) return;
-  if (options.replace) window.history.replaceState(null, '', href);
-  else window.history.pushState(null, '', href);
+  if (current === href && options.state === undefined) return;
+  if (options.replace) window.history.replaceState(options.state ?? null, '', href);
+  else window.history.pushState(options.state ?? null, '', href);
 }
 
 /** Rewrite a legacy URL in place so a refresh lands on the clean route. */

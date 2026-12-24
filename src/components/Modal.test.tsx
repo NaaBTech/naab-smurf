@@ -69,3 +69,40 @@ describe('Modal stacking', () => {
     view.unmount();
   });
 });
+
+describe('Modal focus restore', () => {
+  it('returns focus to the captured trigger on unmount', async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      const [trigger, setTrigger] = useState<HTMLElement | null>(null);
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={(event) => {
+              setTrigger(event.currentTarget);
+              setOpen(true);
+            }}
+          >
+            Open notes
+          </button>
+          <button type="button">Elsewhere</button>
+          {open ? (
+            <Modal title="Notes" onClose={() => setOpen(false)} restoreFocusTo={trigger}>
+              <button type="button" onClick={() => setOpen(false)}>
+                Close notes
+              </button>
+            </Modal>
+          ) : null}
+        </div>
+      );
+    }
+    render(<Harness />);
+    const trigger = screen.getByRole('button', { name: 'Open notes' });
+    await user.click(trigger);
+    expect(screen.getByRole('dialog', { name: 'Notes' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close notes' }));
+    expect(trigger).toHaveFocus();
+  });
+});

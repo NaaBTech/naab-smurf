@@ -1,10 +1,20 @@
+# Normalize line endings to LF in the repository and on checkout, on every
+# platform: .htaccess and shell/PHP tooling must never ship CRLF, and diffs
+# stay identical between Windows and Linux clones.
 * text=auto eol=lf
 
+# Binary assets must never be line-ending converted or diffed as text —
+# a single flipped byte corrupts the image/font/icon.
 *.png binary
 *.jpg binary
 *.jpeg binary
 *.gif binary
+*.webp binary
+*.avif binary
 *.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
 *.pdf binary
 *.zip binary
-*.woff2 binary

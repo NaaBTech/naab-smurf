@@ -83,7 +83,7 @@ export function HomePage({
   onOpenLab: (mode?: DraftMode) => void;
   onOpenMeta?: () => void;
   onOpenBlitz?: () => void;
-  onOpenData: () => void;
+  onOpenData: (event?: { currentTarget: HTMLElement }) => void;
 }) {
   const generated = formatDate(DATASET.generatedAt);
   return (
@@ -194,7 +194,7 @@ export function HomePage({
                 ) : null}
               </div>
             ) : null}
-            <div className="hero-stats" aria-label="Dataset summary">
+            <div className="hero-stats" role="group" aria-label="Dataset summary">
               <div>
                 <strong>{DATASET.heroCount}</strong>
                 <span>heroes in pool</span>
@@ -239,7 +239,7 @@ export function HomePage({
               collapses. Pick only control and the damage never arrives. NaaB Smurf exists to make those
               trade-offs legible before the clock starts.
             </p>
-            <div className="dota-facts" aria-label="Dota 2 draft facts">
+            <div className="dota-facts" role="group" aria-label="Dota 2 draft facts">
               <div>
                 <strong>2</strong>
                 <span>Radiant &amp; Dire</span>

@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createDraftState, executeCommand, type DraftState } from '../domain/draft';
 import { LabPage } from './LabPage';
+import { DraftBoard } from './DraftBoard';
 
 function Harness({
   initial,
@@ -336,7 +337,7 @@ describe('LabPage', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(picker.dataset.filtersOpen).toBe('true');
 
-    await user.click(screen.getByRole('combobox', { name: 'Position' }));
+    await user.click(screen.getByRole('combobox', { name: /^Position:/ }));
     await user.click(screen.getByRole('option', { name: /P1 · Carry/i }));
     expect(toggle.textContent).toContain('1');
   });
@@ -395,7 +396,7 @@ describe('LabPage', () => {
     const user = userEvent.setup();
     render(<Harness initial={createDraftState('quick', 'radiant')} notify={vi.fn()} />);
 
-    await user.click(screen.getByRole('combobox', { name: 'Mechanic' }));
+    await user.click(screen.getByRole('combobox', { name: /^Mechanic:/ }));
     await user.click(screen.getByRole('option', { name: 'Silence' }));
 
     expect(screen.getByRole('button', { name: /Silencer,/i })).toBeInTheDocument();
@@ -539,5 +540,127 @@ describe('LabPage', () => {
     await user.click(firstDireRemove);
 
     expect(container.querySelector('.picker-target')).toHaveTextContent(/Add to Dire/i);
+  });
+});
+
+describe('LabPage review fixes', () => {
+  // The shared setup stubs rAF as a no-op; focus rescues need a real one.
+  const installRaf = () => {
+    window.requestAnimationFrame = ((callback: FrameRequestCallback) =>
+      window.setTimeout(() => callback(performance.now()), 0)) as typeof window.requestAnimationFrame;
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    window.requestAnimationFrame = (() => 0) as typeof window.requestAnimationFrame;
+  });
+
+  it('replaces a target occupant from Analysis on a full Quick team', async () => {
+    const user = userEvent.setup();
+    const { HERO_BY_SLUG } = await import('../data');
+    let full = createDraftState('quick', 'radiant');
+    ['abaddon', 'axe', 'bane', 'crystal_maiden', 'lich'].forEach((slug, slot) => {
+      full = executeCommand(full, {
+        type: 'pick',
+        side: 'radiant',
+        heroId: HERO_BY_SLUG.get(slug)!.id,
+        slot,
+        position: (slot + 1) as 1 | 2 | 3 | 4 | 5,
+      }).state;
+    });
+    const { container } = render(<Harness initial={full} notify={vi.fn()} />);
+    const radiantTeam = container.querySelector('.team--radiant') as HTMLElement;
+    await user.click(within(radiantTeam).getByRole('button', { name: /Target radiant Carry: Abaddon/i }));
+
+    const replaceButtons = screen.getAllByRole('button', { name: 'Replace on Radiant' });
+    expect(replaceButtons[0]).toBeEnabled();
+    await user.click(replaceButtons[0]);
+    expect(within(radiantTeam).queryByRole('button', { name: /: Abaddon/i })).toBeNull();
+    expect(radiantTeam.querySelectorAll('.pick-hero')).toHaveLength(5);
+  });
+
+  it('rescues focus after clear search and self-disabling undo', async () => {
+    installRaf();
+    const user = userEvent.setup();
+    render(<Harness initial={createDraftState('quick', 'radiant')} notify={vi.fn()} />);
+    const search = screen.getByRole('searchbox', { name: /Search heroes/i });
+    await user.type(search, 'axe');
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(search).toHaveFocus();
+    expect(screen.getByRole('button', { name: /Filters/i })).toHaveAttribute('aria-controls', 'picker-filters');
+
+    await user.click(screen.getByRole('button', { name: /Abaddon, Universal/i }));
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    // Undo disabled itself; focus lands on Redo instead of <body>.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Redo' })).toHaveFocus());
+  });
+
+  it('rescues focus to the board title when the share banner is dismissed', async () => {
+    installRaf();
+    const user = userEvent.setup();
+    function BannerHarness() {
+      const [notice, setNotice] = useState<string[]>(['Draft restored from this link.']);
+      return (
+        <LabPage
+          state={createDraftState('quick', 'radiant')}
+          apply={vi.fn(() => true)}
+          notify={vi.fn()}
+          onHome={vi.fn()}
+          onOpenData={vi.fn()}
+          shareNotice={notice}
+          onDismissShareNotice={() => setNotice([])}
+        />
+      );
+    }
+    render(<BannerHarness />);
+    await user.click(screen.getByRole('button', { name: 'Dismiss shared draft notice' }));
+    await waitFor(() => expect(document.getElementById('board-title')).toHaveFocus());
+  });
+
+  it('reports nothing to reset or swap instead of a false success', async () => {
+    const user = userEvent.setup();
+    const notify = vi.fn();
+    render(<Harness initial={createDraftState('quick', 'radiant')} notify={notify} />);
+    await user.click(screen.getByRole('button', { name: 'Reset draft' }));
+    expect(notify).toHaveBeenCalledWith(expect.stringMatching(/Nothing to reset/i), 'info');
+    await user.click(screen.getByRole('button', { name: /Swap sides/i }));
+    expect(notify).toHaveBeenCalledWith(expect.stringMatching(/Nothing to swap/i), 'info');
+  });
+
+  it('exposes record-bans as a pressed toggle in Ranked All Pick', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={createDraftState('allpick', 'radiant')} notify={vi.fn()} />);
+    const toggle = screen.getByRole('button', { name: /Record bans/i });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await user.click(toggle);
+    expect(screen.getByRole('button', { name: /Recording bans/i })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('offers the CM practice timer at turn 0, announces expiry once, and clears it on reset', () => {
+    vi.useFakeTimers();
+    const fresh = createDraftState('captains', 'radiant');
+    const boardProps = {
+      activeTarget: null,
+      onFocusSlot: vi.fn(),
+      onOpenPicker: vi.fn(),
+      onRemove: vi.fn(),
+      onPosition: vi.fn(),
+      onFirstPick: vi.fn(),
+      onRapPhase: vi.fn(),
+    };
+    const { rerender } = render(<DraftBoard state={fresh} {...boardProps} />);
+    const timer = screen.getByRole('button', { name: /Practice timer/i });
+    fireEvent.click(timer);
+    expect(timer).toHaveAttribute('aria-pressed', 'true');
+    act(() => {
+      vi.advanceTimersByTime(200_000);
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(/Practice timer expired/i);
+    expect(timer.className).toContain('is-expired');
+
+    // Switching away and back (or resetting after a turn) clears stale expiry.
+    rerender(<DraftBoard state={createDraftState('quick', 'radiant')} {...boardProps} />);
+    rerender(<DraftBoard state={fresh} {...boardProps} />);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: /Practice timer/i }).className).not.toContain('is-expired');
   });
 });

@@ -14,5 +14,5 @@ export const HERO_BY_ID = new Map<number, Hero>(HEROES.map((hero) => [hero.id, h
 export const HERO_BY_SLUG = new Map<string, Hero>(HEROES.map((hero) => [hero.slug, hero]));
 
 export function heroProfile(hero: Hero): HeroProfile {
-  return HERO_PROFILES[hero.slug] ?? PROFILE_FALLBACK;
+  return Object.hasOwn(HERO_PROFILES, hero.slug) ? HERO_PROFILES[hero.slug] : PROFILE_FALLBACK;
 }

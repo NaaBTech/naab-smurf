@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DATASET } from '../data/dataset';
 import { buildShareUrl } from '../domain/share';
 import { getTeamPicks, type DraftState } from '../domain/draft';
@@ -17,14 +17,37 @@ export function ShareDialog({
   const inputRef = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
   const url = useMemo(() => buildShareUrl(state, window.location.href), [state]);
+  const urlRef = useRef(url);
+  const closedRef = useRef(false);
+  useEffect(
+    () => () => {
+      closedRef.current = true;
+    },
+    [],
+  );
+  // A changed draft means a changed link: the old "Copied" state is stale.
+  useEffect(() => {
+    urlRef.current = url;
+    setCopied(false);
+  }, [url]);
+  const handleClose = () => {
+    closedRef.current = true;
+    onClose();
+  };
   const picks = getTeamPicks(state, 'radiant').length + getTeamPicks(state, 'dire').length;
 
   const copy = async () => {
+    const targetUrl = url;
+    // Ignore a clipboard completion that lands after close/unmount or after
+    // the link changed: no stale "Copied" state, no orphan toast.
+    const stillCurrent = () => !closedRef.current && urlRef.current === targetUrl;
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(targetUrl);
+      if (!stillCurrent()) return;
       setCopied(true);
       notify('Draft link copied.', 'success');
     } catch {
+      if (!stillCurrent()) return;
       inputRef.current?.focus();
       inputRef.current?.select();
       try {
@@ -43,7 +66,7 @@ export function ShareDialog({
     <Modal
       title="Share this draft"
       subtitle="The full state travels in the URL. No account, upload or server involved."
-      onClose={onClose}
+      onClose={handleClose}
       eyebrow="Copy draft link"
     >
       <div className="share-summary">
@@ -73,7 +96,7 @@ export function ShareDialog({
         than a silent reinterpretation.
       </p>
       <div className="share-actions">
-        <button type="button" className="btn btn--ghost" onClick={onClose}>Close</button>
+        <button type="button" className="btn btn--ghost" onClick={handleClose}>Close</button>
         <a
           className="btn btn--secondary"
           href={url}

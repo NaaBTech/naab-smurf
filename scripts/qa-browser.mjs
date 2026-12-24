@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +36,13 @@ const ROUTES = [
 const sleep = (ms) => new Promise((resolveTimer) => setTimeout(resolveTimer, ms));
 
 function resolveChromeBinary() {
+  // An explicitly configured CHROME_BIN that does not exist is a setup
+  // error, not a cue to silently fall back to some other browser.
+  if (process.env.CHROME_BIN && !existsSync(process.env.CHROME_BIN)) {
+    throw new Error(
+      `CHROME_BIN is set to "${process.env.CHROME_BIN}" but that file does not exist. Fix CHROME_BIN or unset it.`,
+    );
+  }
   const candidates = [
     process.env.CHROME_BIN,
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -61,7 +68,7 @@ function resolveChromeBinary() {
   return null;
 }
 
-async function waitForHttp(url, timeoutMs = 15000) {
+async function waitForHttp(url, timeoutMs = 30000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -211,22 +218,49 @@ async function run() {
       ],
       { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] },
     );
+    // Drain both pipes: a chatty child filling an unread pipe buffer would
+    // block on write and hang the sweep.
+    previewProc.stdout.resume();
+    previewProc.stderr.resume();
 
     await waitForHttp(ORIGIN);
+    // --strictPort makes a foreign server on the port fail our preview
+    // spawn; if it exited, whatever answered waitForHttp is not our build.
+    if (previewProc.exitCode !== null) {
+      throw new Error(
+        `Preview server exited (code ${previewProc.exitCode}) but ${ORIGIN} answered; refusing to QA a foreign server.`,
+      );
+    }
+    const servedHtml = await (await fetch(ORIGIN, { signal: AbortSignal.timeout(5000) })).text();
+    const assetMatch = distHtml.match(/\/draft\/assets\/[A-Za-z0-9._-]+\.js/);
+    if (!assetMatch || !servedHtml.includes(assetMatch[0])) {
+      throw new Error('Served HTML does not reference the dist bundle; refusing to QA a foreign server.');
+    }
+    // The SPA fallback is part of the artifact: a dist without .htaccess
+    // (or with a root RewriteBase) breaks every deep link in production.
+    const htaccessPath = resolve(ROOT, 'dist', '.htaccess');
+    const htaccess = existsSync(htaccessPath) ? await readFile(htaccessPath, 'utf8') : '';
+    if (!/^\s*RewriteBase\s+\/draft\/$/m.test(htaccess)) {
+      throw new Error('dist/.htaccess missing or RewriteBase is not /draft/; deep links would break in production.');
+    }
 
     // Root-level files live beside index.html in dist (icons, manifest,
     // robots). A partial upload that only ships assets/ passes image checks
     // in the DOM but 404s these — verify every one resolves before booting.
     const missingRootAssets = [];
-    for (const asset of [
-      'icon-192.png',
-      'icon-512.png',
-      'favicon.ico',
-      'favicon.svg',
-      'og-cover.png',
-      'robots.txt',
-      'site.webmanifest',
-    ]) {
+    // Expected Content-Type per root asset: a 200 with the wrong type
+    // (e.g. the SPA shell served as text/html for a missing manifest, or a
+    // misconfigured host mime map) breaks icons/manifest just as surely.
+    const rootAssetTypes = {
+      'icon-192.png': ['image/png'],
+      'icon-512.png': ['image/png'],
+      'favicon.ico': ['image/x-icon', 'image/vnd.microsoft.icon'],
+      'favicon.svg': ['image/svg+xml'],
+      'og-cover.png': ['image/png'],
+      'robots.txt': ['text/plain'],
+      'site.webmanifest': ['application/manifest+json'],
+    };
+    for (const [asset, expectedTypes] of Object.entries(rootAssetTypes)) {
       // Check the artifact on disk first: vite preview also serves public/,
       // which would mask a file missing from dist/ — the upload is dist/.
       if (!existsSync(resolve(ROOT, 'dist', asset))) {
@@ -235,9 +269,42 @@ async function run() {
       }
       try {
         const res = await fetch(`${ORIGIN}${asset}`, { signal: AbortSignal.timeout(5000) });
-        if (!res.ok) missingRootAssets.push(`${asset} (HTTP ${res.status})`);
+        await res.arrayBuffer().catch(() => {});
+        if (!res.ok) {
+          missingRootAssets.push(`${asset} (HTTP ${res.status})`);
+          continue;
+        }
+        const contentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (!expectedTypes.includes(contentType)) {
+          missingRootAssets.push(
+            `${asset} (Content-Type ${contentType || '(none)'}, expected ${expectedTypes.join(' or ')})`,
+          );
+        }
       } catch (error) {
         missingRootAssets.push(`${asset} (${error.message})`);
+      }
+    }
+
+    // Hero/ability portraits are copied verbatim from public/; a partial
+    // copy or partial upload leaves the DOM checks green (only rendered
+    // heroes are fetched) while other heroes 404 in production.
+    const countFiles = async (dir) => {
+      try {
+        const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+        return entries.filter((entry) => entry.isFile()).length;
+      } catch {
+        return 0;
+      }
+    };
+    for (const dir of ['heroes', 'abilities']) {
+      const [publicCount, distCount] = await Promise.all([
+        countFiles(resolve(ROOT, 'public', dir)),
+        countFiles(resolve(ROOT, 'dist', dir)),
+      ]);
+      if (publicCount === 0 || distCount !== publicCount) {
+        missingRootAssets.push(
+          `${dir}/ file count mismatch (public ${publicCount}, dist ${distCount})`,
+        );
       }
     }
 
@@ -251,9 +318,11 @@ async function run() {
       'about:blank',
     ];
     chromeProc = spawn(chromePath, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+    // Drain stdout; stderr is drained by the DevTools listener below.
+    chromeProc.stdout.resume();
 
     const wsUrl = await new Promise((resolveWs, rejectWs) => {
-      const deadline = setTimeout(() => rejectWs(new Error('Chrome DevTools startup timed out')), 15000);
+      const deadline = setTimeout(() => rejectWs(new Error('Chrome DevTools startup timed out')), 30000);
       const onData = (chunk) => {
         const match = chunk.toString().match(/DevTools listening on (ws:\/\/\S+)/);
         if (match) {
@@ -267,6 +336,10 @@ async function run() {
         rejectWs(new Error(`Chrome exited prematurely with code ${code}`));
       });
     });
+
+    // Keep stderr draining for the rest of the run so Chrome never blocks
+    // on a full pipe buffer.
+    chromeProc.stderr.resume();
 
     const targets = await (
       await fetch(`${wsUrl.replace(/^ws:/, 'http:').split('/devtools/')[0]}/json`, {
@@ -299,6 +372,16 @@ async function run() {
       }
       if (msg.method === 'Runtime.exceptionThrown') {
         events.push(`exception: ${msg.params.exceptionDetails.text}`);
+      } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+        // console.error on a normal route is a failure (e.g. the error
+        // boundary logging a render crash). Events are reset per route and
+        // the reduced-motion check does not read them, so only the four
+        // normal routes are held to this.
+        const text = (msg.params.args || [])
+          .map((arg) => arg.value ?? arg.description ?? arg.type)
+          .join(' ')
+          .slice(0, 200);
+        events.push(`console.error: ${text}`);
       } else if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
         events.push(`log: ${msg.params.entry.text} ${msg.params.entry.url ?? ''}`.trim());
       } else if (msg.method === 'Network.loadingFailed') {
@@ -322,8 +405,8 @@ async function run() {
       return new Promise((res, rej) => {
         const timer = setTimeout(() => {
           pending.delete(id);
-          rej(new Error(`CDP ${method} timed out after 15000ms`));
-        }, 15000);
+          rej(new Error(`CDP ${method} timed out after 30000ms`));
+        }, 30000);
         pending.set(id, {
           resolve: (value) => {
             clearTimeout(timer);
@@ -344,7 +427,7 @@ async function run() {
       return res.result.value;
     };
 
-    const waitForExpr = async (expression, timeoutMs = 15000) => {
+    const waitForExpr = async (expression, timeoutMs = 30000) => {
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
         try {
@@ -354,7 +437,15 @@ async function run() {
         }
         await sleep(100);
       }
-      throw new Error(`Timed out waiting for selector check: ${expression}`);
+      let where = 'unknown';
+      try {
+        where = await evaluate(
+          "location.href + ' readyState=' + document.readyState + ' body=' + (document.body?.innerText || '').slice(0, 200).replace(/\\s+/g, ' ')",
+        );
+      } catch {
+        /* page unreachable */
+      }
+      throw new Error(`Timed out waiting for selector check: ${expression} at ${where} events=${JSON.stringify(events)}`);
     };
 
     await send('Runtime.enable');

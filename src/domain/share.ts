@@ -1,7 +1,6 @@
 import { DATASET } from '../data/dataset';
 import {
   exportDraftCore,
-  getTeamPicks,
   restoreDraftCore,
   type DraftCore,
   type DraftLogEntry,
@@ -82,7 +81,9 @@ function isInteger(value: unknown): value is number {
 function parseTeam(input: unknown): CompactTeam | null {
   if (!input || typeof input !== 'object') return null;
   const team = input as { p?: unknown; b?: unknown };
-  if (!Array.isArray(team.p) || team.p.length > 5 || !Array.isArray(team.b)) return null;
+  // encodeDraft always emits the fixed five-slot lineup array; a shorter
+  // (truncated) or longer array is hand-edited, not a genuine payload.
+  if (!Array.isArray(team.p) || team.p.length !== 5 || !Array.isArray(team.b)) return null;
   const picks: CompactTeam['p'] = [];
   for (const entry of team.p) {
     if (entry === 0) {
@@ -167,6 +168,11 @@ export function decodeDraft(payload: string): DecodedShare | null {
   try {
     const envelope = JSON.parse(fromBase64Url(payload)) as { d?: unknown; p?: unknown; s?: unknown };
     if (!envelope || typeof envelope.d !== 'string' || typeof envelope.p !== 'string' || !envelope.s) return null;
+    // Dataset/patch labels are interpolated into user-facing warnings; bound
+    // them to plausible label shapes so a crafted link cannot inject
+    // arbitrary banner text (or an empty label) into the lab.
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(envelope.d)) return null;
+    if (!/^\d+\.\d+[a-z]?$/.test(envelope.p)) return null;
     const compact = envelope.s as Partial<CompactShare>;
     if (compact.v !== SHARE_VERSION) return null;
     if (!isModeCode(compact.m) || !isSideCode(compact.f)) return null;
@@ -205,26 +211,34 @@ export function decodeDraft(payload: string): DecodedShare | null {
     // or hand-edited, so reject it instead of silently restoring a different
     // (or blank) board under a "restored" success message.
     if (compact.m === 'c' ? state.cmTurn !== compact.t : compact.t !== 0) return null;
-    const pickSet = (team: CompactTeam) =>
-      team.p
-        .filter((pick): pick is [number, number] => pick !== 0)
-        .map(([heroId, position]) => `${heroId}:${position}`)
-        .sort()
-        .join(',');
     const sameBoard = (team: CompactTeam, side: Side) => {
       const actual = state[side];
-      const actualPicks = getTeamPicks(state, side)
-        .map((pick) => `${pick.heroId}:${pick.position}`)
-        .sort()
-        .join(',');
+      // Slot-for-slot comparison, not a hero/position set: the payload's
+      // five slots must match the restored board exactly, so a tampered
+      // slot or position cannot hide behind the same set of picks.
+      const sameSlots = team.p.every((pick, slot) => {
+        const restored = actual.picks[slot];
+        return pick === 0
+          ? restored === null
+          : restored !== null && restored.heroId === pick[0] && restored.position === pick[1];
+      });
       const actualBans = [...actual.bans].sort((a, b) => a - b).join(',');
       const expectedBans = [...team.b].sort((a, b) => a - b).join(',');
-      return pickSet(team) === actualPicks && expectedBans === actualBans;
+      return sameSlots && expectedBans === actualBans;
     };
     if (!sameBoard(radiant, 'radiant') || !sameBoard(dire, 'dire')) return null;
     const expectedApBans = [...bans].sort((a, b) => a - b).join(',');
     const actualApBans = [...state.allPick.bans].sort((a, b) => a - b).join(',');
     if (expectedApBans !== actualApBans) return null;
+    // Ranked All Pick phase/role can only be set in All Pick mode
+    // (rapConfig is rejected elsewhere and setMode resets the config), so
+    // outside All Pick they must still be the defaults. userSide is free:
+    // swapSides legitimately flips it in any mode.
+    if (compact.m !== 'a' && (phase !== 1 || userPosition !== 1)) return null;
+    // The log is part of the encoding too: entries restore silently drops
+    // mean the link was hand-edited, so reject rather than restore a
+    // different draft than the link describes.
+    if (log.length > 0 && state.log.length !== log.length) return null;
     const warnings: string[] = [];
     if (envelope.d !== DATASET.id) {
       warnings.push(`This draft was shared from dataset ${envelope.d}; the current dataset is ${DATASET.id}.`);

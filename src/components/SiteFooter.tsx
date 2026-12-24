@@ -64,7 +64,7 @@ export function SiteFooter({
   onOpenLab: (mode?: DraftMode) => void;
   onOpenMeta?: () => void;
   onOpenBlitz?: () => void;
-  onOpenData: () => void;
+  onOpenData: (event?: { currentTarget: HTMLElement }) => void;
   /** Injectable so the footer can be tested without mutating global config. */
   socials?: SocialLink[];
   parent?: SiteConfig['parent'];

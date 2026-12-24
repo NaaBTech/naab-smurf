@@ -21,6 +21,7 @@ export function HeroPicker({
   activeSide,
   context,
   targetPosition,
+  replaceHeroId,
   targetLabel,
   targetDetail,
   focusSignal,
@@ -31,6 +32,8 @@ export function HeroPicker({
   activeSide: Side;
   context?: AnalysisContext;
   targetPosition?: Position;
+  /** Occupant of the replace target slot, excluded from fit evaluation. */
+  replaceHeroId?: number | null;
   targetLabel: string;
   targetDetail: string;
   focusSignal: number;
@@ -55,6 +58,7 @@ export function HeroPicker({
     const onKey = (event: KeyboardEvent) => {
       if (!isSlashShortcut(event)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (document.querySelector('[role="combobox"][aria-expanded="true"]')) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       event.preventDefault();
@@ -94,9 +98,12 @@ export function HeroPicker({
     const ranked = rankCandidates(state, activeSide, context, {
       position: position || targetPosition || null,
       limit: HEROES.length,
+      // Only when the fit position is the replace slot itself; a manual
+      // position filter elsewhere is an addition read.
+      replaceHeroId: !position || position === targetPosition ? replaceHeroId : null,
     });
     return new Map(ranked.picks.map((item) => [item.hero.id, item.score]));
-  }, [sortByFit, state, activeSide, context, position, targetPosition]);
+  }, [sortByFit, state, activeSide, context, position, targetPosition, replaceHeroId]);
 
   const filtered = useMemo(() => {
     const needle = deferredQuery.trim().toLowerCase();
@@ -144,6 +151,8 @@ export function HeroPicker({
     setRole('all');
     setMechanic('any');
     setCmOnly(false);
+    // The clear control unmounts once filters are empty; land on search.
+    searchRef.current?.focus();
   };
 
   const available = filtered.filter(
@@ -158,7 +167,7 @@ export function HeroPicker({
           <span className="eyebrow">Hero pool</span>
           <h2>Choose a hero</h2>
         </div>
-        <span className="picker__count" aria-live="polite">
+        <span className="picker__count">
           {available}
           <small>ready</small>
         </span>
@@ -206,7 +215,14 @@ export function HeroPicker({
           autoComplete="off"
         />
         {query ? (
-          <button type="button" onClick={() => setQuery('')} aria-label="Clear search">
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              searchRef.current?.focus();
+            }}
+            aria-label="Clear search"
+          >
             <Icon name="close" size={14} />
           </button>
         ) : (
@@ -241,7 +257,7 @@ export function HeroPicker({
         ))}
       </div>
 
-      <div className="filter-selects">
+      <div className="filter-selects" id="picker-filters">
         <label>
           <span>Position</span>
           <CustomSelect
@@ -314,6 +330,7 @@ export function HeroPicker({
           }
           onClick={() => setFiltersOpen((v) => !v)}
           aria-expanded={filtersOpen}
+          aria-controls="picker-filters"
         >
           <Icon name="filter" size={12} />
           Filters

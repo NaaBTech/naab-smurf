@@ -13,7 +13,7 @@ The design goal is different from a win predictor: expose which evidence support
 | Statistical matchup | Observed directional hero-vs-hero outcomes | Shrunk delta × confidence weight | `statistical` |
 | Mechanical counter | Curated ability interaction or capability rule | Bounded edge | `curated` / `modelled` |
 | Synergy | Curated pair/combo or capability complement | Bounded positive edge | `curated` / `modelled` |
-| Role fit | Editorial position comfort | 1.1–11 points | `modelled` |
+| Role fit | Editorial position comfort | −3.9–11 points (off-role is negative) | `modelled` |
 | Composition gap | Candidate fills a weak team dimension | 0–14 points | `modelled` |
 | Lane outlook | Position-aware lane model + pair sample | ±7 points | `modelled` |
 | Meta | Public hero win rate, patch-stamped | ±3 points, confidence weighted | `statistical` |
@@ -67,7 +67,7 @@ The recommendation's confidence is a separate aggregate:
 - At least 1 statistical sample ≥30, or a mechanical note, or a synergy link → `limited`.
 - Otherwise → `insufficient`.
 
-A selected non-default hero-pool bracket downgrades one band. A patch mismatch downgrades one band. Both are also explained as text. This deliberately separates **data confidence** from **recommendation quality**: a well-explained role/composition recommendation can still have limited matchup evidence.
+A selected non-default hero-pool bracket downgrades one band. An analysis-context patch differing from the verified game patch also downgrades one band (there is no patch selector in the UI; the context normally always carries the verified game version). Both are also explained as text. This deliberately separates **data confidence** from **recommendation quality**: a well-explained role/composition recommendation can still have limited matchup evidence.
 
 ### 2.6 Meta samples
 
@@ -83,13 +83,13 @@ For a candidate hero and a requested position:
 score = 50
       + counterPoints        // clamped −14..+14
       + synergyPoints        // clamped   0..+14
-      + rolePoints           // 1.1..11
+      + roleScoreTerm        // natural: 7.7..11; off-role: rolePoints - 5 (-3.9..-0.6)
       + compositionPoints    // clamped   0..+14
       + lanePoints           // clamped  −7..+7
       + metaPoints           // clamped  −3..+3
       − antiSynergyPenalty   // clamped   0..+12
       − rankPenalty          // 1.2 if a non-default bracket is selected
-      − patchPenalty         // 2 if the selected patch ≠ dataset patch
+      − patchPenalty         // 2 if context patch ≠ verified game patch (DATASET.gamePatch)
 ```
 
 The result is rounded and clamped to **1–99**. If there are no enemy picks, it is additionally clamped to **35–85** so a blind-phase read cannot look like a matchup read.
@@ -100,7 +100,7 @@ Category bands: **strong** ≥72, **solid** ≥58, **situational** ≥45, **weak
 
 For each of the top four counter evidence items:
 
-- **Statistical:** `clamp(delta × 100 × 1.1 × confidenceWeight, −8, +8)`.
+- **Statistical:** `clamp(edge × 1.1 × confidenceWeight, −8, +8)` where `edge = delta × 100`.
 - **Mechanical:** `clamp(edge × 1.15, −8, +8)`.
 
 The four are summed and clamped to ±14. Statistical labels show the raw rate, game count and confidence; mechanical labels name the ability and the interaction. If a curated mechanical edge is missing, capability rules may supply one, at lower strength.
@@ -118,20 +118,20 @@ Curated pair edges are `strength × 2` (2–6). Curated multi-hero combos have e
 
 ### 3.3 Role component
 
-Hero profiles contain a 0–1 comfort weight for each position.
+Hero profiles contain a 0–1 comfort weight for each position. A weight ≥0.5 is a *natural* fit; below that the pick is off-role and the score term is `rolePoints − 5`, so the displayed reason weight and the actual score contribution are the same (negative) number:
 
-| Weight | Role score | Points (×1.1) |
-|---:|---:|---:|
-| ≥1.0 | 10 | 11.0 |
-| ≥0.5 | 7 | 7.7 |
-| ≥0.25 | 4 | 4.4 |
-| below 0.25 | 1 | 1.1 |
+| Weight | Role score | rolePoints (×1.1) | Score term |
+|---:|---:|---:|---:|
+| ≥1.0 | 10 | 11.0 | +11.0 |
+| ≥0.5 | 7 | 7.7 | +7.7 |
+| ≥0.25 | 4 | 4.4 | −0.6 |
+| below 0.25 | 1 | 1.1 | −3.9 |
 
-The off-role reason is shown with a negative weight, but the ranking already receives the 1.1 vs 11.0 difference. Positions are not hardcoded to one role; a hero can be viable in several.
+Positions are not hardcoded to one role; a hero can be viable in several.
 
 ### 3.4 Composition gap component
 
-Each of the 18 dimensions has a weight map, a cap and a target. A hero's raw contribution is:
+Each of the 16 trait dimensions has a weight map, a cap and a target; a 17th displayed dimension, damage balance, is computed from the physical/magical share instead (below). A hero's raw contribution is:
 
 ```text
 raw = Σ (trait.strength × dimension.weight[trait])
@@ -203,7 +203,7 @@ It is small by design. A hero can win the meta and still be a bad contextual pic
 
 ### 3.7 Anti-synergy penalty
 
-The engine computes findings for the current allies and for allies + candidate, then charges only **new** findings:
+The engine computes findings for the current allies and for allies + candidate, then charges only the **severity increase** per finding label (a label the allies already carry at medium that escalates to high still penalizes the escalation):
 
 | Severity | Penalty |
 |---|---:|
@@ -211,13 +211,13 @@ The engine computes findings for the current allies and for allies + candidate, 
 | Medium | 3 |
 | Low | 1.5 |
 
-An additional 1 point is added if the finding count increases at all. The total is clamped to 12. Findings include curated friction pairs, greedy timing overlap, single-target concentration, missing reliable disable, missing engage, missing save, missing frontline, missing wave clear, duplicate positions and unassigned positions. Each finding includes a compensation note; a problematic combination is not declared objectively bad.
+Each escalated/new label charges `penalty(new) − penalty(previous)`. An additional 1 point is added if any label escalated at all. The total is clamped to 12. Findings include curated friction pairs, greedy timing overlap, single-target concentration, missing reliable disable, missing engage, missing save, missing frontline, missing wave clear, duplicate positions and unassigned positions. Each finding includes a compensation note; a problematic combination is not declared objectively bad.
 
 ### 3.8 Rank and patch handling
 
 - A non-default rank selection adds a 1.2 penalty and a reason stating that the shipped sample is all-ranks. It also downgrades confidence.
-- A patch different from the dataset patch adds a 2-point penalty and a reason that patch-sensitive mechanics are unverified. It also downgrades confidence.
-- The selectors do not filter the data. Pretending otherwise would be false precision.
+- An analysis-context patch different from the verified game patch (`DATASET.gamePatch`) adds a 2-point penalty and a reason that patch-sensitive mechanics are unverified. It also downgrades confidence. There is no patch selector in the UI — the context normally always carries the verified game version, and the rolling-statistics caveat is shown permanently instead of behind a toggle.
+- The bracket selector does not filter the data. Pretending otherwise would be false precision.
 
 ---
 
@@ -231,13 +231,16 @@ Bans are a separate projection, not the inverse of Draft Fit:
 
 ```text
 banScore = 50
-         + Σ candidate-vs-our-hero matchup edges   // ±8 each, confidence weighted
-         + Σ mechanical edges against our heroes  // ability threat
-         + Σ candidate synergy with their heroes  // ×0.7
-         + meta term                              // ±4
+         + Σ clamp(delta × 100 × 1.2 × confidenceWeight, −8, +8)  // per our hero
+         + Σ mechanical edges against our heroes                  // ability threat
+         + Σ top-2 candidate synergies with their heroes × 0.7
+         + Σ completed-combo credit clamp(edge × 0.7, 0, 5)       // combos the
+           // candidate would complete for their team count in full
+         + meta term clamp(delta × 100 × 0.8, −2, +4)             // asymmetric:
+           // a strong meta hero is a better ban than a weak one is a safe pass
 ```
 
-It is clamped to 1–99. Reasons name the threatened hero and the evidence. Ban confidence is capped at `limited` (or downgraded further for bracket selection), because a ban is a counterfactual: the engine is estimating what the candidate could do, not observing it. Pick-rate and contest probability are not modelled, so a "best ban" is not claimed to be the ban the opponent would actually make.
+It is clamped to 1–99. Reasons name the threatened hero and the evidence. Ban confidence is derived from the favourable statistical backing the same way as pick confidence (≥3 samples ≥30 games with a maximum ≥200 → `strong`; ≥1 sample ≥30 with a maximum ≥80 → `moderate`; any other reason → `limited`; no reasons → `insufficient`), then downgraded for bracket/context-patch mismatch. It is not capped at `limited`, but a ban remains a counterfactual: the engine estimates what the candidate could do, not what it observed. Pick-rate and contest probability are not modelled, so a "best ban" is not claimed to be the ban the opponent would actually make.
 
 ## 6. Draft Advantage
 
@@ -246,19 +249,24 @@ Draft Advantage is a comparative heuristic for the board bar:
 ```text
 compositionAvg = average of initiation, disable, save, teamfight,
                  waveClear, frontline, sustain, scaling
+compositionScore = compositionAvg                       // full 5-hero side
+                 = clamp(50 + (compositionAvg − 50) × (heroes/5)^0.55, 0, 100)
+                                                        // partial side: interpolated
+                                                        // around the neutral 50
 
-matchupPoints  = Σ (sample delta × 100 × confidenceWeight)
-               + Σ (mechanical edge × 0.5)
-matchupIndex   = clamp(50 + (matchupPoints / max(1, sampleCount)) × 0.8, 0, 100)
-                 // if there are no samples, 50 + matchupPoints × 0.15 instead
+statPoints       = Σ over compared pairs (sample delta × 100 × confidenceWeight)
+mechanicalPoints = Σ over compared pairs (mechanical edge × 0.5)
+pairCount        = heroes × enemies                     // ALL compared pairs
+matchupIndex     = clamp(50 + ((statPoints + mechanicalPoints) / pairCount) × 0.8, 0, 100)
+                   // 50 when pairCount is 0
 
-synergyIndex   = clamp(50 + avg(pair synergy edges) × 1.8, 0, 100)
-sideIndex      = compositionAvg × 0.45 + matchupIndex × 0.35 + synergyIndex × 0.20
+synergyIndex   = clamp(50 + (Σ pair synergy edges / ally pair count) × 1.8, 0, 100)
+sideIndex      = compositionScore × 0.45 + matchupIndex × 0.35 + synergyIndex × 0.20
 ```
 
-The mechanical terms are included in the numerator and are therefore also divided by the sample count when samples exist; this is a weighted average of the available evidence, not a separate additive term.
+Statistical and mechanical points share one denominator — the number of compared pairs, not the number of pairs that happened to have a sample. Dividing mechanical points by only the sampled-pair count would inflate sparse-stat matchups by `pairs / sampledPairs`; averaging over all compared pairs keeps the index a per-pair average of the available evidence.
 
-An empty side is 50. A difference under 3 is labelled "Even draft"; otherwise the leader is named. The bar normalises the two indices to a 100% share for display, but the underlying values are 0–100 and are not probabilities. The note under the bar states this explicitly.
+An empty side is 50, and a partial side facing an empty opponent is floored at 50 so coverage alone never scores it below the empty side. A difference under 3 is labelled "Even draft"; otherwise the leader is named. The bar normalises the two indices to a 100% share for display, but the underlying values are 0–100 and are not probabilities. The note under the bar states this explicitly.
 
 **No Draft Win Probability is implemented.** A logistic squash of pairwise advantages was considered and rejected: it would be a heuristic dressed as a probability, and no holdout calibration, patch-aware training set or calibration curve is available. The product uses **Draft Fit** and **Draft Advantage** instead.
 
@@ -288,7 +296,7 @@ An empty side is 50. A difference under 3 is labelled "Even draft"; otherwise th
 - **Editorial profiles.** Capability strengths and hero positions are hand-authored. They can be wrong for unusual builds or a new patch.
 - **Draft order effects.** Draft Advantage ignores who had first pick and the information advantage of last pick beyond the picks themselves.
 - **Player skill.** No player, hero-pool or execution model is used. The tool cannot know whether you can play the recommended hero.
-- **Mechanics after patches.** Curated notes are reviewed for game version **7.42a** (2026-11-25), not automatically re-derived. The UI warns when a different patch is selected. The matchup sample is a rolling 7.42-era aggregate and is never relabelled as 7.42a-only.
+- **Mechanics after patches.** Curated notes are reviewed for game version **7.42a** (reviewed 2026-11-25, re-verified 2026-12-10), not automatically re-derived. There is no patch selector; the verified version and the rolling-statistics caveat are shown permanently. The matchup sample is a rolling multi-patch aggregate and is never relabelled as 7.42a-only.
 - **Ban counterfactuals.** Ban scores are not validated against actual ban outcomes or opponent preferences.
 
 These limitations are product constraints, not disclaimers to hide. The interface repeats the important ones next to the numbers they affect.

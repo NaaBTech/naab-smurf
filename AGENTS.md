@@ -7,7 +7,7 @@ Read `docs/HANDOVER.md` before changing anything. It is the authoritative descri
 - Brand is **NaaB Smurf** / **NaaB Smurf Draft Lab**. Never reduce it to "SMURF".
 - Keep the hero as an **ember-formed Dota 2 emblem** — `HeroScene.tsx` (Canvas 2D renderer), `emberField.ts` (headless physics), `dotaLogo.ts` (vector geometry). The N crest is the header/footer/favicon mark, not the hero.
 - The product is **static**: no backend, database, Docker, VPS, Node server or runtime API. Deployment is the contents of a build under `/draft/` on Apache shared hosting.
-- Two builds exist and they are not interchangeable: `npm run build` (base `/`, routes `/` and `/lab`) and `npm run build:draft` (base `/draft/`, routes `/draft/` and `/draft/lab`). `vite.config.ts` reads `VITE_BASE`; the router derives its base from `import.meta.env.BASE_URL`. Never reintroduce relative asset paths (`base: './'`) — a refresh on `/draft/lab` would resolve assets one level too deep.
+- Two builds exist and they are not interchangeable: `npm run build` (base `/`, routes `/`, `/lab`, `/meta`, `/blitz`) and `npm run build:draft` (base `/draft/`, routes `/draft/`, `/draft/lab`, `/draft/meta`, `/draft/blitz`). `vite.config.ts` reads `VITE_BASE`; the router derives its base from `import.meta.env.BASE_URL`. Never reintroduce relative asset paths (`base: './'`) — a refresh on `/draft/lab` would resolve assets one level too deep.
 - Routing is **history-based**, so deep links need the shipped `public/.htaccess` fallback (scoped to `/draft/`, never copied to the WordPress root). Legacy `#/lab` links must keep redirecting with their `?d=` payload.
 - Brand copy, social URLs, the NaaB Tech URL and navigation (header **and** footer, via `SITE.headerNav` / `SITE.footerNav`) live only in `src/config/site.ts`. Never invent a social destination: an unset `url` must stay a disabled "Soon" control.
 - `index.html` references the favicon, `og:image` and `twitter:image` through `%BASE_URL%`, never `./…`, so both deployment bases resolve them from every route (including `/draft/lab`). Absolute social URLs, `og:url` and the canonical link come from `VITE_SITE_URL` at build time; do not hardcode a domain.
@@ -29,11 +29,14 @@ npm run lint
 npm test
 npm run build       # → dist/ with base /
 npm run build:draft # → dist/ with base /draft/ (shared hosting)
+npm run test:browser # browser sweep against the /draft/ dist
+npm run data:check   # lightweight OpenDota change check (network)
+npm run check:docs   # docs/dataset consistency guard (--write to refresh anchored values)
 ```
 
 ## Data
 
-Generated JSON in `src/data/generated/` is committed so tests and builds work offline. Regenerate only through `npm run data:update` and keep `scripts/build-dataset.mjs` metadata (dataset ID, statistical patch, game patch, dates) consistent with the docs and `src/data/mechanics.test.ts`.
+Generated JSON in `src/data/generated/` is committed so tests and builds work offline. Regenerate only through `npm run data:update` (it always refreshes the cache; a patch-label change without `--refresh` fails rather than relabelling old statistics) and keep `scripts/build-dataset.mjs` metadata (dataset ID, statistical patch, game patch, dates) consistent with the docs and `src/data/mechanics.test.ts`. After a data refresh run `node scripts/check-docs.mjs --write` so the anchored doc values follow the dataset.
 
 ## Verification standard
 

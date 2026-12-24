@@ -68,7 +68,7 @@ export function BlitzPage({
   onOpenLab: (seed?: LabSeed) => void;
   onOpenMeta: () => void;
   onOpenBlitz: () => void;
-  onOpenData: () => void;
+  onOpenData: (event?: { currentTarget: HTMLElement }) => void;
 }) {
   const [phase, setPhase] = useState<Phase>('setup');
   const [mode, setMode] = useState<BlitzMode>('mixed');
@@ -92,6 +92,7 @@ export function BlitzPage({
   const feedbackRef = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLHeadingElement>(null);
   const summaryRef = useRef<HTMLHeadingElement>(null);
+  const setupRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     timeLeftRef.current = timeLeft;
@@ -122,8 +123,10 @@ export function BlitzPage({
       const correctCount = entries.filter((item) => item.correct).length;
       const accuracy = entries.length > 0 ? Math.round((correctCount / entries.length) * 100) : 0;
       const previousBest = readBlitzBest().bestScore;
-      const updated = recordBlitzRun(finalScore, finalMaxStreak, accuracy);
-      setBest(updated);
+      // Start -> Finish with no answers is not a run; don't record it.
+      if (entries.length > 0) {
+        setBest(recordBlitzRun(finalScore, finalMaxStreak, accuracy));
+      }
       setNewBest(finalScore > 0 && finalScore > previousBest);
       setPhase('summary');
     },
@@ -148,6 +151,14 @@ export function BlitzPage({
   const handleAnswer = useCallback(
     (option: Hero) => {
       if (phase !== 'playing' || !question || chosenId !== null) return;
+      // Answering after the wall-clock deadline (before the countdown tick
+      // lands) must not score or revive the clock with the correct bonus.
+      if (deadlineRef.current !== null && Date.now() >= deadlineRef.current) {
+        deadlineRef.current = null;
+        setTimeLeft(0);
+        finishRun(score, maxStreak, history);
+        return;
+      }
       const correct = option.id === question.answer.id;
       const nextStreak = correct ? streak + 1 : 0;
       const nextMaxStreak = Math.max(maxStreak, nextStreak);
@@ -179,7 +190,7 @@ export function BlitzPage({
       const updatedHistory = [...history, entry];
       setHistory(updatedHistory);
     },
-    [phase, question, chosenId, streak, maxStreak, score, timeLeft, history],
+    [phase, question, chosenId, streak, maxStreak, score, timeLeft, history, finishRun],
   );
 
   const advanceQuestion = useCallback(() => {
@@ -275,7 +286,7 @@ export function BlitzPage({
               <span className="eyebrow__line" />
               Time-Attack Draft Trainer
             </p>
-            <h1>Draft Blitz</h1>
+            <h1 ref={setupRef} tabIndex={-1}>Draft Blitz</h1>
             <p className="subpage-intro__lead">
               Spot the right counter or combo partner under the clock. Every right call adds{' '}
               <strong>+{BLITZ_CORRECT_BONUS_SEC}s</strong> and builds your streak multiplier; every miss costs{' '}
@@ -321,7 +332,7 @@ export function BlitzPage({
                 </div>
               </div>
 
-              <div className="blitz-bests" aria-label="Personal bests on this device">
+              <div className="blitz-bests" role="group" aria-label="Personal bests on this device">
                 <div>
                   <span>Best Score</span>
                   <strong>{best.bestScore.toLocaleString('en-US')}</strong>
@@ -553,7 +564,15 @@ export function BlitzPage({
                 Play Again
                 <Icon name="reset" size={16} />
               </button>
-              <button type="button" className="btn btn--secondary btn--lg" onClick={() => setPhase('setup')}>
+              <button
+                type="button"
+                className="btn btn--secondary btn--lg"
+                onClick={() => {
+                  setPhase('setup');
+                  // This button unmounts with the summary; land on the setup heading.
+                  window.requestAnimationFrame(() => setupRef.current?.focus({ preventScroll: true }));
+                }}
+              >
                 Change Mode
               </button>
             </div>

@@ -18,6 +18,7 @@ export function Modal({
   children,
   size = 'default',
   eyebrow,
+  restoreFocusTo = null,
 }: {
   title: string;
   subtitle?: string;
@@ -25,6 +26,8 @@ export function Modal({
   children: ReactNode;
   size?: 'default' | 'wide';
   eyebrow?: string;
+  /** Trigger captured at click time (lazy dialogs mount after focus may move). */
+  restoreFocusTo?: HTMLElement | null;
 }) {
   const titleId = useId();
   const subtitleId = useId();
@@ -41,7 +44,10 @@ export function Modal({
     modalDepth += 1;
     if (modalDepth === 1) rootBodyOverflow = document.body.style.overflow;
 
-    const previous = document.activeElement as HTMLElement | null;
+    const previous =
+      restoreFocusTo && restoreFocusTo.isConnected
+        ? restoreFocusTo
+        : (document.activeElement as HTMLElement | null);
     document.body.style.overflow = 'hidden';
 
     // Inert every sibling of the portal backdrop so neither keyboard nor
@@ -117,7 +123,20 @@ export function Modal({
           rootBodyOverflow = null;
         }
       }
-      if (previous?.isConnected) previous.focus();
+      if (previous?.isConnected) {
+        previous.focus();
+      } else {
+        // Trigger unmounted with the dialog (e.g. Back/Forward changed the
+        // route): land on the destination <main> once it mounts.
+        window.requestAnimationFrame(() => {
+          const active = document.activeElement;
+          if (!active || active === document.body) {
+            document
+              .querySelector<HTMLElement>('main#main, main[tabindex="-1"]')
+              ?.focus({ preventScroll: true });
+          }
+        });
+      }
     };
   }, []);
 

@@ -189,6 +189,9 @@ export function HeroScene() {
     } catch {
       ctx = null;
     }
+    // No 2d context (blocked canvas): bail to the static frame instead of
+    // running the animation loop and pointer handlers for nothing.
+    const animate = env.animate && ctx !== null;
     let dpr = 1;
     let culled = false;
 
@@ -338,7 +341,7 @@ export function HeroScene() {
       updateShock();
       if (scene.dataset.energy !== field.current) scene.dataset.energy = field.current;
 
-      if (env.animate && !culled) {
+      if (animate && !culled) {
         frames += 1;
         windowFrames += 1;
         if (elapsed > 26) {
@@ -385,6 +388,9 @@ export function HeroScene() {
     };
 
     const clearPointer = () => field.setPointer(CENTER_X, CENTER_Y, false);
+    const clearPointerIfNotMouse = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse') clearPointer();
+    };
 
     // `burst()` owns the cooldown, so a rapid second click is simply ignored.
     const onPointerDown = (event: PointerEvent) => {
@@ -396,11 +402,16 @@ export function HeroScene() {
       }
     };
 
-    if (env.animate) {
+    if (animate) {
       if (env.interactive) {
         scene.addEventListener('pointermove', setPointer, { passive: true });
         scene.addEventListener('pointerleave', clearPointer, { passive: true });
         scene.addEventListener('pointerdown', onPointerDown, { passive: true });
+        // A non-mouse press released (touch/pen) or cancelled outside the scene
+        // must not leave the reticle and turbulence stuck on; desktop mouse
+        // stays active until pointerleave so clicking to scatter keeps hover.
+        scene.addEventListener('pointerup', clearPointerIfNotMouse, { passive: true });
+        scene.addEventListener('pointercancel', clearPointer, { passive: true });
       }
       raf = window.requestAnimationFrame(frame);
     } else {
@@ -415,7 +426,7 @@ export function HeroScene() {
     // repaint immediately when the loop is paused.
     const onWindowResize = () => {
       resize();
-      if (!env.animate) draw();
+      if (!animate) draw();
     };
     window.addEventListener('resize', onWindowResize);
 
@@ -423,7 +434,7 @@ export function HeroScene() {
     if (typeof ResizeObserver === 'function') {
       observer = new ResizeObserver(() => {
         resize();
-        if (!env.animate) draw();
+        if (!animate) draw();
       });
       observer.observe(canvas);
     }
@@ -432,7 +443,7 @@ export function HeroScene() {
       if (document.hidden) {
         running = false;
         window.cancelAnimationFrame(raf);
-      } else if (env.animate && inView && !running) {
+      } else if (animate && inView && !running) {
         running = true;
         last = 0;
         raf = window.requestAnimationFrame(frame);
@@ -465,7 +476,7 @@ export function HeroScene() {
           if (!inView) {
             running = false;
             window.cancelAnimationFrame(raf);
-          } else if (env.animate && !document.hidden && !reduceQuery.matches && !running) {
+          } else if (animate && !document.hidden && !reduceQuery.matches && !running) {
             running = true;
             last = 0;
             raf = window.requestAnimationFrame(frame);
@@ -484,6 +495,8 @@ export function HeroScene() {
       scene.removeEventListener('pointermove', setPointer);
       scene.removeEventListener('pointerleave', clearPointer);
       scene.removeEventListener('pointerdown', onPointerDown);
+      scene.removeEventListener('pointerup', clearPointerIfNotMouse);
+      scene.removeEventListener('pointercancel', clearPointer);
       document.removeEventListener('visibilitychange', onVisibility);
       reduceQuery.removeEventListener('change', onReduceChange);
       viewObserver?.disconnect();

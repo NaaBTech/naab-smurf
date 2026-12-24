@@ -9,7 +9,7 @@
 
 DirectoryIndex index.html
 AddDefaultCharset UTF-8
-Options -Indexes
+Options -Indexes -ExecCGI -Includes
 
 <IfModule mod_negotiation.c>
   # Content negotiation can rewrite extensionless paths like /lab before mod_rewrite sees them.
@@ -29,6 +29,11 @@ Options -Indexes
 <FilesMatch "^\.ht">
   Require all denied
 </FilesMatch>
+# A stray-uploaded executable/config file must never run or be served from
+# this static directory, even though real files otherwise win below.
+<FilesMatch "\.(php\d?|phtml|phar|cgi|pl|py|rb|sh|sql|ini|conf|config|ya?ml|toml|lock|md|key|pem|crt|p12|pfx|db|sqlite|dump|orig|save|zip|tar|gz|7z|rar)$">
+  Require all denied
+</FilesMatch>
 <IfModule mod_alias.c>
   RedirectMatch 404 /\.git
   RedirectMatch 404 /\.env(\.|$)
@@ -41,8 +46,19 @@ Options -Indexes
   RewriteBase /draft/
 
   # Refuse non-read HTTP methods on a purely static site.
+  # NOTE: TRACE cannot be disabled from .htaccess — Apache's core answers it
+  # before these rules can refuse it. The host/virtual-host configuration
+  # must set `TraceEnable Off`; this file cannot do it.
   RewriteCond %{REQUEST_METHOD} !^(GET|HEAD|OPTIONS)$ [NC]
   RewriteRule ^ - [F]
+
+  # Block every dotfile/dot-directory segment (.env, .git/config, .hidden,
+  # nested copies) before real files win below — a stray-uploaded dotfile
+  # must never be served just because it exists on disk. The one exception
+  # is .well-known/ (security.txt and friends). .htaccess itself is already
+  # refused with 403 by the FilesMatch above.
+  RewriteCond %{REQUEST_URI} (^|/)\.(?!well-known(/|$)) [NC]
+  RewriteRule ^ - [R=404,L]
 
   # Real files and directories win: /assets/*.js, /heroes/*.png, /favicon.svg, /site.webmanifest.
   RewriteCond %{REQUEST_FILENAME} -f [OR]
@@ -53,8 +69,19 @@ Options -Indexes
   # index.html with HTTP 200 is a soft-404 that nosniff turns into a blank
   # page for a stale hashed chunk. Client routes have no extension, so they
   # are unaffected.
-  RewriteCond %{REQUEST_URI} \.(js|mjs|css|png|jpe?g|svg|gif|ico|woff2?|ttf|json|webmanifest|map|txt|xml)$ [NC,OR]
-  RewriteCond %{REQUEST_URI} /assets/ [NC]
+  # Any dot in the last path segment means file-like, whatever the
+  # extension: an allowlist of extensions would soft-404 the next unknown
+  # one (.bak, .wasm, .bin, ...). No client route has a dot in its last
+  # segment (/lab, /meta, /blitz), and real files — including
+  # .well-known/security.txt — already won above.
+  # Two conditions because neither variable alone is sufficient:
+  # REQUEST_FILENAME is truncated at the first nonexistent path component
+  # (/sub/missing.js in a missing directory looks extensionless), while
+  # REQUEST_URI includes the query string — so its pattern anchors the dot
+  # before any `?`, keeping /lab?x=.png a route and /missing.js?v=1 a 404.
+  RewriteCond %{REQUEST_FILENAME} \.[^/]+$ [OR]
+  RewriteCond %{REQUEST_URI} ^[^?]*(\.|%2e)[^/?]+(\?.*)?$ [NC,OR]
+  RewriteCond %{REQUEST_FILENAME} /assets/ [NC]
   RewriteRule ^ - [R=404,L]
 
   # Everything else is a client route (/lab, ?mode=..., ?d=...); hand it to the app shell.
@@ -72,18 +99,39 @@ Options -Indexes
   Header always set Cross-Origin-Resource-Policy "same-origin"
   # Inline style ATTRIBUTES (React style props) need style-src-attr; inline
   # style ELEMENTS are never emitted by the production build.
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; style-src-elem 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self';"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; style-src-elem 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self';"
+  # NOTE: HSTS is host-wide policy even when set from /draft/; it applies to
+  # the whole domain (including WordPress). Keep only while the whole host
+  # is HTTPS-ready.
   Header always set Strict-Transport-Security "max-age=31536000" env=HTTPS
   Header always unset X-Powered-By
 
-  # The HTML shell must revalidate immediately so new deployments take effect at once.
+  # The HTML shell must revalidate immediately so new deployments take
+  # effect at once; `private` keeps shared caches from storing it at all.
   <FilesMatch "index\.html$">
-    Header always set Cache-Control "no-cache, must-revalidate"
+    Header always set Cache-Control "private, no-cache, must-revalidate" "expr=%{REQUEST_STATUS} != 404"
   </FilesMatch>
   # Unhashed manifests/metadata propagate quickly.
   <FilesMatch "\.(webmanifest|txt|xml)$">
-    Header always set Cache-Control "public, max-age=3600, must-revalidate"
+    Header always set Cache-Control "public, max-age=3600, must-revalidate" "expr=%{REQUEST_STATUS} != 404"
   </FilesMatch>
+  # Vite-hashed bundles are immutable. This is their only cache mechanism:
+  # mod_expires below deliberately has no JS/CSS/woff2 rule, so unhashed
+  # files revalidate instead of inheriting a long cache.
+  <FilesMatch "-[A-Za-z0-9_-]{8,}\.(js|css|woff2)$">
+    Header always set Cache-Control "public, max-age=31536000, immutable" "expr=%{REQUEST_STATUS} != 404"
+  </FilesMatch>
+  # favicon.svg is covered by the mod_expires image/svg+xml rule below;
+  # only the .ico needs a header here, so no response ever gets two
+  # Cache-Control headers from two mechanisms.
+  <FilesMatch "^favicon\.ico$">
+    Header always set Cache-Control "public, max-age=604800, must-revalidate" "expr=%{REQUEST_STATUS} != 404"
+  </FilesMatch>
+  # Error responses must never be cached: a cached 404 for a hashed chunk
+  # or route would outlive the deploy that fixes it. The filename-based
+  # rules above are each guarded with REQUEST_STATUS != 404 because
+  # FilesMatch header directives apply after this directory-level rule.
+  Header always set Cache-Control "no-store" "expr=%{REQUEST_STATUS} == 404"
 </IfModule>
 
 # Compression: brotli where available, gzip otherwise — never both for the
@@ -91,21 +139,21 @@ Options -Indexes
 <IfModule mod_brotli.c>
   AddOutputFilterByType BROTLI_COMPRESS text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml
 </IfModule>
-<IfModule !mod_brotli.c>
-  <IfModule mod_deflate.c>
-    AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml
-  </IfModule>
+<IfModule mod_deflate.c>
+  # Always registered (not only when brotli is absent): a gzip-only client
+  # must still get compression on a brotli-capable server. Each filter
+  # passes through when the response is already content-encoded.
+  AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml
 </IfModule>
 
-# Cache hashed bundles aggressively and unhashed hero/brand assets moderately.
-# HTML and the webmanifest are governed by the mod_headers Cache-Control rules
-# above (single mechanism, no duplicate headers).
+# Unhashed hero/brand images cache moderately. Everything else is governed
+# solely by the mod_headers Cache-Control rules above — hashed JS/CSS/woff2
+# bundles (immutable), the HTML shell, manifest/txt/xml and favicon.ico —
+# so no response carries duplicate Cache-Control headers from both
+# mechanisms. JS/CSS/woff2 deliberately have no ExpiresByType here: an
+# unhashed one must revalidate, not inherit a day/year-long cache.
 <IfModule mod_expires.c>
   ExpiresActive On
-  ExpiresByType font/woff2 "access plus 1 year"
-  ExpiresByType text/css "access plus 1 year"
-  ExpiresByType text/javascript "access plus 1 year"
-  ExpiresByType application/javascript "access plus 1 year"
   ExpiresByType image/png "access plus 1 week"
   ExpiresByType image/svg+xml "access plus 1 week"
 </IfModule>

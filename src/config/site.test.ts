@@ -41,6 +41,7 @@ describe('site configuration', () => {
 
   it('ships valid PWA manifest, base-aware index references, and hardened Apache routing', () => {
     const manifest = JSON.parse(readFileSync(resolve('public/site.webmanifest'), 'utf8')) as {
+      id: string;
       name: string;
       short_name: string;
       display: string;
@@ -48,7 +49,8 @@ describe('site configuration', () => {
       scope: string;
       icons: Array<{ src: string }>;
     };
-    expect(manifest.name).toContain('NaaB Smurf');
+    expect(manifest.id).toBe('./');
+    expect(manifest.name).toContain(SITE.brand);
     expect(manifest.display).toBe('standalone');
     expect(manifest.start_url).toBe('./');
     expect(manifest.scope).toBe('./');
@@ -69,6 +71,65 @@ describe('site configuration', () => {
     expect(htaccess).toContain('Cross-Origin-Resource-Policy');
     expect(htaccess).toContain('RedirectMatch 404 (\\.(bak|swp|log)|~)$');
     expect(htaccess).not.toContain('([a-z0-9]{4000,})');
+
+    // Brand/tagline copy in the static shell must track site.ts, the single
+    // source of truth, instead of drifting as hand-copied strings.
+    const title = /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? '';
+    expect(title).toContain(SITE.brand);
+    const ogTitle = /<meta property="og:title" content="([^"]*)"/.exec(html)?.[1] ?? '';
+    expect(ogTitle).toContain(SITE.brand);
+    const description =
+      /<meta\s+name="description"\s+content="([^"]*)"/.exec(html)?.[1] ?? '';
+    expect(description).toContain(SITE.tagline);
+    // The .ico is a single embedded PNG; claiming 192x192 sizes for it is
+    // wrong, so the link must declare sizes="any".
+    expect(html).toContain('href="%BASE_URL%favicon.ico" sizes="any"');
+
+    // Generic dotfile block (with only the .well-known exception) must run
+    // before the real-file passthrough, or a stray-uploaded dotfile that
+    // exists on disk would be served.
+    const dotfileRule = 'RewriteCond %{REQUEST_URI} (^|/)\\.(?!well-known(/|$)) [NC]';
+    expect(htaccess).toContain(dotfileRule);
+    expect(htaccess.indexOf(dotfileRule)).toBeLessThan(
+      htaccess.indexOf('RewriteCond %{REQUEST_FILENAME} -f'),
+    );
+    // Missing file-like requests 404 for any extension, not an allowlist.
+    expect(htaccess).toContain('RewriteCond %{REQUEST_FILENAME} \\.[^/]+$');
+    // REQUEST_FILENAME truncates at nonexistent directories, so a
+    // query-safe REQUEST_URI condition covers nested missing files too.
+    expect(htaccess).toContain('RewriteCond %{REQUEST_URI} ^[^?]*(\\.|%2e)[^/?]+(\\?.*)?$ [NC,OR]');
+    // Sensitive stray uploads (keys, archives, databases) are denied too.
+    expect(htaccess).toContain('key|pem|crt|p12|pfx|db|sqlite|dump|orig|save|zip|tar|gz|7z|rar');
+    // Shell revalidates privately; 404s are never stored.
+    expect(htaccess).toContain('Cache-Control "private, no-cache, must-revalidate"');
+    expect(htaccess).toContain('Cache-Control "no-store" "expr=%{REQUEST_STATUS} == 404"');
+    // Single cache mechanism per type: hashed JS/CSS/woff2 are covered by
+    // the immutable FilesMatch header, so mod_expires must not also emit a
+    // Cache-Control for them (duplicate headers). Images keep expires.
+    expect(htaccess).not.toMatch(/ExpiresByType\s+(font\/woff2|text\/css|text\/javascript|application\/javascript)/);
+    expect(htaccess).toContain('ExpiresByType image/png');
+    expect(htaccess).toContain('ExpiresByType image/svg+xml');
+    // favicon.svg's only cache rule is the svg expires line above.
+    expect(htaccess).toContain('<FilesMatch "^favicon\\.ico$">');
+    expect(htaccess).not.toContain('favicon\\.(ico|svg)');
+  });
+
+  it('keeps the .htaccess header CSP and the build meta CSP identical apart from frame-ancestors', () => {
+    const htaccess = readFileSync(resolve('public/.htaccess'), 'utf8');
+    const headerCsp =
+      /Header always set Content-Security-Policy "([^"]*)"/.exec(htaccess)?.[1] ?? '';
+    expect(headerCsp).not.toBe('');
+
+    // META_CSP in vite.config.ts is a concatenation of string literals;
+    // join them back together to compare against the header copy.
+    const viteConfig = readFileSync(resolve('vite.config.ts'), 'utf8');
+    const metaBlock = /const META_CSP =([\s\S]*?";)\n/.exec(viteConfig)?.[1] ?? '';
+    const metaCsp = [...metaBlock.matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('');
+    expect(metaCsp).not.toBe('');
+    // frame-ancestors is ignored in meta tags, so it exists only in the
+    // header; every other directive must match exactly, in order.
+    expect(headerCsp).toBe(`${metaCsp}; frame-ancestors 'self';`);
+    expect(metaCsp).toContain("base-uri 'none'");
   });
 
   it('keeps the index.html JSON-LD author/socials in sync with SITE and ships favicon.ico', () => {

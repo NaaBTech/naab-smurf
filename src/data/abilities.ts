@@ -16,8 +16,9 @@ export function normalizeAbilityKey(name: string): string {
 }
 
 export function abilityAsset(name: string): AbilityAsset | null {
-  const entry = ABILITIES[normalizeAbilityKey(name)];
-  return entry ?? null;
+  const key = normalizeAbilityKey(name);
+  // hasOwn: 'constructor'/'toString' must not resolve via the prototype chain.
+  return Object.hasOwn(ABILITIES, key) ? ABILITIES[key] : null;
 }
 
 export function abilityIcon(name: string): string | null {

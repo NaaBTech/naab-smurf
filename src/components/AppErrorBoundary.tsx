@@ -8,6 +8,8 @@ interface Props {
   /** Compact fallback (e.g. a failed lazy modal chunk) with a dismiss action. */
   compact?: boolean;
   onClose?: () => void;
+  /** Element focused before the failed view opened; restored on dismiss. */
+  restoreFocusTo?: HTMLElement | null;
 }
 
 interface State {
@@ -66,7 +68,7 @@ export class AppErrorBoundary extends Component<Props, State> {
     if (!this.state.failed) return this.props.children;
     if (this.props.compact) {
       return (
-        <div className="crash crash--compact" role="alertdialog" aria-labelledby="crash-compact-title">
+        <div className="crash crash--compact" role="alert" aria-labelledby="crash-compact-title">
           <h2 id="crash-compact-title" ref={this.focusHeading} tabIndex={-1}>
             The data notes failed to load.
           </h2>
@@ -77,6 +79,10 @@ export class AppErrorBoundary extends Component<Props, State> {
               onClick={() => {
                 this.reset();
                 this.props.onClose?.();
+                const target = this.props.restoreFocusTo;
+                if (target?.isConnected) {
+                  window.requestAnimationFrame(() => target.focus({ preventScroll: true }));
+                }
               }}
             >
               Dismiss

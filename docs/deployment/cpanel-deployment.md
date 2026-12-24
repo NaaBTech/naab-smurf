@@ -6,7 +6,7 @@ The production artifact is a static `dist/` folder. It needs no Node.js process,
 
 ## 1. Build locally
 
-Requirements: Node.js `^20.19.0 || >=22.12.0` (the Vite 8 floor, also enforced by `engines` in `package.json`) and npm.
+Requirements: Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (enforced by `engines` in `package.json`) and npm.
 
 ```bash
 npm ci
@@ -25,7 +25,7 @@ npm run build:draft                    # --base=/draft/
 VITE_BASE=/draft-lab/ npm run build    # any other subdirectory
 ```
 
-`vite.config.ts` uses `process.env.VITE_BASE || '/'`, and `src/lib/router.ts` derives its base from `import.meta.env.BASE_URL`, so asset URLs and route matching always agree. Asset requests are **absolute** (`/draft/assets/…`), which is deliberate: relative URLs break on a refresh at `/draft/lab`, because the browser would resolve them against `/draft/lab/`.
+`vite.config.ts` reads `VITE_BASE` (default `/`) and `VITE_SITE_URL` through Vite's `loadEnv` merged with the shell environment (shell wins) in its function form, so values in a `.env` file are honoured — a top-level `process.env` read would silently miss them. `src/lib/router.ts` derives its base from `import.meta.env.BASE_URL`, so asset URLs and route matching always agree. Asset requests are **absolute** (`/draft/assets/…`), which is deliberate: relative URLs break on a refresh at `/draft/lab`, because the browser would resolve them against `/draft/lab/`.
 
 The folder name in the build and the folder you upload to must match. A `/draft/` build uploaded to `/draft-lab/` loads neither its assets nor its routes.
 
@@ -34,8 +34,10 @@ Output:
 ```text
 dist/
   index.html
+  .htaccess             (SPA fallback + security/cache headers; upload as-is)
   assets/index-<hash>.js
   assets/index-<hash>.css
+  assets/vendor-react-<hash>.js
   assets/LabShell-<hash>.js/css   (Draft Lab, lazy)
   assets/MetaPage-<hash>.js      (Meta Snapshot, lazy)
   assets/BlitzPage-<hash>.js     (Draft Blitz, lazy)
@@ -46,10 +48,16 @@ dist/
   heroes/icons/*.png
   abilities/*.png
   favicon.svg
+  favicon.ico
+  icon-192.png
+  icon-512.png
   og-cover.png          (1200x630 social preview card)
+  robots.txt
+  site.webmanifest
+  sitemap.xml           (only when built with VITE_SITE_URL)
 ```
 
-`index.html` references `og-cover.png` and `favicon.svg` through `%BASE_URL%`, so the built HTML asks for `/draft/og-cover.png` and `/draft/favicon.svg` from every route (a relative `./og-cover.png` would break on `/draft/lab`). Upload `og-cover.png` beside `index.html`. Those are paths, not full URLs: build with `VITE_SITE_URL=https://your-domain.com` and the two social image tags become absolute, and the build also adds `og:url` and `link rel="canonical"` for that origin. `robots.txt` and `.htaccess` ship in the archive root; upload both. The image itself is a 1200×630 capture of the current landing page, not a mockup.
+`index.html` references `og-cover.png` and `favicon.svg` through `%BASE_URL%`, so the built HTML asks for `/draft/og-cover.png` and `/draft/favicon.svg` from every route (a relative `./og-cover.png` would break on `/draft/lab`). Upload `og-cover.png` beside `index.html`. Those are paths, not full URLs: build with `VITE_SITE_URL=https://your-domain.com` and the two social image tags become absolute, and the build also adds `og:url` and `link rel="canonical"` for that origin. `robots.txt` and `.htaccess` ship in the archive root; upload both. A build made with `VITE_SITE_URL` additionally emits `sitemap.xml` (the four routes under that origin+base) — upload it too and submit its URL to search consoles; without an origin no sitemap is emitted. The image itself is a 1200×630 capture of the current landing page, not a mockup.
 
 There should be no `.map` files in the uploaded build unless you deliberately enable source maps. There are no secrets in `dist/`.
 
@@ -74,7 +82,7 @@ Access the site at the **trailing-slash URL**. At `https://example.com/draft-lab
 2. In cPanel → File Manager, open the target folder (for example `public_html/draft-lab`).
 3. Upload the zip and extract it there.
 4. Delete the zip from the web root.
-5. Confirm `index.html`, `assets/`, `heroes/`, `abilities/`, `favicon.svg`, `favicon.ico`, `icon-192.png`, `icon-512.png`, `og-cover.png`, `robots.txt` and `site.webmanifest` are directly in the target folder. A missing `icon-192.png` shows up as `GET /draft/icon-192.png` 404 (apple-touch-icon), even though the app boots.
+5. Confirm `index.html`, `.htaccess`, `assets/`, `heroes/` (including `heroes/icons/`), `abilities/`, `favicon.svg`, `favicon.ico`, `icon-192.png`, `icon-512.png`, `og-cover.png`, `robots.txt`, `site.webmanifest` — and `sitemap.xml` when the build emitted one — are directly in the target folder. A missing `icon-192.png` shows up as `GET /draft/icon-192.png` 404 (apple-touch-icon), even though the app boots.
 
 ### FTP/SFTP
 
@@ -139,7 +147,7 @@ After upload, in a private/incognito window:
 - [ ] Test at mobile width (board / heroes / analysis tabs).
 - [ ] With OS reduced-motion enabled, the hero is static and CTAs remain usable.
 - [ ] Check the Network tab: HTML is `text/html`, CSS `text/css`, JS `application/javascript` (or `text/javascript`), fonts `font/woff2`, images `image/png`.
-- [ ] Check the footer/data dialog show game version **7.42a**, dataset `naab-2026.12.10`, statistical patch **7.42 rolling**, the 2026-12-10 retrieval date and the non-affiliation notice.
+- [ ] Check the footer/data dialog show game version **7.42a**, dataset `naab-2026.12.17`, statistical patch **7.42 rolling**, the 2026-12-17 retrieval date and the non-affiliation notice.
 - [ ] Confirm the data dialog states that OpenDota matchups are rolling and not patch-isolated; there should be no claim of a 7.42a-only win rate.
 
 Screenshots or a live check should be recorded; a successful upload alone is not proof that all assets resolve.

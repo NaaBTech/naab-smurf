@@ -176,3 +176,35 @@ describe('BlitzPage', () => {
     );
   });
 });
+
+describe('BlitzPage deadline guard', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  it('finishes without scoring when an answer lands after the deadline', () => {
+    vi.useFakeTimers();
+    render(
+      <BlitzPage
+        onHome={vi.fn()}
+        onOpenLab={vi.fn()}
+        onOpenMeta={vi.fn()}
+        onOpenBlitz={vi.fn()}
+        onOpenData={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '30s' }));
+    fireEvent.click(screen.getByRole('button', { name: /Start Draft Blitz/i }));
+    expect(screen.getByText('30s')).toBeInTheDocument();
+    // Jump the wall clock past the deadline without firing the countdown
+    // interval, then answer: no points, no +4s revival, run is over.
+    vi.setSystemTime(Date.now() + 31_000);
+    const buttons = within(screen.getByRole('group', { name: /Candidate heroes/i })).getAllByRole('button');
+    fireEvent.click(buttons[0]);
+    expect(screen.getByRole('region', { name: /Draft Blitz results/i })).toBeInTheDocument();
+    expect(screen.getByText('0 points')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+});

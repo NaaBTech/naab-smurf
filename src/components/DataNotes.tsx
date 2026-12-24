@@ -3,13 +3,20 @@ import { formatDate } from '../lib/format';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
 
-export function DataNotes({ onClose }: { onClose: () => void }) {
+export function DataNotes({
+  onClose,
+  restoreFocusTo = null,
+}: {
+  onClose: () => void;
+  restoreFocusTo?: HTMLElement | null;
+}) {
   return (
     <Modal
       title="Data, scoring and limits"
       subtitle="Everything the Draft Lab knows, where it came from, and what it refuses to claim."
       onClose={onClose}
       size="wide"
+      restoreFocusTo={restoreFocusTo}
       eyebrow={`Dataset ${DATASET.id} · updated ${formatDate(DATASET.lastUpdated)}`}
     >
       <div className="prose">

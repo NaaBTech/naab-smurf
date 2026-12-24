@@ -206,6 +206,8 @@
 }
 
 .lab-layout {
+  /* Skip-link target clears the sticky header + lab status bar. */
+  scroll-margin-top: calc(60px + var(--lab-status-h, 47px) + 10px);
   display: grid;
   grid-template-columns: 316px minmax(0, 1fr) 432px;
   gap: 12px;
@@ -768,6 +770,11 @@
 }
 .cm-timer {
   margin-left: auto;
+}
+.cm-timer.is-expired .status-chip--button.is-expired {
+  border-color: rgba(226, 57, 76, 0.65);
+  color: #ff8a94;
+  background: rgba(226, 57, 76, 0.14);
 }
 
 .team-stack {
@@ -2462,6 +2469,9 @@
     display: block;
     max-width: 860px;
     padding: 9px 11px 14px;
+    /* Header/status are static in the single-column layout, so the desktop
+       sticky offset would leave a large gap under the skip-link target. */
+    scroll-margin-top: 12px;
   }
   .lab-col {
     display: none;
