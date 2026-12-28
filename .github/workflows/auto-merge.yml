@@ -35,8 +35,15 @@ jobs:
       contents: write
       pull-requests: write
       checks: read
-    uses: NaaBTech/.github/.github/workflows/reusable-auto-merge.yml@8e17d76864da17c8aab885d95f6cd80323c03a1e  # main
+    uses: NaaBTech/.github/.github/workflows/reusable-auto-merge.yml@dbc9c068488c50079d8dc0efec554217cfbad2c3  # main
     with:
       allowed-automation-branch: 'automated/data-update'
+      required-checks: >-
+        Lint, Test, and Build (Node 22.22.2),
+        Lint, Test, and Build (Node 24),
+        markdown / Lint Markdown files,
+        secrets / Gitleaks scan,
+        vulnerabilities / Trivy scan,
+        workflow_lint / Lint GitHub Actions workflows
     secrets:
       AUTO_MERGE_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN }}
