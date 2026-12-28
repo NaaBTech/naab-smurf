@@ -78,7 +78,7 @@ jobs:
           php -S 127.0.0.1:8199 -t dist scripts/php-router.php > .tmp/php-smoke.log 2>&1 &
           PHP_PID=$!
           trap 'kill "$PHP_PID" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 50); do
+          for _ in $(seq 1 50); do
             curl -sf http://127.0.0.1:8199/draft/ > /dev/null && break
             sleep 0.2
           done
