@@ -11,7 +11,7 @@
  * The downloaded raw material is cached in data/cache so the pipeline is
  * resumable and the generated dataset can be rebuilt without network access.
  */
-import { mkdir, readFile, writeFile, access, open, rename, readdir, unlink, stat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, access, open, rename, readdir, unlink, stat, lstat } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +46,14 @@ const REFRESH = process.env.REFRESH_CACHE === '1' || process.argv.includes('--re
 await mkdir(CACHE, { recursive: true });
 await mkdir(ICON_DIR, { recursive: true });
 await mkdir(ABILITY_DIR, { recursive: true });
+// A symlinked output directory would redirect downloads/prunes outside the
+// repo (e.g. a planted link in a shared checkout); refuse instead of following.
+for (const dir of [CACHE, HERO_DIR, ICON_DIR, ABILITY_DIR]) {
+  const info = await lstat(dir).catch(() => null);
+  if (info?.isSymbolicLink()) {
+    throw new Error(`Refusing to write through symlinked directory: ${path.relative(ROOT, dir)}`);
+  }
+}
 
 const exists = async (file) => {
   try {
@@ -132,7 +140,7 @@ function safeImageFilename(rawPath) {
 const ALLOWED_HOSTS = new Set(['api.opendota.com', 'cdn.cloudflare.steamstatic.com', 'cdn.akamai.steamstatic.com']);
 function assertAllowedHost(urlString) {
   const url = new URL(urlString);
-  if (url.protocol !== 'https:' || !ALLOWED_HOSTS.has(url.hostname) || url.username || url.password) {
+  if (url.protocol !== 'https:' || !ALLOWED_HOSTS.has(url.hostname) || url.username || url.password || (url.port !== '' && url.port !== '443')) {
     const err = new Error(`Refusing request to unapproved URL: ${urlString}`);
     err.nonRetryable = true;
     throw err;
@@ -306,8 +314,9 @@ async function download(url, destination, fallbackUrl = null) {
     } catch (error) {
       lastError = error;
       // Deterministic failures (unapproved host, wrong content type, not a
-      // PNG) will not heal on retry; 404 still tries the fallback CDN once.
-      if (error.nonRetryable) break;
+      // PNG) will not heal on the SAME target, but the fallback CDN may serve
+      // a good copy, so try each target once before giving up.
+      if (error.nonRetryable && attempt >= targets.length - 1) break;
       if (error.status === 404 && attempt >= targets.length - 1) break;
       if (attempt < 2) await sleep(500 * (attempt + 1));
     }
@@ -335,15 +344,24 @@ async function mapLimit(items, limit, worker) {
 // time; reuse trusts the manifest, not the (touchable) file mtime.
 const MANIFEST_FILE = path.join(CACHE, 'manifest.json');
 let cacheManifest = { files: {} };
+let manifestUsable = false;
 try {
   const parsed = JSON.parse(await readFile(MANIFEST_FILE, 'utf8'));
-  if (parsed && typeof parsed === 'object' && parsed.files && typeof parsed.files === 'object') {
+  if (
+    parsed &&
+    typeof parsed === 'object' &&
+    !Array.isArray(parsed) &&
+    parsed.files &&
+    typeof parsed.files === 'object' &&
+    !Array.isArray(parsed.files)
+  ) {
     cacheManifest = parsed;
+    manifestUsable = true;
   } else {
-    console.warn('  cache manifest.json has an unexpected shape; treating cache as legacy (mtime-based)');
+    console.warn('  cache manifest.json has an unexpected shape; cached files will not be reused');
   }
 } catch {
-  /* no manifest yet: legacy cache, mtime fallback with a warning */
+  /* no manifest yet: cached files will not be reused (fail closed below) */
 }
 async function recordFetch(name) {
   cacheManifest.files[name] = { fetchedAt: new Date().toISOString(), patch: PATCH };
@@ -352,37 +370,41 @@ async function recordFetch(name) {
 
 let oldestSourceAt = null;
 let reusedCache = false;
-let warnedLegacyCache = false;
 async function noteCacheUse(file, name) {
   reusedCache = true;
-  const entry = cacheManifest.files[name];
-  if (entry) {
-    // Relabelling guard: material fetched under another patch label must
-    // never be reused under this one. Fail, do not warn-and-continue.
-    if (entry.patch !== PATCH) {
-      throw new Error(
-        `Cache ${name} was fetched for patch ${entry.patch} but DOTA_PATCH is ${PATCH}; re-run with --refresh instead of relabelling old statistics`,
-      );
-    }
-    const fetchedAt = new Date(entry.fetchedAt);
-    if (!Number.isNaN(fetchedAt.getTime())) {
-      if (!oldestSourceAt || fetchedAt < oldestSourceAt) oldestSourceAt = fetchedAt;
-      return;
-    }
-    console.warn(`  cache manifest entry for ${name} has an invalid fetchedAt; falling back to file mtime`);
-  } else if (!warnedLegacyCache) {
-    warnedLegacyCache = true;
-    console.warn('  NOTE: legacy cache without manifest entries; retrievedAt falls back to file mtimes. Use --refresh for a manifest-stamped pull.');
+  const entry = manifestUsable ? cacheManifest.files[name] : undefined;
+  // Fail closed: without a manifest entry there is no trustworthy fetchedAt
+  // or patch label for this file. The old mtime fallback let a deleted or
+  // corrupted manifest relabel old statistics and launder their freshness.
+  if (!entry || typeof entry !== 'object') {
+    throw new Error(
+      `Cache ${name} has no manifest entry, so its patch label and fetch time cannot be verified; re-run with --refresh (npm run data:fetch -- --refresh) instead of reusing unverifiable cache`,
+    );
   }
-  try {
-    const { mtime } = await stat(file);
-    if (!oldestSourceAt || mtime < oldestSourceAt) oldestSourceAt = mtime;
-  } catch {
-    /* mtime unavailable; retrievedAt falls back to now */
+  // Relabelling guard: material fetched under another patch label must
+  // never be reused under this one. Fail, do not warn-and-continue.
+  if (entry.patch !== PATCH) {
+    throw new Error(
+      `Cache ${name} was fetched for patch ${entry.patch} but DOTA_PATCH is ${PATCH}; re-run with --refresh instead of relabelling old statistics`,
+    );
   }
+  const fetchedAt = new Date(entry.fetchedAt);
+  if (Number.isNaN(fetchedAt.getTime())) {
+    throw new Error(
+      `Cache manifest entry for ${name} has an invalid fetchedAt (${entry.fetchedAt}); re-run with --refresh instead of guessing freshness from file mtime`,
+    );
+  }
+  if (!oldestSourceAt || fetchedAt < oldestSourceAt) oldestSourceAt = fetchedAt;
 }
 
-async function cachedJson(name, url) {
+const isNonEmptyObject = (value) =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0;
+const isHeroStatsShape = (value) =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every((row) => row && typeof row === 'object' && Number.isInteger(row.id) && row.id > 0);
+
+async function cachedJson(name, url, validate = isNonEmptyObject) {
   const file = path.join(CACHE, name);
   if (!REFRESH && (await exists(file))) {
     let parsed;
@@ -391,6 +413,12 @@ async function cachedJson(name, url) {
     } catch {
       console.warn(`  cache ${name} is corrupt; refetching`);
     }
+    if (parsed !== undefined && !validate(parsed)) {
+      // Shape-invalid cache must self-heal by refetching, not poison every
+      // later run (the old code trusted any parseable JSON forever).
+      console.warn(`  cache ${name} has an unexpected shape; refetching`);
+      parsed = undefined;
+    }
     if (parsed !== undefined) {
       console.log(`  cache ${name}`);
       await noteCacheUse(file, name);
@@ -398,6 +426,9 @@ async function cachedJson(name, url) {
     }
   }
   const data = await getJson(url);
+  if (!validate(data)) {
+    throw new Error(`Payload from ${url} has an unexpected shape; refusing to cache it as ${name}`);
+  }
   await writeFileAtomic(file, JSON.stringify(data));
   await recordFetch(name);
   return data;
@@ -417,9 +448,18 @@ const heroes = Object.values(heroConstants)
     return an < bn ? -1 : an > bn ? 1 : 0;
   });
 console.log(`  ${heroes.length} heroes`);
+// Completeness floors BEFORE any download or prune: a degraded roster must
+// fail here, not prune every committed portrait/icon and exit 0 (the build
+// stage floors run too late to protect the image directories).
+if (heroes.length < 100 || heroes.length > 200) {
+  throw new Error(`Implausible hero roster size ${heroes.length} (expected 100..200); refusing to fetch or prune images from a degraded payload`);
+}
 
 console.log('2/5 public meta');
-const heroStats = await cachedJson('hero_stats.json', `${API}/heroStats`);
+const heroStats = await cachedJson('hero_stats.json', `${API}/heroStats`, isHeroStatsShape);
+if (heroStats.length < 100) {
+  throw new Error(`Only ${heroStats.length} heroStats rows; refusing to continue with a degraded payload`);
+}
 
 console.log('3/5 pairwise matchups (rate limited, resumable)');
 let fetched = 0;
@@ -434,21 +474,34 @@ for (const hero of heroes) {
   }
   seenHeroIds.add(hero.id);
   const cacheFile = path.join(CACHE, `matchups_${hero.id}.json`);
+  const rowsShapeOk = (value) =>
+    Array.isArray(value) &&
+    value.every(
+      (row) =>
+        row &&
+        typeof row === 'object' &&
+        Number.isInteger(row.hero_id) &&
+        row.hero_id > 0 &&
+        Number.isInteger(row.games_played) &&
+        Number.isInteger(row.wins),
+    );
   let rows;
   let cacheOk = false;
   if (!REFRESH && (await exists(cacheFile))) {
     try {
       rows = JSON.parse(await readFile(cacheFile, 'utf8'));
-      cacheOk = Array.isArray(rows);
+      cacheOk = rowsShapeOk(rows);
     } catch {
       cacheOk = false;
     }
-    if (!cacheOk) console.warn(`  cache matchups_${hero.id}.json is corrupt; refetching`);
+    if (!cacheOk) console.warn(`  cache matchups_${hero.id}.json is corrupt or malformed; refetching`);
     else await noteCacheUse(cacheFile, `matchups_${hero.id}.json`);
   }
   if (!cacheOk) {
     rows = await getJson(`${API}/heroes/${hero.id}/matchups`);
-    if (!Array.isArray(rows)) throw new Error(`Matchup payload for hero ${hero.id} is not a list`);
+    if (!rowsShapeOk(rows)) {
+      throw new Error(`Matchup payload for hero ${hero.id} is malformed; refusing to cache it`);
+    }
     await writeFileAtomic(cacheFile, JSON.stringify(rows));
     await recordFetch(`matchups_${hero.id}.json`);
     fetched += 1;
@@ -549,7 +602,8 @@ for (const [key, ability] of orderedAbilityEntries) {
   if (!ability?.dname) continue;
   const normalized = normalizeAbilityName(ability.dname);
   const isReferenced = Boolean(normalized) && referencedAbilities.has(normalized);
-  if (!isReferenced || seenAbilityNames.has(normalized)) continue;
+  const isSharedNameOwnerVariant = seenAbilityNames.has(normalized) && heroSkillKeys.has(key);
+  if (!isReferenced || (seenAbilityNames.has(normalized) && !isSharedNameOwnerVariant)) continue;
   // Validate BEFORE marking the name seen: an invalid first entry must not
   // block a later valid entry for the same referenced ability.
   if (!ability.img) {
@@ -589,6 +643,31 @@ if (skippedReferencedAbilities.length > 0) {
   console.warn(
     `  ${skippedReferencedAbilities.length} referenced abilit${skippedReferencedAbilities.length === 1 ? 'y' : 'ies'} skipped (no icon will ship for them):\n    ${skippedReferencedAbilities.join('\n    ')}`,
   );
+}
+
+// Duplicate destinations (including case-only collisions, which overwrite
+// each other on Windows) must fail before any download: two heroes mapping
+// to one filename would silently shadow a portrait and prune would then
+// delete the real file as unreferenced.
+{
+  const destOwners = new Map();
+  const dedupedJobs = [];
+  for (const job of imageJobs) {
+    const destKey = job.dest.toLowerCase();
+    const existing = destOwners.get(destKey);
+    if (existing) {
+      if (existing.url !== job.url || existing.dest !== job.dest) {
+        throw new Error(
+          `Duplicate image destination ${path.relative(ROOT, job.dest)} for "${existing.label}" and "${job.label}"; refusing to let one image shadow the other`,
+        );
+      }
+      continue; // identical job listed twice
+    }
+    destOwners.set(destKey, job);
+    dedupedJobs.push(job);
+  }
+  imageJobs.length = 0;
+  imageJobs.push(...dedupedJobs);
 }
 
 let downloaded = 0;
@@ -664,6 +743,19 @@ const referencedByDir = new Map([
   [ABILITY_DIR, new Set()],
 ]);
 for (const job of imageJobs) referencedByDir.get(path.dirname(job.dest))?.add(path.basename(job.dest));
+// Shrink guard: if the referenced set collapsed versus what is on disk, the
+// upstream payload was degraded; pruning would delete committed assets.
+// Refuse before deleting anything (a genuine mass rename needs a human).
+for (const [dir, names] of referencedByDir) {
+  const existing = (await readdir(dir, { withFileTypes: true }).catch(() => [])).filter(
+    (entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.png'),
+  ).length;
+  if (existing > 20 && names.size < existing * 0.9) {
+    throw new Error(
+      `Referenced image set for ${path.relative(ROOT, dir)} shrank from ${existing} on disk to ${names.size}; refusing to prune (degraded upstream payload?). Re-run with a healthy payload, or prune manually if this shrink is intended.`,
+    );
+  }
+}
 for (const [dir, names] of referencedByDir) await pruneUnreferencedPngs(dir, names);
 
 console.log('Done. Run `npm run data:build` to generate the typed dataset.');

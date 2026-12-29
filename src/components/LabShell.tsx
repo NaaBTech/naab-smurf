@@ -14,6 +14,7 @@ import {
 } from '../domain/draft';
 import {
   decodeDraft,
+  encodeDraft,
   readShareFromLocation,
   readSharePayload,
   type DecodedShare,
@@ -29,6 +30,9 @@ const DEFAULT_MODE: DraftMode = 'quick';
 interface RestoredDraft {
   state: DraftState;
   datasetId: string | null;
+  // 'external' = another tab saved while this tab was open (conflict
+  // banner); boot banners describe a saved draft found on entry.
+  origin?: 'boot' | 'external';
 }
 
 interface LabBoot {
@@ -226,6 +230,21 @@ export function LabShell({
   // user resolves the saved-draft banner instead of silently overwriting.
   const storagePausedRef = useRef(false);
   const saveWarnedRef = useRef(false);
+  const externalInvalidWarnedRef = useRef(false);
+  // The boot clean-URL step stashes the share/seed in history.state so
+  // Back/refresh restores this entry. Once the user acts, the stash must
+  // follow the live draft, or a refresh resurrects the original share/seed
+  // and demotes the edited (autosaved) draft to the banner.
+  const syncHistoryStash = useCallback((next: DraftState) => {
+    const hs = window.history.state as { naabShare?: unknown; naabSeed?: unknown } | null;
+    if (hs && ('naabShare' in hs || 'naabSeed' in hs)) {
+      window.history.replaceState(
+        { naabShare: encodeDraft(next) },
+        '',
+        `${window.location.pathname}${window.location.search}${window.location.hash}`,
+      );
+    }
+  }, []);
   const savedDraftRef = useRef(savedDraft);
   useEffect(() => {
     savedDraftRef.current = savedDraft;
@@ -345,6 +364,14 @@ export function LabShell({
         return;
       }
       if (decoded) {
+        // Mirror cold load: stash the payload in history.state and take it
+        // out of the address bar, or copying the URL after editing would
+        // send the old draft.
+        window.history.replaceState(
+          { naabShare: payload },
+          '',
+          labHrefWithMode(decoded.state.mode),
+        );
         stateRef.current = decoded.state;
         // Viewing a shared draft via Back is not an edit either: keep any
         // saved copy protected until the user acts on this view.
@@ -383,8 +410,15 @@ export function LabShell({
   // through the saved-draft banner instead of overwriting each other silently.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== STORAGE_KEY) return;
+      // localStorage.clear() in another tab fires with key === null and
+      // removes our key too; treating it as unrelated would resurrect the
+      // cleared draft on the next autosave/flush.
+      if (event.key !== null && event.key !== STORAGE_KEY) return;
       if (!event.newValue) {
+        // The saved draft is gone: a banner still offering to Restore it
+        // would write back a draft another tab deliberately cleared.
+        savedDraftRef.current = null;
+        setSavedDraft(null);
         // Another tab cleared the saved draft. Pause autosave/flush so this
         // tab cannot resurrect it on pagehide/unmount; an explicit edit here
         // (apply) lifts the pause and starts a fresh saved draft.
@@ -403,12 +437,20 @@ export function LabShell({
         // being overwritten by this tab until the user edits explicitly.
         touched.current = false;
         storagePausedRef.current = true;
+        if (!externalInvalidWarnedRef.current) {
+          externalInvalidWarnedRef.current = true;
+          notify('Another tab saved draft data this version cannot read. Autosave is paused until you edit here.', 'warn');
+        }
         return;
       }
       const externalState = restoreDraftCore(parsed.core ?? parsed);
       if (!externalState || !hasDraftContent(externalState)) {
         touched.current = false;
         storagePausedRef.current = true;
+        if (!externalInvalidWarnedRef.current) {
+          externalInvalidWarnedRef.current = true;
+          notify('Another tab saved draft data this version cannot read. Autosave is paused until you edit here.', 'warn');
+        }
         return;
       }
       if (JSON.stringify(exportDraftCore(externalState)) === JSON.stringify(exportDraftCore(stateRef.current))) return;
@@ -419,6 +461,7 @@ export function LabShell({
       const nextSaved: RestoredDraft = {
         state: externalState,
         datasetId: typeof parsed.dataset === 'string' ? parsed.dataset : null,
+        origin: 'external',
       };
       savedDraftRef.current = nextSaved;
       setSavedDraft(nextSaved);
@@ -450,9 +493,10 @@ export function LabShell({
       }
       stateRef.current = result.state;
       setState(result.state);
+      syncHistoryStash(result.state);
       return true;
     },
-    [notify],
+    [notify, syncHistoryStash],
   );
 
   const restoreSaved = () => {
@@ -464,6 +508,7 @@ export function LabShell({
     stateRef.current = savedDraft.state;
     setState(savedDraft.state);
     setSavedDraft(null);
+    syncHistoryStash(savedDraft.state);
     if (savedDraft.datasetId && savedDraft.datasetId !== DATASET.id) {
       notify(
         `Your saved draft was restored from dataset ${savedDraft.datasetId}. Hero IDs are stable, but re-check patch-sensitive mechanics.`,
@@ -486,6 +531,7 @@ export function LabShell({
       savedDraftRef.current = null;
       setSavedDraft(null);
       writeLocalDraft(stateRef.current);
+      syncHistoryStash(stateRef.current);
       return;
     }
     // Dismissing the notice must not overwrite the saved copy with whatever
@@ -493,6 +539,9 @@ export function LabShell({
     noticeDismissedRef.current = true;
     savedDraftRef.current = null;
     setSavedDraft(null);
+    if (storagePausedRef.current) {
+      notify('Saved draft kept. Autosave resumes when you place a hero here.', 'info');
+    }
   };
 
   return (
@@ -510,13 +559,22 @@ export function LabShell({
         savedDraft
           ? {
               label: modeLabel(savedDraft.state.mode),
-              note: boot.share
-                ? 'You opened a shared draft link. Restore your earlier draft whenever you want to replace it.'
-                : boot.isSeeded && savedDraft.state.mode === state.mode
-                  ? 'You opened a hero setup from outside Draft Lab. Restore your earlier draft whenever you want to replace this preview.'
-                  : state.mode !== 'quick'
-                    ? `You opened in ${modeLabel(state.mode)}. Restore your earlier draft whenever you want to continue.`
-                    : undefined,
+              dismissLabel:
+                savedDraft.origin === 'external'
+                  ? hasBoardContent(state)
+                    ? "Dismiss and keep this tab's draft"
+                    : 'Dismiss and keep the saved draft'
+                  : undefined,
+              note:
+                savedDraft.origin === 'external'
+                  ? "Another tab saved a draft on this device and autosave here is paused. Restore it, or dismiss to keep this tab's draft."
+                  : boot.share
+                    ? 'You opened a shared draft link. Restore your earlier draft whenever you want to replace it.'
+                    : boot.isSeeded && savedDraft.state.mode === state.mode
+                      ? 'You opened a hero setup from outside Draft Lab. Restore your earlier draft whenever you want to replace this preview.'
+                      : state.mode !== 'quick'
+                        ? `You opened in ${modeLabel(state.mode)}. Restore your earlier draft whenever you want to continue.`
+                        : undefined,
             }
           : null
       }

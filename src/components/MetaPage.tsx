@@ -284,7 +284,7 @@ export function MetaPage({
           </div>
 
           <div className="meta-toolbar__summary">
-            <span>
+            <span aria-live="polite">
               {rows.length} {rows.length === 1 ? 'hero' : 'heroes'}
             </span>
             {hasFilters ? (

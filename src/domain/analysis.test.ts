@@ -521,6 +521,49 @@ describe('replace-aware ranking and input hardening', () => {
     expect(Math.abs(weightSum - (windranger!.score - 50))).toBeLessThanOrEqual(0.51);
   });
 
+  it('displayed reason weights account for the score across varied drafts', () => {
+    const drafts: Array<[string[], string[]]> = [
+      [['antimage', 'crystal_maiden'], ['medusa', 'storm_spirit']],
+      [['lion', 'shadow_shaman', 'sven'], ['phantom_assassin', 'puck']],
+      [['treant', 'windrunner'], ['axe', 'lich', 'sniper']],
+      [[], ['invoker', 'tinker']],
+    ];
+    for (const [radiant, dire] of drafts) {
+      const state = quickDraft(radiant, dire);
+      for (const pick of recommendPicks(state, 'radiant', context, { limit: 25 })) {
+        const weightSum = pick.reasons.reduce((sum, reason) => sum + reason.weight, 0);
+        // Rounding to an integer score (and the blind-phase clamp when no
+        // enemies are picked) are the only allowed gaps.
+        const tolerance = dire.length === 0 ? 20 : 0.51;
+        expect(
+          Math.abs(weightSum - (pick.score - 50)),
+          `${pick.hero.slug} score ${pick.score} vs weights ${weightSum}`,
+        ).toBeLessThanOrEqual(tolerance);
+      }
+      for (const ban of banRecommendations(state, 'radiant', context, 25)) {
+        const weightSum = ban.reasons.reduce((sum, reason) => sum + reason.weight, 0);
+        expect(
+          Math.abs(weightSum - (ban.score - 50)),
+          `ban ${ban.hero.slug} score ${ban.score} vs weights ${weightSum}`,
+        ).toBeLessThanOrEqual(0.51);
+      }
+    }
+  });
+
+  it('credits curated combos in Draft Advantage', () => {
+    const dire = ['antimage', 'medusa', 'storm_spirit', 'puck', 'tinker'];
+    const withCombo = draftAdvantage(
+      quickDraft(['enigma', 'disruptor', 'leshrac', 'lion', 'sven'], dire),
+      context,
+    );
+    const withoutCombo = draftAdvantage(
+      quickDraft(['enigma', 'crystal_maiden', 'leshrac', 'lion', 'sven'], dire),
+      context,
+    );
+    expect(withCombo.complete).toBe(true);
+    expect(withCombo.radiant).toBeGreaterThan(withoutCombo.radiant);
+  });
+
   it('does not label empty or partial teams with Weak identities', () => {
     const empty = compositionFor([], 'radiant');
     expect(empty.identities.some((identity) => identity.startsWith('Weak'))).toBe(false);

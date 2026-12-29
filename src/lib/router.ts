@@ -108,9 +108,21 @@ export function legacyRedirect(
     // A payload may live inside the hash itself (`#/lab?d=…`); merge it with
     // any real query string instead of dropping it.
     const hashQueryIndex = location.hash.indexOf('?');
-    const hashSearch = hashQueryIndex >= 0 ? location.hash.slice(hashQueryIndex) : '';
-    const merged = search && hashSearch ? `${search}&${hashSearch.slice(1)}` : search || hashSearch;
-    return `${routeHref(hashRoute, root)}${merged}`;
+    const hashSearch = hashQueryIndex >= 0 ? location.hash.slice(hashQueryIndex + 1) : '';
+    // A trailing fragment after the hash route/query (#/lab#section or
+    // #/lab?d=…#section) survives the redirect.
+    const fragmentIndex = location.hash.indexOf('#', 1);
+    const fragment = fragmentIndex >= 0 ? location.hash.slice(fragmentIndex) : '';
+    const hashParams = new URLSearchParams(
+      fragment ? hashSearch.slice(0, hashSearch.length - fragment.length) : hashSearch,
+    );
+    // Merge with hash params winning: ?d=old#/lab?d=new must open the
+    // payload the user actually clicked, not the stale search value
+    // (URLSearchParams.get returns the first duplicate).
+    const mergedParams = new URLSearchParams(search);
+    for (const [key, value] of hashParams) mergedParams.set(key, value);
+    const merged = mergedParams.toString();
+    return `${routeHref(hashRoute, root)}${merged ? `?${merged}` : ''}${fragment}`;
   }
 
   const route = readRoute(location, root);

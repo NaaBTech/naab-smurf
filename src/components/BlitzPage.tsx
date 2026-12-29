@@ -214,6 +214,12 @@ export function BlitzPage({
     const timer = window.setInterval(() => {
       const deadline = deadlineRef.current;
       if (deadline === null) return;
+      // A modal (Data Notes) inerts the arena; the clock must not run —
+      // or expire and finish the run — behind it.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        deadlineRef.current = deadline + 200;
+        return;
+      }
       const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
       setTimeLeft((curr) => (curr === remaining ? curr : remaining));
       if (remaining <= 0) window.clearInterval(timer);
@@ -506,7 +512,7 @@ export function BlitzPage({
                       : `Missed · ${question.answer.name} was the call · ${lastAnswer.timeDelta}s`}
                   </strong>
                   {question.ability ? (
-                    <AbilityChips abilities={question.ability} />
+                    <AbilityChips abilities={question.ability} heroSlugs={[question.anchor.slug, question.answer.slug]} />
                   ) : (
                     <span className={`evidence evidence--${question.evidenceKind}`}>
                       {question.evidenceKind === 'statistical' ? 'OpenDota sample' : 'Curated combo'}
@@ -594,7 +600,7 @@ export function BlitzPage({
                           <strong>
                             {entry.question.answer.name} — {entry.question.evidenceLabel}
                           </strong>
-                          {entry.question.ability ? <AbilityChips abilities={entry.question.ability} compact /> : null}
+                          {entry.question.ability ? <AbilityChips abilities={entry.question.ability} compact heroSlugs={[entry.question.anchor.slug, entry.question.answer.slug]} /> : null}
                           <p>{entry.question.detail}</p>
                         </div>
                       </div>

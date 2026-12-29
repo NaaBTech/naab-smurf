@@ -22,6 +22,12 @@ data/fetch.log
 .envrc
 *.pem
 *.key
+*.p12
+*.pfx
+.npmrc
+.netrc
+id_rsa*
+id_ed25519*
 .DS_Store
 Thumbs.db
 
@@ -30,3 +36,5 @@ coverage/
 *.log
 *.tsbuildinfo
 results.sarif
+README-APPLY.txt
+*-manual-apply-*.zip

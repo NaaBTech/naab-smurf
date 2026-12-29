@@ -159,6 +159,8 @@ export interface CounterEvidence {
   low?: number;
   high?: number;
   ability?: string;
+  /** Owning hero slug(s) for shared ability names (Blink, Hex). */
+  abilityHeroSlugs?: string[];
 }
 
 export interface SynergyEvidence {
@@ -167,6 +169,7 @@ export interface SynergyEvidence {
   detail: string;
   edge: number;
   ability?: string;
+  abilityHeroSlugs?: string[];
   combo?: string;
   /** Structured combo membership; `combo` is only the display string. */
   comboHeroes?: Hero[];
@@ -213,6 +216,9 @@ export interface RecommendationReason {
   text: string;
   weight: number;
   ability?: string;
+  abilityHeroSlugs?: string[];
+  /** Context warnings (bracket/patch) always shown, never sliced away. */
+  pinned?: boolean;
   evidence?: 'statistical' | 'modelled' | 'curated';
   confidence?: Confidence;
 }

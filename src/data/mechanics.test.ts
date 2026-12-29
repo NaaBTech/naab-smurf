@@ -19,14 +19,13 @@ const normalize = (value: string) =>
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 
-/** Invoked or stance-switched spells not listed in the 8-ability provider slice. */
-const INVOKED_SPELLS = new Set(['sun strike', 'ravens veil']);
-
 function kitHas(slug: string, ability: string): boolean {
   const hero = HERO_BY_SLUG.get(slug);
   if (!hero) return false;
   const name = normalize(ability);
-  return hero.abilities.some((entry) => normalize(entry) === name) || INVOKED_SPELLS.has(name);
+  // No name-based exemptions: Sun Strike / Raven's Veil are in the shipped
+  // kits, and an exemption for every hero would mask a wrong-hero citation.
+  return hero.abilities.some((entry) => normalize(entry) === name);
 }
 
 describe('dataset metadata', () => {
@@ -161,6 +160,22 @@ describe('curated mechanical layer', () => {
         expect(existsSync(`public/${icon}`), `missing file public/${icon}`).toBe(true);
       }
     }
+  });
+
+  it('resolves shared ability names to the owning hero icon', () => {
+    expect(abilityIcon('Blink')).toContain('antimage');
+    expect(abilityIcon('Blink', ['queenofpain'])).toBe('abilities/queenofpain_blink.png');
+    expect(abilityIcon('Hex')).toContain('lion');
+    expect(abilityIcon('Hex', ['shadow_shaman'])).toBe('abilities/shadow_shaman_voodoo.png');
+    expect(existsSync('public/abilities/queenofpain_blink.png')).toBe(true);
+    expect(existsSync('public/abilities/shadow_shaman_voodoo.png')).toBe(true);
+  });
+
+  it('assigns the buffReliant vulnerability to real profiles', () => {
+    const carriers = HEROES.filter((hero) =>
+      (HERO_PROFILES[hero.slug]?.vulnerabilities ?? []).includes('buffReliant'),
+    ).map((hero) => hero.slug);
+    expect(carriers.length).toBeGreaterThanOrEqual(3);
   });
 
   it('has no duplicate curated edges, pairs, or combo members', () => {

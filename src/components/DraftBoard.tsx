@@ -200,7 +200,7 @@ export function DraftBoard({
           : 'Build both sides.'
         : `Phase ${state.allPick.phase} · Revealed picks`;
 
-  const timerExpired = expiredTurn === state.cmTurn && state.mode === 'captains';
+  const timerExpired = timerOn && expiredTurn === state.cmTurn && state.mode === 'captains';
   const cmTimer = action ? (
     <div className={`cm-timer${timerExpired ? ' is-expired' : ''}`}>
       <button
@@ -785,6 +785,7 @@ function TeamPanel({
                       // The remove button unmounts with the filled row; move
                       // focus to the empty slot that replaces it.
                       window.requestAnimationFrame(() => {
+                        if (document.activeElement !== document.body) return;
                         document
                           .querySelector<HTMLElement>(`[data-slot-focus="${side}-${position}"]`)
                           ?.focus({ preventScroll: true });

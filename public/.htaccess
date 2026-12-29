@@ -26,19 +26,28 @@ Options -Indexes -ExecCGI -Includes
 </IfModule>
 
 # Block direct probing of configuration or sensitive artifacts while keeping normal routes open.
-<FilesMatch "^\.ht">
+<FilesMatch "(?i)^\.ht">
   Require all denied
 </FilesMatch>
 # A stray-uploaded executable/config file must never run or be served from
 # this static directory, even though real files otherwise win below.
-<FilesMatch "\.(php\d?|phtml|phar|cgi|pl|py|rb|sh|sql|ini|conf|config|ya?ml|toml|lock|md|key|pem|crt|p12|pfx|db|sqlite|dump|orig|save|zip|tar|gz|7z|rar)$">
+<FilesMatch "(?i)\.(php\d?|phtml|phar|cgi|pl|py|rb|sh|sql|ini|conf|config|ya?ml|toml|lock|md|key|pem|crt|p12|pfx|db|sqlite|dump|orig|save|zip|tar|gz|7z|rar|json|map|old|backup|copy|tmp|temp|swo|dist|example|local|out|err|bak|swp|log)$">
+  Require all denied
+</FilesMatch>
+# A dangerous extension anywhere in the name (evil.php.xxx): on
+# mod_mime-handler hosts an unknown trailing extension can fall through
+# to the .php handler, so deny the whole name, not only the suffix.
+<FilesMatch "(?i)\.(php\d?|phtml|phar|cgi|pl|py|rb|sh)\.">
+  Require all denied
+</FilesMatch>
+<FilesMatch "(?i)(\.(bak|swp|log)|~)$">
   Require all denied
 </FilesMatch>
 <IfModule mod_alias.c>
-  RedirectMatch 404 /\.git
-  RedirectMatch 404 /\.env(\.|$)
-  RedirectMatch 404 /\.DS_Store$
-  RedirectMatch 404 (\.(bak|swp|log)|~)$
+  RedirectMatch 404 (?i)/\.git
+  RedirectMatch 404 (?i)/\.env(\.|$)
+  RedirectMatch 404 (?i)/\.ds_store$
+  RedirectMatch 404 (?i)(\.(bak|swp|log)|~)$
 </IfModule>
 
 <IfModule mod_rewrite.c>
@@ -109,29 +118,29 @@ Options -Indexes -ExecCGI -Includes
   # The HTML shell must revalidate immediately so new deployments take
   # effect at once; `private` keeps shared caches from storing it at all.
   <FilesMatch "index\.html$">
-    Header always set Cache-Control "private, no-cache, must-revalidate" "expr=%{REQUEST_STATUS} != 404"
+    Header always set Cache-Control "private, no-cache, must-revalidate" "expr=%{REQUEST_STATUS} =~ /^[23]/"
   </FilesMatch>
   # Unhashed manifests/metadata propagate quickly.
   <FilesMatch "\.(webmanifest|txt|xml)$">
-    Header always set Cache-Control "public, max-age=3600, must-revalidate" "expr=%{REQUEST_STATUS} != 404"
+    Header always set Cache-Control "public, max-age=3600, must-revalidate" "expr=%{REQUEST_STATUS} =~ /^[23]/"
   </FilesMatch>
   # Vite-hashed bundles are immutable. This is their only cache mechanism:
   # mod_expires below deliberately has no JS/CSS/woff2 rule, so unhashed
   # files revalidate instead of inheriting a long cache.
   <FilesMatch "-[A-Za-z0-9_-]{8,}\.(js|css|woff2)$">
-    Header always set Cache-Control "public, max-age=31536000, immutable" "expr=%{REQUEST_STATUS} != 404"
+    Header always set Cache-Control "public, max-age=31536000, immutable" "expr=%{REQUEST_STATUS} =~ /^[23]/"
   </FilesMatch>
   # favicon.svg is covered by the mod_expires image/svg+xml rule below;
   # only the .ico needs a header here, so no response ever gets two
   # Cache-Control headers from two mechanisms.
   <FilesMatch "^favicon\.ico$">
-    Header always set Cache-Control "public, max-age=604800, must-revalidate" "expr=%{REQUEST_STATUS} != 404"
+    Header always set Cache-Control "public, max-age=604800, must-revalidate" "expr=%{REQUEST_STATUS} =~ /^[23]/"
   </FilesMatch>
   # Error responses must never be cached: a cached 404 for a hashed chunk
   # or route would outlive the deploy that fixes it. The filename-based
-  # rules above are each guarded with REQUEST_STATUS != 404 because
+  # rules above are each guarded to success/redirect statuses because
   # FilesMatch header directives apply after this directory-level rule.
-  Header always set Cache-Control "no-store" "expr=%{REQUEST_STATUS} == 404"
+  Header always set Cache-Control "no-store" "expr=%{REQUEST_STATUS} >= 400"
 </IfModule>
 
 # Compression: brotli where available, gzip otherwise — never both for the

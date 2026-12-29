@@ -39,7 +39,7 @@ function sendSecurityHeaders(): void
 function fail(int $status, string $message): bool
 {
     http_response_code($status);
-    if ($status === 404) {
+    if ($status >= 400) {
         // Mirror the .htaccess rule: error responses are never cached.
         header('Cache-Control: no-store');
     }
@@ -93,13 +93,18 @@ if ($prefix !== '/') {
 // with the same single exception for .well-known/ (security.txt).
 if (
     preg_match('#(^|/)\.(?!well-known(/|$))#', $uri) ||
-    preg_match('/\.(php\d?|phtml|phar|cgi|pl|py|rb|sh|sql|ini|conf|config|ya?ml|toml|lock|md|key|pem|crt|p12|pfx|db|sqlite|dump|orig|save|zip|tar|gz|7z|rar)$/i', $uri) ||
+    preg_match('/\.(php\d?|phtml|phar|cgi|pl|py|rb|sh|sql|ini|conf|config|ya?ml|toml|lock|md|key|pem|crt|p12|pfx|db|sqlite|dump|orig|save|zip|tar|gz|7z|rar|json|map|old|backup|copy|tmp|temp|swo|dist|example|local|out|err)$/i', $uri) ||
+    preg_match('/\.(php\d?|phtml|phar|cgi|pl|py|rb|sh)\./i', $uri) ||
     preg_match('/(\.(bak|swp|log)|~)$/i', $uri)
 ) {
     return fail(404, '404 Not Found');
 }
 
 if ($method === 'OPTIONS') {
+    // Apache answers OPTIONS on a missing file-like path with 404, not 200.
+    if ((preg_match('/\.[^\/]+$/', $uri) || preg_match('/%2e[^\/?]+$/i', $uri) || str_contains($uri, '/assets/')) && !is_file($root . $uri)) {
+        return fail(404, '404 Not Found');
+    }
     http_response_code(200);
     header('Allow: GET, HEAD, OPTIONS');
     header('Content-Length: 0');
@@ -152,6 +157,7 @@ if (
     } elseif ($basename === 'favicon.ico' || in_array($extension, ['png', 'svg'], true)) {
         header('Cache-Control: public, max-age=604800, must-revalidate');
     }
+    header('Content-Length: ' . filesize($resolvedFile));
     if ($method !== 'HEAD') {
         readfile($resolvedFile);
     }
@@ -159,7 +165,7 @@ if (
 }
 
 // Missing file-like or /assets/ requests are real 404s, never the HTML shell.
-if (preg_match('/\.[^\/]+$/', $uri) || str_contains($uri, '/assets/')) {
+if (preg_match('/\.[^\/]+$/', $uri) || preg_match('/%2e[^\/\?]+$/i', $uri) || str_contains($uri, '/assets/')) {
     return fail(404, '404 Not Found');
 }
 
@@ -169,6 +175,7 @@ if (!is_file($root . '/index.html')) {
 }
 header('Content-Type: text/html; charset=UTF-8');
 header('Cache-Control: private, no-cache, must-revalidate');
+header('Content-Length: ' . filesize($root . '/index.html'));
 if ($method !== 'HEAD') {
     readfile($root . '/index.html');
 }

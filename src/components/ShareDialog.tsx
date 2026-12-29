@@ -47,7 +47,16 @@ export function ShareDialog({
       setCopied(true);
       notify('Draft link copied.', 'success');
     } catch {
-      if (!stillCurrent()) return;
+      if (closedRef.current) return;
+      if (urlRef.current !== targetUrl) {
+        // The draft changed while the clipboard write was pending: the
+        // fallback must not copy the stale link, but silence is worse —
+        // select the current link and say what happened.
+        inputRef.current?.focus();
+        inputRef.current?.select();
+        notify('The draft link changed while copying. Press Copy again for the current link.', 'warn');
+        return;
+      }
       inputRef.current?.focus();
       inputRef.current?.select();
       try {

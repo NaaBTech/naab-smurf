@@ -48,6 +48,9 @@ export function extractDisplayAbilities(kit, abilityConstants) {
  */
 export function sanitizeReportText(value) {
   return String(value ?? '')
+    // Control/bidi stripping is intentional here (report injection guard).
+    // oxlint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, ' ')
     .replace(/[\r\n]+/g, ' ')
     .replace(/[`<>[\]()]/g, '')
     .replace(/@/g, '@\u200b')
@@ -92,14 +95,17 @@ export function evaluateDataUpdate({
       (row) =>
         !row ||
         typeof row !== 'object' ||
+        !Number.isInteger(row.id) ||
+        row.id <= 0 ||
         !Number.isInteger(row.pub_pick) ||
         row.pub_pick < 0 ||
         !Number.isInteger(row.pub_win) ||
         row.pub_win < 0 ||
         row.pub_win > row.pub_pick,
-    )
+    ) ||
+    new Set(remote.heroStats.map((row) => row?.id)).size !== remote.heroStats.length
   ) {
-    breakingReasons.push('OpenDota heroStats contains invalid pub_pick/pub_win values; manual review required.');
+    breakingReasons.push('OpenDota heroStats contains invalid/duplicate ids or pub_pick/pub_win values; manual review required.');
   }
   if (
     !remote.heroAbilities ||
@@ -183,14 +189,32 @@ export function evaluateDataUpdate({
   }
 
   const cmChanged = [];
+  const identityChanged = [];
   const abilityRemoved = [];
   const abilityAdded = [];
   for (const remoteHero of remoteHeroes) {
     const localHero = localById.get(remoteHero.id);
     if (!localHero) continue;
 
-    if (Boolean(remoteHero.cm_enabled) !== Boolean(localHero.cmEnabled)) {
+    if (typeof remoteHero.cm_enabled !== 'boolean') {
+      identityChanged.push(`${localHero.name} (cm_enabled is not a boolean upstream)`);
+    } else if (remoteHero.cm_enabled !== Boolean(localHero.cmEnabled)) {
       cmChanged.push(`${localHero.name} (${localHero.cmEnabled ? 'enabled -> disabled' : 'disabled -> enabled'})`);
+    }
+    // Identity fields the shipped dataset renders: a rename, attribute or
+    // image-path change must trigger review, not slip past the daily check.
+    const remoteSlug = typeof remoteHero.name === 'string' ? remoteHero.name.replace('npc_dota_hero_', '') : '';
+    const remotePortrait = typeof remoteHero.img === 'string' ? `heroes/${remoteHero.img.split(/[\\/]/).pop()?.split('?')[0]}` : '';
+    const remoteIcon = typeof remoteHero.icon === 'string' ? `heroes/icons/${remoteHero.icon.split(/[\\/]/).pop()?.split('?')[0]}` : '';
+    if (
+      remoteHero.localized_name !== localHero.name ||
+      remoteSlug !== localHero.slug ||
+      remoteHero.primary_attr !== localHero.attr ||
+      remoteHero.attack_type !== localHero.attack ||
+      remotePortrait !== localHero.portrait ||
+      remoteIcon !== localHero.icon
+    ) {
+      identityChanged.push(localHero.name);
     }
 
     if (remote.heroAbilities && remote.abilityConstants) {
@@ -207,6 +231,11 @@ export function evaluateDataUpdate({
 
   if (cmChanged.length) {
     breakingReasons.push(`Captains Mode pool changed: ${cmChanged.join(', ')}.`);
+  }
+  if (identityChanged.length) {
+    const sample = identityChanged.slice(0, 8).join(', ');
+    const extra = identityChanged.length > 8 ? ` (+${identityChanged.length - 8} more)` : '';
+    breakingReasons.push(`Hero identity fields changed upstream (name/slug/attr/attack/image/cm_enabled type) (${identityChanged.length}): ${sample}${extra}.`);
   }
   if (abilityRemoved.length) {
     const sample = abilityRemoved.slice(0, 8).join('; ');
@@ -294,7 +323,9 @@ async function readJsonCapped(response) {
   const contentType = response.headers.get('content-type') ?? '';
   if (contentType && !contentType.toLowerCase().includes('json')) {
     await response.body?.cancel().catch(() => {});
-    throw new Error(`Unexpected content-type "${contentType}" for ${response.url}`);
+    const err = new Error(`Unexpected content-type "${contentType}" for ${response.url}`);
+    err.nonRetryable = true;
+    throw err;
   }
   if (!response.body) {
     const text = await response.text();
@@ -327,7 +358,7 @@ async function fetchAllowed(url, options = {}) {
   let current = url;
   for (let hop = 0; hop <= 3; hop += 1) {
     const parsed = new URL(current);
-    if (parsed.protocol !== 'https:' || parsed.hostname !== 'api.opendota.com' || parsed.username || parsed.password) {
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'api.opendota.com' || parsed.username || parsed.password || (parsed.port !== '' && parsed.port !== '443')) {
       const err = new Error(`Refusing request to unapproved URL: ${current}`);
       err.nonRetryable = true;
       throw err;
@@ -367,7 +398,12 @@ async function fetchJson(url, retries = 3) {
         err.status = response.status;
         throw err;
       }
-      return await readJsonCapped(response);
+      try {
+        return await readJsonCapped(response);
+      } catch (error) {
+        if (error instanceof SyntaxError) error.nonRetryable = true;
+        throw error;
+      }
     } catch (error) {
       lastError = error;
       const retryable = !error.nonRetryable && (error.status === undefined || error.status === 429 || error.status >= 500);
@@ -387,7 +423,7 @@ function parseCliArgs(argv) {
     const arg = argv[i];
     if (arg === '--github-output' || arg === '--report') {
       const value = argv[++i];
-      if (!value) throw new Error(`Missing value for ${arg}`);
+      if (!value || value.startsWith('--')) throw new Error(`Missing value for ${arg}`);
       if (arg === '--github-output') args.githubOutput = value;
       else args.report = value;
     } else if (arg === '--force') {

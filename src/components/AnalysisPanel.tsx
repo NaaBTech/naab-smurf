@@ -419,7 +419,11 @@ export function AnalysisPanel({
                   setLimit((value) => Math.min(30, value + 6));
                   if (willUnmount) {
                     window.requestAnimationFrame(() => {
-                      document.getElementById('analysis-title')?.focus({ preventScroll: true });
+                      // Only rescue if focus actually dropped; a fast Tab
+                      // or click in between must not be overridden.
+                      if (document.activeElement === document.body) {
+                        document.getElementById('analysis-title')?.focus({ preventScroll: true });
+                      }
                     });
                   }
                 }}
@@ -538,7 +542,7 @@ export function AnalysisPanel({
                           <strong>{evidence.label}</strong>
                           <EvidenceBadge evidence={evidence.kind === 'curated' ? 'curated' : 'modelled'} />
                         </div>
-                        {evidence.ability ? <AbilityChips abilities={evidence.ability} /> : null}
+                        {evidence.ability ? <AbilityChips abilities={evidence.ability} heroSlugs={evidence.abilityHeroSlugs} /> : null}
                         <p>{evidence.detail}</p>
                         {evidence.execution ? (
                           <p className="fine-print"><b>Execution:</b> {evidence.execution}</p>
@@ -721,7 +725,7 @@ function RecommendationCard({
                       {reason.evidence ? <EvidenceBadge evidence={reason.evidence} /> : null}
                       {reason.confidence ? <ConfidenceBadge confidence={reason.confidence} compact /> : null}
                     </span>
-                    {reason.ability ? <AbilityChips abilities={reason.ability} compact /> : null}
+                    {reason.ability ? <AbilityChips abilities={reason.ability} compact heroSlugs={reason.abilityHeroSlugs} /> : null}
                     <p>{reason.text}</p>
                   </div>
                   <span className={`reason-row__weight ${weight >= 0 ? 'is-pos' : 'is-neg'}`}>
@@ -750,7 +754,7 @@ function RecommendationCard({
                   <EvidenceBadge evidence={synergy.kind === 'curated' ? 'curated' : 'modelled'} />
                   <div>
                     <strong>{synergy.label}</strong>
-                    {synergy.ability ? <AbilityChips abilities={synergy.ability} compact /> : null}
+                    {synergy.ability ? <AbilityChips abilities={synergy.ability} compact heroSlugs={synergy.abilityHeroSlugs} /> : null}
                     <p>{synergy.detail}</p>
                   </div>
                 </div>
@@ -805,7 +809,7 @@ function CounterLine({ evidence }: { evidence: CounterEvidence }) {
         <strong>{evidence.label}</strong>
         <ConfidenceBadge confidence={evidence.confidence} compact />
       </div>
-      {evidence.ability ? <AbilityChips abilities={evidence.ability} compact /> : null}
+      {evidence.ability ? <AbilityChips abilities={evidence.ability} compact heroSlugs={evidence.abilityHeroSlugs} /> : null}
       <p>{evidence.detail}</p>
       {evidence.kind === 'statistical' && evidence.games ? (
         <span className="counter-line__meta">
@@ -841,7 +845,7 @@ function BanCard({
           <li key={`${reason.kind}-${index}`}>
             <Icon name={REASON_ICON[reason.kind]} size={12} />
             <div>
-              {reason.ability ? <AbilityChips abilities={reason.ability} compact /> : null}
+              {reason.ability ? <AbilityChips abilities={reason.ability} compact heroSlugs={reason.abilityHeroSlugs} /> : null}
               <span>{reason.text}</span>
             </div>
           </li>

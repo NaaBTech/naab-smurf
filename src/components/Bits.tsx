@@ -240,16 +240,18 @@ export function InlineNote({
 export function AbilityChips({
   abilities,
   compact = false,
+  heroSlugs,
 }: {
   abilities?: string;
   compact?: boolean;
+  heroSlugs?: string[];
 }) {
   const names = splitAbilityNames(abilities);
   if (!names.length) return null;
   return (
     <span className={compact ? 'ability-chips ability-chips--compact' : 'ability-chips'}>
       {names.map((name) => {
-        const icon = abilityIcon(name);
+        const icon = abilityIcon(name, heroSlugs);
         return (
           <span key={name} className="ability-chip" title={`Ability: ${name}`}>
             {icon ? (

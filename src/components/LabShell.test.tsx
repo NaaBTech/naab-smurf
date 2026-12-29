@@ -87,10 +87,10 @@ describe('LabShell autosave protection', () => {
       localStorage.setItem(STORAGE_KEY, externalValue);
       window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY, newValue: externalValue }));
     });
-    expect(screen.getByRole('button', { name: /Dismiss saved draft notice/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Dismiss and keep the saved draft/i })).toBeInTheDocument();
 
     act(() => {
-      screen.getByRole('button', { name: /Dismiss saved draft notice/i }).click();
+      screen.getByRole('button', { name: /Dismiss and keep the saved draft/i }).click();
     });
     expect(localStorage.getItem(STORAGE_KEY)).toBe(externalValue);
   });

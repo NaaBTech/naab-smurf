@@ -19,7 +19,7 @@
  * exempt). Dependency-free on purpose.
  */
 import { realpathSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { lstat, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -28,6 +28,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Historical dataset IDs allowed in anchored files (labelled as such). */
 export const HISTORICAL_DATASET_IDS = {
   'docs/architecture/data-pipeline.md': new Set(['naab-2026.11.23']),
+  'docs/research/data-source-evaluation.md': new Set(['naab-2026.11.23']),
 };
 
 export function formatCount(value) {
@@ -47,10 +48,11 @@ export function formatMedian(value) {
 
 /** Exact test-count / bundle-size figures that must not be pinned in prose. */
 export const STALE_FIGURE_PATTERNS = [
-  { label: 'exact test count', regex: /\b\d[\d,]*\s+(?:passing\s+)?tests\b/i },
+  { label: 'exact test count', regex: /\b\d[\d,]*\s+(?:passing\s+|unit\s+|component\s+)?tests\b/i },
   { label: 'exact test-file count', regex: /\b\d[\d,]*\s+test files\b/i },
   { label: 'exact tests-across-files count', regex: /\btests?\s+(?:across|in)\s+\d[\d,]*\s+files\b/i },
-  { label: 'exact bundle size', regex: /\b\d+(?:\.\d+)?\s*kB\b/ },
+  { label: 'exact tests: N count', regex: /\btests?\s*:\s*\d[\d,]*\b/i },
+  { label: 'exact bundle size', regex: /\b\d+(?:\.\d+)?\s*(?:kB|KB|MB)\b/ },
   { label: 'exact gzip size', regex: /\bgzip(?:ped)?\s+\d+(?:\.\d+)?\s*(?:kB|KB|MB)\b/i },
 ];
 
@@ -61,6 +63,24 @@ export function findStaleFigures(text) {
     if (match) found.push(`${label}: "${match[0]}"`);
   }
   return found;
+}
+
+/** Org consistency (NaaBTech standard): README brand logo + footer, package metadata. */
+export function findOrgConsistencyProblems(readme, pkg, hasEditorconfig) {
+  const problems = [];
+  for (const required of [
+    'srcset="assets/brand/logo-dark.svg"',
+    'src="assets/brand/logo-light.svg" alt="NaaB Smurf" width="520"',
+    'Part of [NaaB Tech](https://github.com/NaaBTech)',
+  ]) {
+    if (!readme.includes(required)) problems.push(`README.md: org consistency missing "${required}"`);
+  }
+  if (pkg.author !== 'NaaB Tech') problems.push('package.json: author must be "NaaB Tech"');
+  if (pkg.repository?.url !== 'https://github.com/NaaBTech/naab-smurf.git') {
+    problems.push('package.json: repository.url must be the NaaBTech/naab-smurf repo');
+  }
+  if (!hasEditorconfig) problems.push('.editorconfig: missing (org hygiene standard)');
+  return problems;
 }
 
 function anchorsFor(values) {
@@ -81,6 +101,24 @@ function anchorsFor(values) {
       regex: /(statistics are a separate snapshot: retrieved on \*\*)(\d{4}-\d{2}-\d{2})(\*\*)/,
       expected: values.retrievedDate,
     },
+    {
+      file: 'README.md',
+      label: 'statistical patch row',
+      regex: /^(\| Statistical patch \| `)([\d.]+[a-z]?)(` \(released )(\d{4}-\d{2}-\d{2})(\).*)$/m,
+      expected: [values.patch, values.patchReleased],
+    },
+    {
+      file: 'README.md',
+      label: 'game version row',
+      regex: /^(\| Game version \| `)([\d.]+[a-z]?)(` \(released )(\d{4}-\d{2}-\d{2})([^|]*reviewed )(\d{4}-\d{2}-\d{2})(\).*)$/m,
+      expected: [values.gamePatch, values.gamePatchReleased, values.patchVerifiedAt],
+    },
+    {
+      file: 'README.md',
+      label: 'hero picker count',
+      regex: /(Hero picker\*\* — )(\d+)( heroes \()(\d+)( Captains Mode enabled\))/,
+      expected: [values.heroes, values.cmHeroes],
+    },
     // HANDOVER §5 table + prose
     { file: 'docs/HANDOVER.md', label: 'dataset id', regex: /^(\| Dataset ID \| `)(naab-[\d.]+)(` \|)$/m, expected: values.id },
     { file: 'docs/HANDOVER.md', label: 'source retrieved', regex: row('Source retrieved'), expected: values.retrievedDate },
@@ -95,6 +133,24 @@ function anchorsFor(values) {
       label: 'retrieved date in prose',
       regex: /(the `)(\d{4}-\d{2}-\d{2})(` pull blends)/,
       expected: values.retrievedDate,
+    },
+    {
+      file: 'docs/HANDOVER.md',
+      label: 'statistical patch row',
+      regex: /^(\| Statistical patch \| `)([\d.]+[a-z]?)(`, released )(\d{4}-\d{2}-\d{2})(.*)$/m,
+      expected: [values.patch, values.patchReleased],
+    },
+    {
+      file: 'docs/HANDOVER.md',
+      label: 'game version row',
+      regex: /^(\| Game version \| `)([\d.]+[a-z]?)(`, released \*\*)(\d{4}-\d{2}-\d{2})(.*)$/m,
+      expected: [values.gamePatch, values.gamePatchReleased],
+    },
+    {
+      file: 'docs/HANDOVER.md',
+      label: 'curated review row',
+      regex: /^(\| Curated\/patch review \| \*\*)(\d{4}-\d{2}-\d{2})(\*\*.*)$/m,
+      expected: values.patchVerifiedAt,
     },
     // data-pipeline current-snapshot line
     {
@@ -120,6 +176,18 @@ function anchorsFor(values) {
     },
     {
       file: 'docs/deployment/cpanel-deployment.md',
+      label: 'game version in checklist',
+      regex: /(game version \*\*)([\d.]+[a-z]?)(\*\*, dataset `)/,
+      expected: values.gamePatch,
+    },
+    {
+      file: 'docs/deployment/cpanel-deployment.md',
+      label: 'statistical patch in checklist',
+      regex: /(statistical patch \*\*)([\d.]+[a-z]?)( rolling\*\*)/,
+      expected: values.patch,
+    },
+    {
+      file: 'docs/deployment/cpanel-deployment.md',
       label: 'retrieval date',
       regex: /(the )(\d{4}-\d{2}-\d{2})( retrieval date)/,
       expected: values.retrievedDate,
@@ -132,6 +200,8 @@ const ANCHORED_FILES = [
   'docs/HANDOVER.md',
   'docs/architecture/data-pipeline.md',
   'docs/deployment/cpanel-deployment.md',
+  'docs/deployment-shared-hosting.md',
+  'docs/research/data-source-evaluation.md',
 ];
 
 const UPLOAD_LIST_FILES = [
@@ -139,7 +209,7 @@ const UPLOAD_LIST_FILES = [
   'docs/deployment-shared-hosting.md',
   'docs/deployment/cpanel-deployment.md',
 ];
-const UPLOAD_REQUIRED = ['abilities/', 'favicon.ico', 'icon-192', 'icon-512'];
+const UPLOAD_REQUIRED = ['abilities/', 'heroes/', 'assets/', 'index.html', '.htaccess', 'favicon.svg', 'favicon.ico', 'icon-192', 'icon-512', 'og-cover.png', 'robots.txt', 'site.webmanifest'];
 
 async function runCli() {
   const args = process.argv.slice(2);
@@ -185,6 +255,13 @@ async function runCli() {
 
   const values = {
     id: dataset.id,
+    patch: dataset.patch,
+    patchReleased: dataset.patchReleased,
+    gamePatch: dataset.gamePatch,
+    gamePatchReleased: dataset.gamePatchReleased,
+    patchVerifiedAt: dataset.patchVerifiedAt,
+    heroes: String(recomputed.heroes),
+    cmHeroes: String(recomputed.cmHeroes),
     retrievedAt: dataset.sourceRetrievedAt,
     retrievedDate: String(dataset.sourceRetrievedAt).slice(0, 10),
     heroesCm: `${recomputed.heroes} / ${recomputed.cmHeroes}`,
@@ -232,6 +309,13 @@ async function runCli() {
     }
   }
 
+  // Org consistency: brand logo/footer/metadata cannot drift back.
+  {
+    const pkg = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
+    const hasEditorconfig = await lstat(path.join(ROOT, '.editorconfig')).then(() => true, () => false);
+    problems.push(...findOrgConsistencyProblems(await readDoc('README.md'), pkg, hasEditorconfig));
+  }
+
   // Non-current dataset IDs in anchored files must be allowlisted historical.
   for (const file of ANCHORED_FILES) {
     const text = await readDoc(file);
@@ -254,8 +338,9 @@ async function runCli() {
   // Every route must be mentioned where routes are documented.
   for (const file of ['AGENTS.md', 'docs/HANDOVER.md']) {
     const text = await readDoc(file);
-    for (const route of ['/meta', '/blitz']) {
-      if (!text.includes(route)) problems.push(`${file}: does not mention route ${route}`);
+    for (const route of ['/lab', '/meta', '/blitz']) {
+      const routePattern = new RegExp(`(?<![A-Za-z0-9_-])${route}(?![A-Za-z0-9_-])`);
+      if (!routePattern.test(text)) problems.push(`${file}: does not mention route ${route}`);
     }
   }
 
@@ -281,9 +366,36 @@ async function runCli() {
     }
   }
 
+  // HANDOVER pins the oxlint major.minor; it must track package.json.
+  {
+    const pkg = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
+    const declared = String(pkg.devDependencies?.oxlint ?? '').replace(/^[\^~]/, '');
+    const declaredMinor = declared.split('.').slice(0, 2).join('.');
+    const handover = await readDoc('docs/HANDOVER.md');
+    const pinned = /oxlint (\d+\.\d+)/.exec(handover)?.[1];
+    if (!pinned || pinned !== declaredMinor) {
+      problems.push(
+        `docs/HANDOVER.md: oxlint version pin "${pinned ?? 'missing'}" does not match package.json "${declared}"`,
+      );
+    }
+  }
+
   if (write) {
+    // Never rewrite prose from a dataset that disagrees with its own table:
+    // abort before writing anything when the recomputed values mismatch.
+    const datasetProblems = problems.filter((problem) => problem.startsWith('dataset.json '));
+    if (datasetProblems.length > 0) {
+      console.error('check-docs: refusing --write while dataset.json disagrees with recomputed values:');
+      for (const problem of datasetProblems) console.error(`  - ${problem}`);
+      process.exitCode = 1;
+      return;
+    }
     for (const file of dirty) {
-      await writeFile(path.join(ROOT, file), fileCache.get(file), 'utf8');
+      const target = path.join(ROOT, file);
+      if ((await lstat(target).catch(() => null))?.isSymbolicLink()) {
+        throw new Error(`Refusing to write through symlinked doc file: ${file}`);
+      }
+      await writeFile(target, fileCache.get(file), 'utf8');
     }
     if (dirty.size > 0) console.log(`check-docs: rewrote anchored values in ${[...dirty].join(', ')}`);
   }

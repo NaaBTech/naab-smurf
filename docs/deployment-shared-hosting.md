@@ -27,8 +27,8 @@ dist/
     data-*.js                 roster/matchup/ability data chunks
     inter-latin-<hash>.woff2
     space-grotesk-latin-<hash>.woff2
-  heroes/                    128 portraits (256×144 PNG)
-  heroes/icons/              128 icons (32×32 PNG)
+  heroes/                    128 portraits (typically 256×144 PNG)
+  heroes/icons/              128 icons (typically 32×32 PNG)
   abilities/                 ability icons referenced by the dataset
   sitemap.xml                only when built with VITE_SITE_URL (see below)
 ```
@@ -214,6 +214,7 @@ Open the site in a private/incognito window (so your local cache is not in play)
 - [ ] `https://example.com/draft/` shows the dark homepage, the ember Dota emblem and the correct fonts (not a serif fallback).
 - [ ] `https://example.com/draft/lab` loads the Draft Lab directly, with **Quick Draft** selected.
 - [ ] **Refresh** on `https://example.com/draft/lab` — it must still render the lab, not a 404 and not the homepage.
+- [ ] Direct-load and refresh `https://example.com/draft/meta` and `https://example.com/draft/blitz` — both must render their pages, not 404.
 - [ ] DevTools → Network, filter `404`: nothing. Reload with cache disabled. Requests must start with `/draft/assets/…`.
 - [ ] Filter `LabShell`: `LabShell-<hash>.js` and `LabShell-<hash>.css` return **200** after opening the Draft Lab (they are lazy-loaded, so they appear only then).
 - [ ] A hero portrait loads (for example `/draft/heroes/antimage.png` → `200 image/png`) and icons appear in the picker.

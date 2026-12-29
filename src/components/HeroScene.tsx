@@ -382,18 +382,34 @@ export function HeroScene() {
       };
     };
 
+    let activePointerId: number | null = null;
     const setPointer = (event: PointerEvent) => {
+      if (event.isPrimary) activePointerId = event.pointerId;
       const { x, y } = toFieldPoint(event.clientX, event.clientY);
       field.setPointer(x, y, true);
     };
 
     const clearPointer = () => field.setPointer(CENTER_X, CENTER_Y, false);
-    const clearPointerIfNotMouse = (event: PointerEvent) => {
-      if (event.pointerType !== 'mouse') clearPointer();
+    // Track the pointer that owns the hover: a second (touch) pointer
+    // ending must not clear an active mouse/pen hover, and mouse/pen hover
+    // survives pointerup (only touch has no hover to return to).
+    const clearPointerOnUp = (event: PointerEvent) => {
+      if (activePointerId !== null && event.pointerId !== activePointerId) return;
+      if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') clearPointer();
+      if (event.pointerId === activePointerId) activePointerId = null;
+    };
+    const clearPointerOnCancel = (event: PointerEvent) => {
+      if (activePointerId !== null && event.pointerId !== activePointerId) return;
+      clearPointer();
+      activePointerId = null;
     };
 
     // `burst()` owns the cooldown, so a rapid second click is simply ignored.
     const onPointerDown = (event: PointerEvent) => {
+      // Primary button only: right/middle clicks (and secondary touches)
+      // must not scatter the embers.
+      if (event.isPrimary === false || event.button !== 0) return;
+      activePointerId = event.pointerId;
       const { x, y } = toFieldPoint(event.clientX, event.clientY);
       field.setPointer(x, y, true);
       if (field.burst(x, y, event.timeStamp)) {
@@ -407,11 +423,11 @@ export function HeroScene() {
         scene.addEventListener('pointermove', setPointer, { passive: true });
         scene.addEventListener('pointerleave', clearPointer, { passive: true });
         scene.addEventListener('pointerdown', onPointerDown, { passive: true });
-        // A non-mouse press released (touch/pen) or cancelled outside the scene
-        // must not leave the reticle and turbulence stuck on; desktop mouse
-        // stays active until pointerleave so clicking to scatter keeps hover.
-        scene.addEventListener('pointerup', clearPointerIfNotMouse, { passive: true });
-        scene.addEventListener('pointercancel', clearPointer, { passive: true });
+        // A touch press released, or any press cancelled, outside the scene
+        // must not leave the reticle and turbulence stuck on; mouse/pen
+        // hover stays active until pointerleave.
+        scene.addEventListener('pointerup', clearPointerOnUp, { passive: true });
+        scene.addEventListener('pointercancel', clearPointerOnCancel, { passive: true });
       }
       raf = window.requestAnimationFrame(frame);
     } else {
@@ -495,8 +511,8 @@ export function HeroScene() {
       scene.removeEventListener('pointermove', setPointer);
       scene.removeEventListener('pointerleave', clearPointer);
       scene.removeEventListener('pointerdown', onPointerDown);
-      scene.removeEventListener('pointerup', clearPointerIfNotMouse);
-      scene.removeEventListener('pointercancel', clearPointer);
+      scene.removeEventListener('pointerup', clearPointerOnUp);
+      scene.removeEventListener('pointercancel', clearPointerOnCancel);
       document.removeEventListener('visibilitychange', onVisibility);
       reduceQuery.removeEventListener('change', onReduceChange);
       viewObserver?.disconnect();

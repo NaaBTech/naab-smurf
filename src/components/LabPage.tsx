@@ -83,7 +83,7 @@ export function LabPage({
   shareNotice: string[];
   onDismissShareNotice: () => void;
   /** A saved draft in another mode (or behind a seeded preview), offered instead of forced on entry. */
-  savedDraft?: { label: string; note?: string } | null;
+  savedDraft?: { label: string; note?: string; dismissLabel?: string } | null;
   onRestoreSaved?: () => void;
   onDismissSaved?: () => void;
 }) {
@@ -714,7 +714,11 @@ export function LabPage({
                   onClick={() => {
                     apply({ type: 'rapClearBans' });
                     // This button unmounts once bans are cleared.
-                    window.requestAnimationFrame(() => recordBansRef.current?.focus({ preventScroll: true }));
+                    window.requestAnimationFrame(() => {
+                      if (document.activeElement === document.body) {
+                        recordBansRef.current?.focus({ preventScroll: true });
+                      }
+                    });
                   }}
                 >
                   Clear bans
@@ -836,7 +840,7 @@ export function LabPage({
               onDismissSaved?.();
               focusBoardTitle();
             }}
-            aria-label="Dismiss saved draft notice"
+            aria-label={savedDraft.dismissLabel ?? 'Dismiss saved draft notice'}
           >
             <Icon name="close" size={14} />
           </button>

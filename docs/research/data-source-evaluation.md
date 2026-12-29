@@ -121,7 +121,7 @@ It is the only evaluated source that provides directional pairwise counts and a 
 
 ### Steam CDN — images
 
-Hero portraits (`256×144`) and icons (`32×32`) are downloaded from Valve's Steam CDN and self-hosted. This avoids third-party image requests at runtime and makes the static build self-contained. Hero imagery belongs to Valve and is used for identification; the non-affiliation notice is repeated in the UI and README.
+Hero portraits (typically `256×144`) and icons (typically `32×32`) are downloaded from Valve's Steam CDN and self-hosted. This avoids third-party image requests at runtime and makes the static build self-contained. Hero imagery belongs to Valve and is used for identification; the non-affiliation notice is repeated in the UI and README.
 
 ---
 

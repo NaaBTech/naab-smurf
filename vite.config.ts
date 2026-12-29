@@ -21,16 +21,16 @@ function normalizeSiteOrigin(raw: string): string {
   try {
     url = new URL(trimmed);
   } catch {
-    throw new Error(`VITE_SITE_URL is not a valid absolute URL: ${trimmed}`);
+    throw new Error('VITE_SITE_URL is not a valid absolute URL (value not echoed; it may contain credentials).');
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error(`VITE_SITE_URL must use http(s): ${trimmed}`);
+    throw new Error(`VITE_SITE_URL must use http(s), got protocol ${url.protocol}`);
   }
   if (url.username || url.password || url.search || url.hash) {
-    throw new Error(`VITE_SITE_URL must be a bare origin without credentials, query, or fragment: ${trimmed}`);
+    throw new Error('VITE_SITE_URL must be a bare origin without credentials, query, or fragment.');
   }
   if (url.pathname !== '' && url.pathname !== '/') {
-    throw new Error(`VITE_SITE_URL must be a bare origin without a path: ${trimmed}`);
+    throw new Error('VITE_SITE_URL must be a bare origin without a path.');
   }
   if (url.protocol === 'http:') {
     console.warn(
@@ -146,7 +146,14 @@ function buildOnlyMetaCsp(): Plugin {
 // used — `/` for a root deploy, `/draft/` for the subdirectory deploy.
 // Release builds must use an explicit root-or-subdirectory path starting and ending with `/`.
 function assertSafeBase(base: string, source: string): void {
-  if (!/^\/(?:[A-Za-z0-9._~-]+\/)*$/.test(base) || base.split('/').some((seg) => seg === '.' || seg === '..')) {
+  // Dot-leading segments (/.hidden/) pass a naive charset check but the
+  // shipped .htaccess 404s every dot-segment, and a base of /assets/
+  // collides with its missing-asset rule: both would build green and
+  // deploy broken, which is what this assertion exists to prevent.
+  if (
+    !/^\/(?:[A-Za-z0-9_~-][A-Za-z0-9._~-]*\/)*$/.test(base) ||
+    base.split('/').some((seg) => seg === 'assets')
+  ) {
     throw new Error(`${source} must be an absolute base with a trailing slash (e.g. /draft/): ${base}`);
   }
 }
@@ -222,9 +229,14 @@ function sitemapXml(siteOrigin: string): Plugin {
         );
       });
       const sitemapLine = `Sitemap: ${siteOrigin}${base}sitemap.xml`;
-      const next = robots.split(/\r?\n/).includes(sitemapLine)
-        ? robots
-        : `${robots}${robots.endsWith('\n') || robots === '' ? '' : '\n'}${sitemapLine}\n`;
+      // Replace any pre-existing Sitemap: line (a stale origin must not
+      // survive beside the generated one) instead of appending a second.
+      const kept = robots
+        .split(/\r?\n/)
+        .filter((line) => !/^\s*Sitemap:/i.test(line))
+        .join('\n')
+        .replace(/\n+$/, '');
+      const next = `${kept}${kept === '' ? '' : '\n'}${sitemapLine}\n`;
       this.emitFile({ type: 'asset', fileName: 'robots.txt', source: next });
     },
   };

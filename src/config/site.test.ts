@@ -69,7 +69,7 @@ describe('site configuration', () => {
     expect(htaccess).toContain('Content-Security-Policy');
     expect(htaccess).toContain("style-src-attr 'unsafe-inline'");
     expect(htaccess).toContain('Cross-Origin-Resource-Policy');
-    expect(htaccess).toContain('RedirectMatch 404 (\\.(bak|swp|log)|~)$');
+    expect(htaccess).toContain('RedirectMatch 404 (?i)(\\.(bak|swp|log)|~)$');
     expect(htaccess).not.toContain('([a-z0-9]{4000,})');
 
     // Brand/tagline copy in the static shell must track site.ts, the single
@@ -102,7 +102,7 @@ describe('site configuration', () => {
     expect(htaccess).toContain('key|pem|crt|p12|pfx|db|sqlite|dump|orig|save|zip|tar|gz|7z|rar');
     // Shell revalidates privately; 404s are never stored.
     expect(htaccess).toContain('Cache-Control "private, no-cache, must-revalidate"');
-    expect(htaccess).toContain('Cache-Control "no-store" "expr=%{REQUEST_STATUS} == 404"');
+    expect(htaccess).toContain('Cache-Control "no-store" "expr=%{REQUEST_STATUS} >= 400"');
     // Single cache mechanism per type: hashed JS/CSS/woff2 are covered by
     // the immutable FilesMatch header, so mod_expires must not also emit a
     // Cache-Control for them (duplicate headers). Images keep expires.

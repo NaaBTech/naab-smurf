@@ -23,7 +23,7 @@ Read `docs/HANDOVER.md` before changing anything. It is the authoritative descri
 ## Commands
 
 ```bash
-npm run dev        # 127.0.0.1:5173
+npm run dev        # Vite default http://localhost:5173 (no server.host pinned)
 npm run typecheck
 npm run lint
 npm test

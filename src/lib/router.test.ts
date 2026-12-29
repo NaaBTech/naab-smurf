@@ -86,6 +86,14 @@ describe('router', () => {
     expect(legacyRedirect(at('/draft/captains', '?d=payload'), '/draft/')).toBe('/draft/lab?d=payload');
   });
 
+  it('legacy hash params win over stale duplicates and keep the fragment', () => {
+    expect(legacyRedirect(at('/', '?d=stale', '#/lab?d=fresh'), '/')).toBe('/lab?d=fresh');
+    expect(legacyRedirect(at('/', '', '#/lab#section'), '/')).toBe('/lab#section');
+    expect(legacyRedirect(at('/draft/', '', '#/lab?d=abc#section'), '/draft/')).toBe(
+      '/draft/lab?d=abc#section',
+    );
+  });
+
   it('builds base-aware asset hrefs for root and /draft/ deployments', () => {
     expect(assetHref('heroes/abaddon.png', '/')).toBe('/heroes/abaddon.png');
     expect(assetHref('heroes/abaddon.png', '/draft/')).toBe('/draft/heroes/abaddon.png');

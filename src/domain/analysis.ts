@@ -208,6 +208,7 @@ export function mechanicalCountersFor(hero: Hero, enemies: Hero[]): CounterEvide
         edge: curated.strength * 2,
         confidence: 'moderate',
         ability: curated.ability,
+        abilityHeroSlugs: [hero.slug],
       });
       continue;
     }
@@ -233,6 +234,7 @@ export function mechanicalCountersFor(hero: Hero, enemies: Hero[]): CounterEvide
         edge: best.strength * 1.6,
         confidence: 'limited',
         ability: best.ability,
+        abilityHeroSlugs: [hero.slug],
       });
     }
   }
@@ -336,12 +338,13 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
         detail: curated.detail,
         edge: curated.strength * 2,
         ability: curated.ability,
+        abilityHeroSlugs: [hero.slug, ally.slug],
         execution: curated.execution,
         risk: curated.risk,
       });
       continue;
     }
-    let best: { priority: number; strength: number; label: string; detail: string; ability: string } | null = null;
+    let best: { priority: number; strength: number; label: string; detail: string; ability: string; ownerSlug: string } | null = null;
     for (const rule of MODELED_SYNERGIES) {
       const forwardOwn = traitForNamed(hero, rule.a);
       const forwardPartner = traitFor(ally, rule.b);
@@ -353,6 +356,7 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
           label: rule.label,
           detail: rule.detail(forwardOwn.ability, ally),
           ability: forwardOwn.ability,
+          ownerSlug: hero.slug,
         };
       }
       const reverseOwn = traitForNamed(ally, rule.a);
@@ -365,6 +369,7 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
           label: rule.label,
           detail: rule.detail(reverseOwn.ability, hero),
           ability: reverseOwn.ability,
+          ownerSlug: ally.slug,
         };
       }
     }
@@ -380,6 +385,7 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
           label: 'Save for a vulnerable core',
           detail: `${ownSave.ability} gives ${ally.name} a recovery window when the core is caught out.`,
           ability: ownSave.ability,
+          ownerSlug: hero.slug,
         };
       }
     }
@@ -393,6 +399,7 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
           label: 'Save for a vulnerable core',
           detail: `${allySave.ability} gives ${hero.name} a recovery window when the core is caught out.`,
           ability: allySave.ability,
+          ownerSlug: ally.slug,
         };
       }
     }
@@ -403,6 +410,7 @@ export function synergiesFor(hero: Hero, allies: Hero[]): SynergyEvidence[] {
         detail: best.detail,
         edge: best.strength * 2,
         ability: best.ability,
+        abilityHeroSlugs: [best.ownerSlug],
       });
     }
   }
@@ -417,6 +425,7 @@ function comboEvidence(combo: (typeof CURATED_COMBOS)[number]): SynergyEvidence 
     detail: combo.detail,
     edge: 5,
     ability: combo.abilities.join(' · '),
+    abilityHeroSlugs: [...combo.heroes],
     execution: combo.execution,
     risk: combo.risk,
     combo: members.map((hero, index) => hero?.name ?? combo.heroes[index]).join(' + '),
@@ -488,10 +497,17 @@ function heroDimensionContribution(hero: Hero, def: DimensionDef): { raw: number
   const traits: string[] = [];
   let topScore = 0;
   let topAbility: string | undefined;
+  const seenKeys = new Set<string>();
   for (const trait of profile.traits) {
     const weight = def.weights[trait.key];
     if (!weight) continue;
-    const weighted = trait.strength * weight;
+    // A second trait with the same key (Lion: Hex + Earth Spike, both
+    // reliableDisable 3) is real but diminishing: counting both at full
+    // weight let a solo hero saturate a dimension (92/100) that no other
+    // single hero reaches. Strongest counts full, repeats at 35%.
+    const repeat = seenKeys.has(trait.key);
+    seenKeys.add(trait.key);
+    const weighted = trait.strength * weight * (repeat ? 0.35 : 1);
     raw += weighted;
     if (trait.ability) {
       traits.push(`${hero.name}: ${trait.ability}`);
@@ -820,7 +836,7 @@ function dimensionGapFit(
     const ratio = clamp(contribution.raw / def.cap, 0, 1);
     const value = ratio * (gap / def.target) * 3.2;
     points += value;
-    if (value >= 0.65) {
+    if (value > 0) {
       // Cite the same ability the structured `ability` field (and its icon)
       // names: traits[0] is profile order, which can differ from the
       // highest-weighted trait topAbility selects.
@@ -832,11 +848,30 @@ function dimensionGapFit(
         text: `Adds ${def.label.toLowerCase()}: ${cited}.`,
         weight: value,
         ability: contribution.topAbility,
+        abilityHeroSlugs: [candidate.slug],
         evidence: 'modelled',
       });
     }
   }
-  return { points: clamp(points, 0, 14), reasons: reasons.sort((a, b) => b.weight - a.weight).slice(0, 3) };
+  // Displayed weights must account for the points: scale to the cap, show
+  // the top three, and fold everything unlisted into one aggregate reason
+  // instead of silently dropping it from the accounting.
+  const capped = clamp(points, 0, 14);
+  const scale = points > 0 ? capped / points : 1;
+  const sorted = reasons
+    .map((reason) => ({ ...reason, weight: reason.weight * scale }))
+    .sort((a, b) => b.weight - a.weight);
+  const shown = sorted.slice(0, 3);
+  const remainder = capped - shown.reduce((sum, reason) => sum + reason.weight, 0);
+  if (remainder > 0.01) {
+    shown.push({
+      kind: 'composition',
+      text: 'Other composition fit across the remaining dimensions.',
+      weight: remainder,
+      evidence: 'modelled',
+    });
+  }
+  return { points: capped, reasons: shown };
 }
 
 interface LaneResult {
@@ -980,6 +1015,13 @@ interface EvaluationPool {
   antiSeverityByLabel: Map<string, number>;
 }
 
+/** Scale a component's reason weights so they sum to its capped total. */
+function scaleReasonsToTotal(reasons: RecommendationReason[], rawTotal: number, cappedTotal: number): void {
+  if (rawTotal === 0 || rawTotal === cappedTotal) return;
+  const scale = cappedTotal / rawTotal;
+  for (const reason of reasons) reason.weight *= scale;
+}
+
 function evaluateCandidate(
   candidate: Hero,
   position: Position,
@@ -1002,13 +1044,14 @@ function evaluateCandidate(
   const reasons: RecommendationReason[] = [];
 
   let counterPoints = 0;
+  const counterReasons: RecommendationReason[] = [];
   for (const evidence of counters.slice(0, 4)) {
     const weight =
       evidence.kind === 'statistical'
         ? clamp((evidence.edge ?? 0) * 1.1 * CONFIDENCE_WEIGHT[evidence.confidence], -8, 8)
         : clamp(evidence.edge * 1.15, -8, 8);
     counterPoints += weight;
-    reasons.push({
+    counterReasons.push({
       kind: evidence.kind === 'mechanical' ? 'mechanical' : 'matchup',
       text:
         evidence.kind === 'statistical'
@@ -1016,25 +1059,34 @@ function evaluateCandidate(
           : `${evidence.ability ?? 'Mechanical answer'}: ${evidence.detail}`,
       weight,
       ability: evidence.ability,
+      abilityHeroSlugs: evidence.abilityHeroSlugs,
       evidence: evidence.kind === 'statistical' ? 'statistical' : 'curated',
       confidence: evidence.confidence,
     });
   }
+  const rawCounterPoints = counterPoints;
   counterPoints = clamp(counterPoints, -14, 14);
+  scaleReasonsToTotal(counterReasons, rawCounterPoints, counterPoints);
+  reasons.push(...counterReasons);
 
   let synergyPoints = 0;
+  const synergyReasons: RecommendationReason[] = [];
   for (const evidence of synergies.slice(0, 3)) {
     const weight = clamp(evidence.edge * 0.8, 0, 7);
     synergyPoints += weight;
-    reasons.push({
+    synergyReasons.push({
       kind: 'synergy',
       text: `${evidence.label}: ${evidence.detail}`,
       weight,
       ability: evidence.ability,
+      abilityHeroSlugs: evidence.abilityHeroSlugs,
       evidence: evidence.kind === 'curated' ? 'curated' : 'modelled',
     });
   }
+  const rawSynergyPoints = synergyPoints;
   synergyPoints = clamp(synergyPoints, 0, 14);
+  scaleReasonsToTotal(synergyReasons, rawSynergyPoints, synergyPoints);
+  reasons.push(...synergyReasons);
 
   const rolePoints = role.score * 1.1;
   // The score term and the displayed reason weight are the same number: an
@@ -1088,6 +1140,7 @@ function evaluateCandidate(
   }
   let antiPenalty = 0;
   let escalatedCount = 0;
+  const antiReasons: RecommendationReason[] = [];
   for (const finding of worstByLabel.values()) {
     const rank = SEVERITY_RANK[finding.severity];
     const previousRank = pool.antiSeverityByLabel.get(finding.label) ?? 0;
@@ -1095,15 +1148,20 @@ function evaluateCandidate(
     const penalty = penaltyForRank(rank) - penaltyForRank(previousRank);
     antiPenalty += penalty;
     escalatedCount += 1;
-    reasons.push({
+    antiReasons.push({
       kind: 'antiSynergy',
       text: previousRank > 0 ? `Escalated: ${finding.label}: ${finding.detail}` : `${finding.label}: ${finding.detail}`,
       weight: -penalty,
       evidence: 'modelled',
     });
   }
+  // The +1 escalation charge and the 12 cap are part of the score, so
+  // they are folded into the displayed weights proportionally.
+  const rawAntiPenalty = antiPenalty;
   if (escalatedCount > 0) antiPenalty += 1;
   antiPenalty = clamp(antiPenalty, 0, 12);
+  scaleReasonsToTotal(antiReasons, -rawAntiPenalty, -antiPenalty);
+  reasons.push(...antiReasons);
 
   const contextPenalty = context.rank !== 'all' ? 1.2 : 0;
   if (context.rank !== 'all') {
@@ -1113,6 +1171,7 @@ function evaluateCandidate(
       weight: -contextPenalty,
       evidence: 'statistical',
       confidence: 'limited',
+      pinned: true,
     });
   }
   const patchPenalty = context.patch !== DATASET.gamePatch ? 2 : 0;
@@ -1123,6 +1182,7 @@ function evaluateCandidate(
       weight: -patchPenalty,
       evidence: 'curated',
       confidence: 'limited',
+      pinned: true,
     });
   }
 
@@ -1163,15 +1223,31 @@ function evaluateCandidate(
       : `${statSamples} matchup sample${statSamples === 1 ? '' : 's'} ≥30 games · ${mechanical} mechanical note${mechanical === 1 ? '' : 's'} · ${synergies.length} synergy link${synergies.length === 1 ? '' : 's'}`;
 
   const suggestedPositions = role.preferred.length ? role.preferred.slice(0, 3) : [position];
+  const sortedReasons = [...reasons].sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight));
+  const pinnedReasons = sortedReasons.filter((reason) => reason.pinned);
+  const unpinnedReasons = sortedReasons.filter((reason) => !reason.pinned);
+  const shownUnpinned = unpinnedReasons.slice(0, Math.max(0, 7 - pinnedReasons.length));
+  const shownReasons = [...shownUnpinned, ...pinnedReasons];
+  const unlistedWeight = unpinnedReasons
+    .slice(shownUnpinned.length)
+    .reduce((sum, reason) => sum + reason.weight, 0);
+  if (Math.abs(unlistedWeight) > 0.01) {
+    shownReasons.push({
+      kind: 'data',
+      text: 'Smaller factors combined (see full evidence below).',
+      weight: unlistedWeight,
+      evidence: 'modelled',
+    });
+  }
   return {
-    rawReasons: reasons.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)),
+    rawReasons: sortedReasons,
     recommendation: {
       hero: candidate,
       score,
       category,
       suggestedPositions,
       primaryPosition: position,
-      reasons: reasons.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 7),
+      reasons: shownReasons,
       mainReason,
       counters: counters.slice(0, 4),
       synergies: synergies.slice(0, 4),
@@ -1339,6 +1415,7 @@ export function banRecommendations(
           text: `${evidence.ability ?? 'Mechanical answer'} threatens ${ours.name}: ${evidence.detail}`,
           weight: evidence.edge,
           ability: evidence.ability,
+          abilityHeroSlugs: evidence.abilityHeroSlugs,
           evidence: 'curated',
         });
       }
@@ -1355,6 +1432,7 @@ export function banRecommendations(
           text: `Fits their draft: ${evidence.detail}`,
           weight: evidence.edge * 0.7,
           ability: evidence.ability,
+          abilityHeroSlugs: evidence.abilityHeroSlugs,
           evidence: evidence.kind === 'curated' ? 'curated' : 'modelled',
         });
       }
@@ -1368,6 +1446,7 @@ export function banRecommendations(
           text: `Completes their combo: ${evidence.label}. ${evidence.detail}`,
           weight,
           ability: evidence.ability,
+          abilityHeroSlugs: evidence.abilityHeroSlugs,
           evidence: 'curated',
         });
       }
@@ -1395,10 +1474,25 @@ export function banRecommendations(
             : 'limited';
     if (context.rank !== 'all') confidence = downgradeConfidence(confidence);
     if (context.patch !== DATASET.gamePatch) confidence = downgradeConfidence(confidence);
+    const sortedBanReasons = [...reasons].sort(
+      (a, b) => b.weight - a.weight || Math.abs(b.weight) - Math.abs(a.weight),
+    );
+    const shownBanReasons = sortedBanReasons.slice(0, 5);
+    const unlistedBanWeight = sortedBanReasons
+      .slice(5)
+      .reduce((sum, reason) => sum + reason.weight, 0);
+    if (Math.abs(unlistedBanWeight) > 0.01) {
+      shownBanReasons.push({
+        kind: 'data',
+        text: 'Smaller factors combined.',
+        weight: unlistedBanWeight,
+        evidence: 'modelled',
+      });
+    }
     out.push({
       hero: candidate,
       score,
-      reasons: reasons.sort((a, b) => b.weight - a.weight || Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 5),
+      reasons: shownBanReasons,
       threatTo: threatTo.slice(0, 3),
       confidence,
     });
@@ -1499,7 +1593,15 @@ export function draftAdvantage(state: DraftState, _context: AnalysisContext = DE
         synergyPairs += 1;
       }
     }
-    const synergyIndex = clamp(50 + (synergyPairs > 0 ? synergyPoints / synergyPairs : 0) * 1.8, 0, 100);
+    // Completed curated combos credit every other surface (candidate, ban,
+    // team analysis); the advantage index must see them too, as one extra
+    // pair-equivalent per combo.
+    const comboPoints = combosFor(heroes).reduce((sum, item) => sum + item.edge, 0);
+    const synergyIndex = clamp(
+      50 + (synergyPairs > 0 ? (synergyPoints + comboPoints) / synergyPairs : 0) * 1.8,
+      0,
+      100,
+    );
     const rawIndex = compScore * 0.45 + matchupIndex * 0.35 + synergyIndex * 0.2;
     // Against an empty 0-hero opponent, a partial lineup must never score below
     // the empty side on coverage alone (e.g. a solo low-coverage carry like

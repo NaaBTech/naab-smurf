@@ -1,4 +1,9 @@
-# NaaB Smurf — Dota 2 Draft Lab
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.svg">
+    <img src="assets/brand/logo-light.svg" alt="NaaB Smurf" width="520">
+  </picture>
+</p>
 
 [![CI](https://github.com/NaaBTech/naab-smurf/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NaaBTech/naab-smurf/actions/workflows/ci.yml)
 [![Security](https://github.com/NaaBTech/naab-smurf/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/NaaBTech/naab-smurf/actions/workflows/security.yml)
@@ -83,13 +88,13 @@ Data tools:
 
 ```bash
 npm run data:check  # lightweight OpenDota change check (no full pull)
-npm run data:fetch  # fetch OpenDota material + images (reuses cache unless --refresh)
+npm run data:fetch  # fetch OpenDota material + images (reuses cache; force with: npm run data:fetch -- --refresh)
 npm run data:build  # rebuild src/data/generated from the cache
 npm run data:update # fetch with --refresh, then build (the normal refresh path)
 npm run check:docs  # verify anchored doc values against the dataset (--write refreshes them)
 ```
 
-`data:fetch` reuses `data/cache/` when present and refuses to reuse material fetched under a different `DOTA_PATCH` label — pass `--refresh` (as `data:update` does) after a patch change instead of relabelling old statistics. The fetch stage writes `data/cache/` (including its `manifest.json`), `public/heroes/` (+ `icons/`) and `public/abilities/`; the build stage writes only the five JSON files in `src/data/generated/`. See [docs/architecture/data-pipeline.md](docs/architecture/data-pipeline.md).
+`data:fetch` reuses `data/cache/` when present and refuses to reuse material fetched under a different `DOTA_PATCH` label — pass `-- --refresh` (as `data:update` does internally; npm swallows a bare `--refresh`) after a patch change instead of relabelling old statistics. The fetch stage writes `data/cache/` (including its `manifest.json`), `public/heroes/` (+ `icons/`) and `public/abilities/`; the build stage writes only the five JSON files in `src/data/generated/`. See [docs/architecture/data-pipeline.md](docs/architecture/data-pipeline.md).
 
 ---
 
@@ -201,7 +206,7 @@ The lab, meta snapshot, blitz trainer and data-notes dialog are split out of the
 
 `LabShell`, `MetaPage`, `BlitzPage` and `DataNotes` load with `React.lazy` + `Suspense`, their stylesheets travel with their chunks, and the home route reads a lightweight dataset metadata module (`src/data/dataset.ts`) rather than the full matchup/hero/profile data — keep it that way: importing the `src/data` barrel from a home component collapses the split. The lab chunks remain large because they carry the full directional matchup table and the analysis engine; both are required for offline, static analysis. No functionality was removed to hit a size target. Upload the whole `assets/` folder on deploy; never cherry-pick files by name.
 
-Hero images are self-hosted, lazy-loaded and sized (256×144 portraits, 32×32 icons). The picker renders 128 cards; off-screen images use `loading="lazy"`.
+Hero images are self-hosted, lazy-loaded and sized (portraits typically 256×144, icons typically 32×32; a few upstream files differ slightly). The picker renders 128 cards; off-screen images use `loading="lazy"`.
 
 **Load budget** (cold cache): the homepage loads the index + vendor-react JS, the index CSS and the two self-hosted fonts, and paints its first content before the lazy routes are ever requested; opening the lab adds the lazy lab/analysis/roster/matchup chunks. Portrait images are `loading="lazy" decoding="async"`, so only the visible grid rows load.
 
@@ -344,3 +349,5 @@ Security policy for this project is documented in [SECURITY.md](SECURITY.md). Co
 - [Code of Conduct](https://github.com/NaaBTech/.github/blob/main/CODE_OF_CONDUCT.md)
 - [Contributing Guidelines](https://github.com/NaaBTech/.github/blob/main/CONTRIBUTING.md)
 - [Support](https://github.com/NaaBTech/.github/blob/main/SUPPORT.md)
+
+Part of [NaaB Tech](https://github.com/NaaBTech).

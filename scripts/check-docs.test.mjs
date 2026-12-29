@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findStaleFigures, formatCount, formatMedian, medianOf } from './check-docs.mjs';
+import { findOrgConsistencyProblems, findStaleFigures, formatCount, formatMedian, medianOf } from './check-docs.mjs';
 
 describe('check-docs helpers', () => {
   it('formats counts with thousands separators', () => {
@@ -20,5 +20,16 @@ describe('check-docs helpers', () => {
     expect(findStaleFigures('208 passing tests across 22 files')).not.toEqual([]);
     expect(findStaleFigures('the index chunk is 79.10 kB')).not.toEqual([]);
     expect(findStaleFigures('128 heroes, 24 actions, median 37 games')).toEqual([]);
+    expect(findStaleFigures('267 unit tests')).not.toEqual([]);
+    expect(findStaleFigures('tests: 267')).not.toEqual([]);
+    expect(findStaleFigures('bundle is 1.2 MB')).not.toEqual([]);
+  });
+
+  it('enforces org consistency and rejects the old README form', () => {
+    const readme = 'srcset="assets/brand/logo-dark.svg" src="assets/brand/logo-light.svg" alt="NaaB Smurf" width="520" Part of [NaaB Tech](https://github.com/NaaBTech)';
+    const pkg = { author: 'NaaB Tech', repository: { url: 'https://github.com/NaaBTech/naab-smurf.git' } };
+    expect(findOrgConsistencyProblems(readme, pkg, true)).toEqual([]);
+    expect(findOrgConsistencyProblems('# NaaB Smurf', {}, false)).not.toEqual([]);
+    expect(findOrgConsistencyProblems(readme.replace('width="520"', 'width="300"'), pkg, true)).not.toEqual([]);
   });
 });

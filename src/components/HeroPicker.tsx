@@ -167,7 +167,7 @@ export function HeroPicker({
           <span className="eyebrow">Hero pool</span>
           <h2>Choose a hero</h2>
         </div>
-        <span className="picker__count">
+        <span className="picker__count" aria-live="polite">
           {available}
           <small>ready</small>
         </span>

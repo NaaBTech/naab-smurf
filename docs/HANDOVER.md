@@ -1,6 +1,6 @@
 # Handover — NaaB Smurf Draft Lab
 
-Last verified: **2026-12-23**. This document describes the repository as it actually is, not an earlier plan. Everything below was checked against the current source, the generated dataset and a fresh production build.
+Last verified: **2026-12-28**. This document describes the repository as it actually is, not an earlier plan. Everything below was checked against the current source, the generated dataset and a fresh production build.
 
 ---
 
@@ -35,7 +35,7 @@ At runtime the app reads only bundled JSON. `localStorage` stores the current dr
 | UI | React 19 + React DOM 19, function components and hooks, no state library |
 | Build | Vite 8, `@vitejs/plugin-react` 6, TypeScript 7 (`tsc --noEmit`) |
 | Tests | Vitest 5 + Testing Library + jsdom |
-| Lint | oxlint 1.96 (`npm run lint`, `oxlint src scripts`) |
+| Lint | oxlint 1.99 (`npm run lint`, `oxlint src scripts`) |
 | Styling | Hand-written CSS with custom properties (`src/styles/`), no CSS framework |
 | Animation | Hand-written Canvas 2D ember field (`src/components/emberField.ts` + `HeroScene.tsx`), one `requestAnimationFrame` loop; no animation library |
 | Hosting | Any static Apache host (DirectAdmin/cPanel), no Node runtime |
@@ -165,7 +165,7 @@ Requires Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` (enforced by `engines` in `p
 
 ```bash
 npm ci                 # or npm install
-npm run dev            # http://127.0.0.1:5173
+npm run dev            # Vite dev server (default http://localhost:5173; add -- --host 127.0.0.1 --port 5173 to pin it)
 npm run typecheck      # tsc --noEmit
 npm run lint           # oxlint src scripts
 npm test               # vitest run
@@ -181,13 +181,13 @@ Data tooling (network access needed; not required for normal development):
 ```bash
 npm run data:check     # lightweight OpenDota change check (no full pull)
 npm run data:fetch     # OpenDota + Steam CDN → data/cache, public/heroes (+icons), public/abilities
-                       # (reuses cache; --refresh forces a fresh pull)
+                       # (reuses cache; npm run data:fetch -- --refresh forces a fresh pull)
 npm run data:build     # cache → src/data/generated only (five JSON files)
-npm run data:update    # data:fetch --refresh, then data:build
+npm run data:update    # fetch with --refresh, then data:build
 npm run check:docs     # docs/dataset consistency guard (--write refreshes anchored doc values)
 ```
 
-`npm run data:build` writes a **new dataset ID from the build date**. A patch-label change requires a refreshed cache: reusing material fetched under a different `DOTA_PATCH` fails instead of relabelling it, so use `data:update` (or `data:fetch --refresh`) and set the `DOTA_*` release/verified dates for the new patch. After regenerating, run `node scripts/check-docs.mjs --write`, then re-run tests.
+`npm run data:build` writes a **new dataset ID from the build date**. A patch-label change requires a refreshed cache: reusing material fetched under a different `DOTA_PATCH` fails instead of relabelling it, so use `data:update` (or `npm run data:fetch -- --refresh`) and set the `DOTA_*` release/verified dates for the new patch. After regenerating, run `node scripts/check-docs.mjs --write`, then re-run tests.
 
 Verification conventions used in this repo: report the actual test count and exit codes from the run you performed (exact counts are deliberately not pinned in prose — `npm run check:docs` forbids them here, in the README and in the current section of the testing report), and run browser checks against the *production build*, not the dev server.
 

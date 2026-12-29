@@ -8,6 +8,14 @@
   },
   "type": "module",
   "description": "NaaB Smurf — Dota 2 Draft Lab, explainable draft intelligence",
+  "author": "NaaB Tech",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NaaBTech/naab-smurf.git"
+  },
+  "bugs": {
+    "url": "https://github.com/NaaBTech/naab-smurf/issues"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

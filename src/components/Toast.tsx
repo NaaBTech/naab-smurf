@@ -27,7 +27,20 @@ export function useToasts() {
   const pauseSources = useRef(new Map<number, Set<'hover' | 'focus'>>());
 
   const dismiss = useCallback((id: number) => {
+    // If keyboard focus is inside the toast being removed (manual dismiss
+    // or eviction by a newer toast), rescue it instead of dropping to
+    // <body> — inside a modal that would strand focus behind the dialog.
+    const active = document.activeElement as HTMLElement | null;
+    const focusInside = Boolean(active?.closest(`[data-toast-id="${id}"]`));
     setToasts((current) => current.filter((toast) => toast.id !== id));
+    if (focusInside) {
+      window.requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return;
+        const next = document.querySelector<HTMLElement>('[data-toast-viewport] .toast button');
+        const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+        (next ?? dialog ?? document.querySelector<HTMLElement>('main#main'))?.focus({ preventScroll: true });
+      });
+    }
     orderRef.current = orderRef.current.filter((item) => item !== id);
     const timer = timers.current.get(id);
     if (timer) window.clearTimeout(timer);
@@ -47,6 +60,15 @@ export function useToasts() {
       // live timer behind that fires a meaningless dismiss seconds later.
       while (orderRef.current.length > 3) {
         const evicted = orderRef.current.shift()!;
+        const active = document.activeElement as HTMLElement | null;
+        if (active?.closest(`[data-toast-id="${evicted}"]`)) {
+          window.requestAnimationFrame(() => {
+            if (document.activeElement !== document.body) return;
+            const next = document.querySelector<HTMLElement>('[data-toast-viewport] .toast button');
+            const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+            (next ?? dialog ?? document.querySelector<HTMLElement>('main#main'))?.focus({ preventScroll: true });
+          });
+        }
         const evictedTimer = timers.current.get(evicted);
         if (evictedTimer) window.clearTimeout(evictedTimer);
         timers.current.delete(evicted);
@@ -110,6 +132,7 @@ export function ToastViewport({
   const renderToast = (toast: ToastItem) => (
     <div
       key={toast.id}
+      data-toast-id={toast.id}
       className={`toast toast--${toast.tone}`}
       role={toast.tone === 'error' ? 'alert' : undefined}
       onMouseEnter={() => onPause?.(toast.id, 'hover')}

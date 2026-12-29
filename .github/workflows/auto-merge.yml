@@ -6,6 +6,9 @@ on:
       - opened
       - synchronize
       - reopened
+      - ready_for_review
+      - converted_to_draft
+      - edited
 
 permissions:
   contents: read
@@ -16,21 +19,9 @@ concurrency:
 
 jobs:
   auto-merge:
-    if: >-
-      !github.event.pull_request.head.repo.fork &&
-      github.event.pull_request.head.repo.id == github.event.repository.id &&
-      (
-        (
-          github.event.pull_request.user.login == 'dependabot[bot]' &&
-          github.actor == 'dependabot[bot]' &&
-          startsWith(github.event.pull_request.head.ref, 'dependabot/')
-        ) ||
-        (
-          github.event.pull_request.user.login == 'github-actions[bot]' &&
-          github.actor == 'github-actions[bot]' &&
-          github.event.pull_request.head.ref == 'automated/data-update'
-        )
-      )
+    # No caller-side author/actor gate: the reusable re-verifies eligibility
+    # itself, and its stale-queue revocation job must also run when a
+    # maintainer pushes, edits, or converts the PR to draft.
     permissions:
       contents: write
       pull-requests: write
@@ -39,8 +30,8 @@ jobs:
     with:
       allowed-automation-branch: 'automated/data-update'
       required-checks: >-
-        Lint, Test, and Build (Node 22.22.2),
-        Lint, Test, and Build (Node 24),
+        Lint Test and Build (Node 22.22.2),
+        Lint Test and Build (Node 24),
         markdown / Lint Markdown files,
         secrets / Gitleaks scan,
         vulnerabilities / Trivy scan,

@@ -35,7 +35,7 @@ Environment (fetch stage only; the game-patch/date variables belong to the build
 
 - `DOTA_PATCH` — **statistical** patch label stamped into the raw manifest and the cache manifest (default `7.42`; must look like `7.42`/`7.42a`).
 - `FETCH_CONCURRENCY` — image download concurrency (default `6`; must be an integer in 1..32 or the fetch fails).
-- `REFRESH_CACHE=1` (or `--refresh`) — ignore the JSON/image cache and refetch everything (used by the daily workflow and by `npm run data:update`). Unknown CLI arguments are an error.
+- `REFRESH_CACHE=1` (or `--refresh` passed through npm as `npm run data:fetch -- --refresh`; npm swallows a bare `--refresh`) — ignore the JSON/image cache and refetch everything (used by the daily workflow and by `npm run data:update`). Unknown CLI arguments are an error.
 
 Behaviour:
 
@@ -44,16 +44,17 @@ Behaviour:
    - `/api/constants/heroes`
    - `/api/constants/hero_abilities`
    - `/api/constants/abilities`
+   - `/api/constants/patch` (daily check only, `scripts/check-data-update.mjs`)
    - `/api/heroStats`
    - `/api/heroes/{id}/matchups` for all heroes (1.1 s delay between uncached calls; retries with quadratic backoff on 429/5xx).
 3. Downloads each portrait, hero icon and referenced ability icon from Valve's Steam CDN if the file is absent or not a valid PNG (signature, IHDR/IEND and 16–1024 px dimensions are checked). Referenced abilities that cannot ship an icon are reported by name, not silently dropped.
 4. Writes `data/cache/raw.json` with heroes, stats, matchups, ability names/images, ability kits and source metadata, then prunes orphan PNGs (only after `raw.json` is safely written).
 
-Every JSON cache file is recorded in `data/cache/manifest.json` with `{fetchedAt, patch}` at fetch time. Reusing cache derives `retrievedAt` from the oldest manifest entry actually used (legacy caches without a manifest fall back to file mtimes with a warning). **Reusing material fetched under a different `DOTA_PATCH` fails** — a patch change requires `--refresh`; old statistics are never relabelled.
+Every JSON cache file is recorded in `data/cache/manifest.json` with `{fetchedAt, patch}` at fetch time. Reusing cache derives `retrievedAt` from the oldest manifest entry actually used; a cache file without a manifest entry (or with a corrupt manifest) is **not reused** — the fetch fails closed and asks for `--refresh`, because its patch label and fetch time cannot be verified. **Reusing material fetched under a different `DOTA_PATCH` fails** — a patch change requires `--refresh`; old statistics are never relabelled.
 
 The stage is **resumable**: every JSON response and image is cached. Re-running after an interruption skips existing files. A full cold fetch takes several minutes because of the rate-limit delay.
 
-No private token is used. The free OpenDota tier was sufficient at the review date (60 calls/minute, 3,000/day without a key). If a key is used, keep it in the shell/CI secret store, never in the repository or frontend.
+No private token or API key is used or supported by the scripts. The free OpenDota tier was sufficient at the review date (60 calls/minute, 3,000/day without a key).
 
 ## 3. Build stage
 
@@ -70,7 +71,7 @@ Environment (build stage):
 - `DOTA_PATCH_VERIFIED_AT` — curated-mechanics review date (default `2026-12-10`).
 - `DOTA_PATCH_RELEASED` / `DOTA_GAME_PATCH_RELEASED` — release dates; required whenever the corresponding patch label is overridden, so a new label never inherits the old patch's dates.
 
-Reads `data/cache/raw.json` and writes all five generated files (`heroes.json`, `matchups.json`, `meta.json`, `dataset.json`, `abilities.json`) via temp files renamed together. Invalid cache content fails the build **before anything is written**: duplicate/unknown ids, missing or non-integer pick/win/ban counts, wins exceeding picks, an aggregate public win rate outside the 0.35–0.65 sanity band, matchup completeness below the floors (12,000 directions / 400,000 games / 3,000 pairs with ≥50 games), duplicate ability icon filenames or normalized ability names, non-calendar or mis-ordered dates, and a future `retrievedAt`.
+Reads `data/cache/raw.json` and writes all five generated files (`heroes.json`, `matchups.json`, `meta.json`, `dataset.json`, `abilities.json`) via temp files renamed together. Invalid cache content fails the build **before anything is written**: duplicate/unknown ids, missing or non-integer pick/win/ban counts, wins exceeding picks, an aggregate public win rate outside the 0.35–0.65 sanity band, matchup completeness below the floors (12,000 directions / 400,000 games / 3,000 pairs with ≥50 games), duplicate ability icon filenames (case-insensitive) or unowned duplicate normalized ability names (shared names such as Blink/Hex get owner-qualified `name@slug` entries), non-calendar or mis-ordered dates, and a future `retrievedAt`.
 
 ### `heroes.json`
 
@@ -183,8 +184,8 @@ Known failure modes:
 - **Rate limiting / 429:** retry with backoff; the cache prevents refetching completed heroes.
 - **Partial image download:** the fetch script fails (non-zero exit) before writing the manifest, so an incomplete asset set can never be published as a successful run; re-run to fill missing files. Check `public/heroes` count before deploying.
 - **Provider schema drift:** the fetch script reads `games_played`, `wins`, and `hero_id` per matchup row and validates integers (`0 <= wins <= games`, unique opponents) before caching; the build re-validates the cached shape. A schema change fails loudly rather than coercing to zero; review the raw cache.
-- **Stale cache:** `data:fetch` deliberately reuses cache and stamps `retrievedAt` from the cache manifest, so staleness is visible rather than hidden. Use `--refresh` (or `data:update`) for a fresh pull; reusing cache under a different `DOTA_PATCH` label fails outright.
-- **Patch label mismatch:** `DOTA_PATCH` must agree across fetch and build. The cache manifest records the fetch label per file and the build refuses a raw manifest whose patch differs from its own label; fix it by re-fetching with `--refresh`, not by editing labels.
+- **Stale cache:** `data:fetch` deliberately reuses cache and stamps `retrievedAt` from the cache manifest, so staleness is visible rather than hidden. Use `npm run data:fetch -- --refresh` (or `data:update`) for a fresh pull; reusing cache under a different `DOTA_PATCH` label fails outright.
+- **Patch label mismatch:** `DOTA_PATCH` must agree across fetch and build. The cache manifest records the fetch label per file and the build refuses a raw manifest whose patch differs from its own label; fix it by re-fetching with `npm run data:fetch -- --refresh`, not by editing labels.
 - **Hero kit changes:** generated ability display names update, but curated mechanical notes do not. This is the largest manual maintenance task after a major patch.
 
 ## 6. Attribution and storage

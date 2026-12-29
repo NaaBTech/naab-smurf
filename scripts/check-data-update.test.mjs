@@ -21,6 +21,10 @@ const BASE_HEROES = [
     slug: 'antimage',
     name: 'Anti-Mage',
     cmEnabled: true,
+    attr: 'agi',
+    attack: 'Melee',
+    portrait: 'heroes/antimage.png',
+    icon: 'heroes/icons/antimage.png',
     abilities: ['Mana Break', 'Blink', 'Counterspell', 'Mana Void'],
   },
 ];
@@ -36,6 +40,10 @@ function remoteFrom(overrides = {}) {
         name: 'npc_dota_hero_antimage',
         localized_name: 'Anti-Mage',
         cm_enabled: true,
+        primary_attr: 'agi',
+        attack_type: 'Melee',
+        img: '/apps/dota2/images/dota_react/heroes/antimage.png',
+        icon: '/apps/dota2/images/dota_react/heroes/icons/antimage.png',
       },
     },
     heroAbilities: {
@@ -273,6 +281,29 @@ describe('evaluateDataUpdate fail-closed paths', () => {
     );
     expect(cm.breakingReviewNeeded).toBe(true);
     expect(cm.breakingReasons.join(' ')).toContain('Captains Mode pool changed');
+  });
+
+  it('flags hero identity changes and strips bidi controls from report text', () => {
+    const renamed = run(
+      remoteFrom({
+        heroConstants: {
+          '1': {
+            id: 1,
+            name: 'npc_dota_hero_antimage',
+            localized_name: 'Anti-Mage Renamed',
+            cm_enabled: true,
+            primary_attr: 'agi',
+            attack_type: 'Melee',
+            img: '/apps/dota2/images/dota_react/heroes/antimage.png',
+            icon: '/apps/dota2/images/dota_react/heroes/icons/antimage.png',
+          },
+        },
+      }),
+    );
+    expect(renamed.breakingReviewNeeded).toBe(true);
+    expect(renamed.breakingReasons.join(' ')).toContain('identity');
+    expect(sanitizeReportText('evil\u202ename\u2066x')).not.toContain('\u202e');
+    expect(sanitizeReportText('evil\u202ename\u2066x')).not.toContain('\u2066');
   });
 
   it('measures dataset age from sourceRetrievedAt, not generatedAt', () => {

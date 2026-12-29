@@ -139,6 +139,8 @@ After upload, in a private/incognito window:
 - [ ] Hero portraits appear in the picker (not broken images).
 - [ ] Open the Draft Lab; the URL is `/draft-lab/lab` (clean path, no hash), Quick Draft is selected, and a hero can be banned.
 - [ ] Refresh on `/draft-lab/lab` — it must reopen the lab, not 404 and not bounce to the homepage.
+- [ ] Direct-load and refresh `/draft-lab/meta` and `/draft-lab/blitz` — both must render their pages, not 404.
+- [ ] Note: this checklist uses the example folder `draft-lab`; the shipped `build:draft` base is `/draft/`. The folder you upload to must match the base the build was made with (see §1) — do not upload a `/draft/` build into `draft-lab/`.
 - [ ] Confirm `LabShell-*.js` and `LabShell-*.css` return 200 in the Network tab when the lab opens (the lazy route must resolve under the subdirectory).
 - [ ] Undo and Redo work.
 - [ ] Build a quick 5v5 and confirm composition/analysis renders.

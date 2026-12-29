@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Lint, Test, and Build (Node ${{ matrix.node }})
+    name: Lint Test and Build (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -64,6 +64,11 @@ jobs:
           grep -q '<meta property="og:url" content="https://example.com/draft/"' "${RUNNER_TEMP}/siteurl-dist/index.html"
           grep -q '<link rel="canonical" href="https://example.com/draft/"' "${RUNNER_TEMP}/siteurl-dist/index.html"
           grep -q '<loc>https://example.com/draft/lab</loc>' "${RUNNER_TEMP}/siteurl-dist/sitemap.xml"
+          grep -q 'Sitemap: https://example.com/draft/sitemap.xml' "${RUNNER_TEMP}/siteurl-dist/robots.txt"
+          grep -q '"url": "https://example.com/draft/"' "${RUNNER_TEMP}/siteurl-dist/index.html"
+          grep -q '<meta name="twitter:image" content="https://example.com/draft/og-cover.png"' "${RUNNER_TEMP}/siteurl-dist/index.html"
+          npx vite build --base=/ --outDir "${RUNNER_TEMP}/root-dist"
+          grep -q '^RewriteBase /$' "${RUNNER_TEMP}/root-dist/.htaccess"
 
       - name: Browser QA Sweep
         run: npm run test:browser

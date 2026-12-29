@@ -1,6 +1,6 @@
 # Testing and validation report
 
-Date: **2026-11-25** (original pass); §1 refreshed **2026-12-11**. Build: `npm run build` on Node 24.20.0 / npm 12.2.3, Windows.
+Date: **2026-11-25** (original pass); §1 refreshed **2026-12-23**. Build: `npm run build` on Node 24.20.0 / npm 12.2.3, Windows.
 
 This report separates what was executed from what was inspected. No live cPanel deployment, physical phone test, screen-reader audit, cross-browser matrix or Lighthouse run is claimed.
 
@@ -24,7 +24,7 @@ Lint is a real npm script (`oxlint src scripts`), not a placeholder or a typeche
 
 ### Test files
 
-The suites span the domain (`draft`, `analysis`, `blitz`, `meta`, `share`, `router`, `keyboard`, `format`), the data layer (`dataset`, `mechanics`), the config (`site`), the scripts (`check-data-update`), and the components (`App`, `LabPage`, `HomePage`, `MetaPage`, `BlitzPage`, `CustomSelect`, `HeroScene`, `emberField`, `SiteFooter`, `Toast`, `AppErrorBoundary`, `Modal`). Run `npm test` for the exact live count; it is the only count that cannot go stale.
+The suites span the domain (`draft`, `analysis`, `blitz`, `meta`, `share`), the data layer (`dataset`, `mechanics`), the config (`site`), the lib (`router`, `keyboard`, `format`, `draftDrag`), the scripts (`check-data-update`, `check-docs`), and the components (`App`, `LabPage`, `LabShell`, `HomePage`, `MetaPage`, `BlitzPage`, `AnalysisPanel`, `CustomSelect`, `HeroScene`, `emberField`, `SiteFooter`, `ShareDialog`, `Toast`, `AppErrorBoundary`, `Modal`). Run `npm test` for the exact live count; it is the only count that cannot go stale.
 
 *(Historical)* Regression tests were added during the audit and 7.42a compatibility pass (dataset integrity, app routing/persistence, explicit-position handling, two-team All Pick recording, keyboard undo/redo, malformed share payloads, and the Reactive Armor interaction). Later passes added the routing, footer, ember-field, Quick Draft and footer-navigation regressions; no existing test was weakened or deleted.
 
@@ -203,7 +203,7 @@ The particle system was reviewed for cost and stability:
 
 ## 10. Deployment-readiness pass (2026-11-25) — historical
 
-> Historical: the lint and test counts below (39 files, 8 files / 65 tests) belong to that pass. See §1 and §13 for the current build.
+> Historical: the lint and test counts below (39 files, 8 files / 65 tests) belong to that pass. See §1 for the current build (§13 is a dated 2026-11-25 pass, not current).
 
 A focused deployment check was run after the 7.42a compatibility pass. Command results: `npm run typecheck` exit 0, `npm run lint` 0/0 on 39 files, `npx vitest run` 8 files / 65 tests pass, `npm run build` exit 0. `npm ls --depth=0` reported a complete, valid dependency tree, so the installed tree matches `package-lock.json`; a from-scratch `npm ci` was not re-run because it would only reinstall the same locked versions.
 

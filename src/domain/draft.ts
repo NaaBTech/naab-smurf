@@ -816,9 +816,12 @@ export function restoreDraftCore(input: unknown): DraftState | null {
     dire: emptyTeam(),
     cmTurn: 0,
     allPick: {
-      phase: allPickRaw.phase as RapRound,
+      // Outside All Pick these must be the defaults decodeDraft requires,
+      // or a tampered/legacy save restores into a state whose own share
+      // link is undecodable. userSide stays: swapSides flips it legitimately.
+      phase: raw.mode === 'allpick' ? (allPickRaw.phase as RapRound) : 1,
       userSide: allPickRaw.userSide,
-      userPosition: allPickRaw.userPosition,
+      userPosition: raw.mode === 'allpick' ? allPickRaw.userPosition : 1,
       bans: cleanBans,
     },
     log: [],

@@ -168,11 +168,47 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          # Ownership check BEFORE any push: a human PR that happens to use
+          # this branch name must never have its branch force-overwritten by
+          # the daily run. Only a same-repository PR authored by
+          # github-actions[bot] (or the PAT owner) is ours to update.
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --base "$BASE_BRANCH" --state open \
+            --json number,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository == false)][0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            PR_AUTHOR=$(gh pr view "$EXISTING_PR" --json author --jq '.author.login // empty')
+            TOKEN_OWNER=""
+            if [ "${HAS_CUSTOM_TOKEN}" = "true" ]; then
+              TOKEN_OWNER=$(gh api user --jq '.login // empty' 2>/dev/null || true)
+            fi
+            case "$PR_AUTHOR" in
+              "github-actions[bot]"|"app/github-actions") ;;
+              *)
+                if [ -z "$TOKEN_OWNER" ] || [ "$PR_AUTHOR" != "$TOKEN_OWNER" ]; then
+                  echo "::error::Existing PR #$EXISTING_PR author '$PR_AUTHOR' is neither github-actions[bot] nor the configured token owner; refusing to overwrite its branch."
+                  exit 1
+                fi
+                ;;
+            esac
+          fi
+          # Lease against the remote branch as observed now: a manual push
+          # landing between here and our push fails the lease instead of
+          # being silently clobbered.
+          REMOTE_SHA=$(git ls-remote origin "refs/heads/$BRANCH" | awk '{print $1}')
+          if [ -n "$EXISTING_PR" ] && [ -z "$REMOTE_SHA" ]; then
+            echo "::error::Existing PR #$EXISTING_PR head branch $BRANCH not found on origin; refusing to push."
+            exit 1
+          fi
+
           git checkout -B "$BRANCH"
           git add -A -- src/data/generated public/heroes public/abilities README.md docs/HANDOVER.md docs/architecture/data-pipeline.md docs/deployment/cpanel-deployment.md
           git commit -m "$TITLE"
           PUSHED_SHA=$(git rev-parse HEAD)
-          git push --force origin "HEAD:refs/heads/$BRANCH"
+          if [ -n "$REMOTE_SHA" ]; then
+            git push --force-with-lease="refs/heads/$BRANCH:$REMOTE_SHA" origin "HEAD:refs/heads/$BRANCH"
+          else
+            git push origin "HEAD:refs/heads/$BRANCH"
+          fi
           echo "Pushed $BRANCH at $PUSHED_SHA"
 
           {
@@ -192,33 +228,8 @@ jobs:
             echo "> After merging, build and upload \`dist/\` (\`npm run build\` or \`npm run build:draft\`) to publish updated static data."
           } > .tmp/pr-body.md
 
-          # Find an existing PR for this branch, but only a same-repository
-          # one: a fork PR that happens to use the same head branch name
-          # must never be edited or merged by this workflow.
-          EXISTING_PR=$(gh pr list --head "$BRANCH" --base "$BASE_BRANCH" --state open \
-            --json number,isCrossRepository \
-            --jq '[.[] | select(.isCrossRepository == false)][0].number // empty')
+          # Existing-PR ownership was verified before the push above.
           if [ -n "$EXISTING_PR" ]; then
-            # Author check before touching it. Assumptions: with GITHUB_TOKEN
-            # the PR author is github-actions[bot] (GraphQL may report it as
-            # app/github-actions); with a PAT (AUTO_MERGE_TOKEN) the author
-            # is the PAT owner, resolvable via `gh api user`, or the bot
-            # from an earlier GITHUB_TOKEN run. Anything else is not ours:
-            # fail loudly instead of editing/merging someone else's PR.
-            PR_AUTHOR=$(gh pr view "$EXISTING_PR" --json author --jq '.author.login // empty')
-            TOKEN_OWNER=""
-            if [ "${HAS_CUSTOM_TOKEN}" = "true" ]; then
-              TOKEN_OWNER=$(gh api user --jq '.login // empty' 2>/dev/null || true)
-            fi
-            case "$PR_AUTHOR" in
-              "github-actions[bot]"|"app/github-actions") ;;
-              *)
-                if [ -z "$TOKEN_OWNER" ] || [ "$PR_AUTHOR" != "$TOKEN_OWNER" ]; then
-                  echo "::error::Existing PR #$EXISTING_PR author '$PR_AUTHOR' is neither github-actions[bot] nor the configured token owner; refusing to edit or merge it."
-                  exit 1
-                fi
-                ;;
-            esac
             gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file .tmp/pr-body.md
             PR_NUM="$EXISTING_PR"
           else

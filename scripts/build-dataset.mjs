@@ -3,7 +3,7 @@
  * Transform the cached OpenDota material into the compact, versioned dataset
  * consumed by the static application.
  */
-import { readFile, writeFile, mkdir, rename, unlink } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename, unlink, lstat, copyFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -71,20 +71,42 @@ function safeImageFilename(rawPath) {
  * instead of a half-updated mix. */
 async function writeAllAtomic(entries) {
   const temps = [];
+  const backups = [];
   try {
     for (const [file, data] of entries) {
       const tmp = `${file}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       temps.push([tmp, file]);
       await writeFile(tmp, data);
     }
+    // Back up every existing target before the rename phase so a failure
+    // mid-rename restores the previous generated set instead of leaving a
+    // half-updated mix beside fresh files.
+    for (const [, file] of temps) {
+      const backup = `${file}.bak-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      try {
+        await copyFile(file, backup);
+        backups.push([backup, file]);
+      } catch {
+        backups.push([null, file]);
+      }
+    }
     for (const [tmp, file] of temps) await rename(tmp, file);
   } catch (error) {
     for (const [tmp] of temps) await unlink(tmp).catch(() => {});
+    for (const [backup, file] of backups) {
+      if (backup) await rename(backup, file).catch(() => {});
+    }
     throw error;
+  }
+  for (const [backup] of backups) {
+    if (backup) await unlink(backup).catch(() => {});
   }
 }
 
 await mkdir(OUT, { recursive: true });
+if ((await lstat(OUT).catch(() => null))?.isSymbolicLink()) {
+  throw new Error(`Refusing to write through symlinked directory: ${path.relative(ROOT, OUT)}`);
+}
 const raw = JSON.parse(await readFile(path.join(CACHE, 'raw.json'), 'utf8'));
 const abilityNames = raw.abilityNames || {};
 if (!Array.isArray(raw.heroes) || raw.heroes.length === 0) {
@@ -99,14 +121,55 @@ if (!raw.matchups || typeof raw.matchups !== 'object') {
 if (!raw.source || typeof raw.source !== 'object') {
   throw new Error('Cache raw.json has no source block; run data:fetch first');
 }
-if (raw.source.patch && raw.source.patch !== PATCH) {
+if (raw.source.patch !== PATCH) {
   throw new Error(
     `Cache was fetched for patch ${raw.source.patch} but build labels it ${PATCH}; re-fetch with DOTA_PATCH=${PATCH} (data:update refreshes) instead of relabelling old statistics`,
   );
 }
 const retrievedMs = Date.parse(raw.source.retrievedAt);
-if (typeof raw.source.retrievedAt !== 'string' || Number.isNaN(retrievedMs)) {
-  throw new Error(`Cache raw.json source.retrievedAt is not a date: ${raw.source.retrievedAt}`);
+if (
+  typeof raw.source.retrievedAt !== 'string' ||
+  !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(raw.source.retrievedAt) ||
+  Number.isNaN(retrievedMs) ||
+  new Date(retrievedMs).toISOString().slice(0, 10) !== raw.source.retrievedAt.slice(0, 10)
+) {
+  throw new Error(`Cache raw.json source.retrievedAt is not a strict ISO-8601 UTC timestamp: ${raw.source.retrievedAt}`);
+}
+{
+  const today = new Date().toISOString().slice(0, 10);
+  if (GAME_PATCH_VERIFIED > today) {
+    throw new Error(`DOTA_PATCH_VERIFIED_AT (${GAME_PATCH_VERIFIED}) is in the future (today ${today}); refusing false review provenance`);
+  }
+  const versionOf = (label) => {
+    const match = /^(\d+)\.(\d+)([a-z]?)$/.exec(label);
+    return [Number(match[1]), Number(match[2]), match[3] ? match[3].charCodeAt(0) - 96 : 0];
+  };
+  const [gMajor, gMinor, gLetter] = versionOf(GAME_PATCH);
+  const [pMajor, pMinor, pLetter] = versionOf(PATCH);
+  if (
+    gMajor < pMajor ||
+    (gMajor === pMajor && (gMinor < pMinor || (gMinor === pMinor && gLetter < pLetter)))
+  ) {
+    throw new Error(`Game patch ${GAME_PATCH} predates statistics patch ${PATCH}; check DOTA_PATCH / DOTA_GAME_PATCH`);
+  }
+  // Source URLs are republished in dataset.json; only known OpenDota API
+  // URLs may pass through (no javascript:/foreign-host passthrough).
+  if (raw.source.urls !== undefined) {
+    if (!raw.source.urls || typeof raw.source.urls !== 'object' || Array.isArray(raw.source.urls)) {
+      throw new Error('Cache raw.json source.urls is not an object');
+    }
+    for (const [name, value] of Object.entries(raw.source.urls)) {
+      let url;
+      try {
+        url = new URL(String(value));
+      } catch {
+        throw new Error(`Cache raw.json source.urls.${name} is not a URL: ${value}`);
+      }
+      if (url.protocol !== 'https:' || url.hostname !== 'api.opendota.com' || (url.port !== '' && url.port !== '443')) {
+        throw new Error(`Cache raw.json source.urls.${name} is not an OpenDota API URL: ${value}`);
+      }
+    }
+  }
 }
 if (retrievedMs > Date.now() + 5 * 60_000) {
   throw new Error(`Cache raw.json source.retrievedAt is in the future: ${raw.source.retrievedAt}; refusing to stamp false freshness`);
@@ -130,8 +193,8 @@ if (GAME_PATCH_VERIFIED < GAME_PATCH_RELEASED) {
 // current snapshot (128 heroes, ~16k directions, ~870k games, ~6.2k pairs
 // >=50 games; a sparse new hero like Bex barely moves those totals) so
 // normal rolling-sample drift never trips them.
-if (raw.heroes.length < 100) {
-  throw new Error(`Only ${raw.heroes.length} heroes in cache; refusing to build a truncated roster`);
+if (raw.heroes.length < 100 || raw.heroes.length > 200) {
+  throw new Error(`Implausible hero count ${raw.heroes.length} in cache (expected 100..200); refusing to build from a degraded roster`);
 }
 
 const slugOf = (hero) => hero.name.replace('npc_dota_hero_', '');
@@ -157,8 +220,11 @@ const heroes = raw.heroes
     if (!Number.isInteger(hero?.id) || hero.id <= 0) {
       throw new Error(`Invalid hero id in cache: ${hero?.id}`);
     }
-    if (typeof hero.name !== 'string' || typeof hero.localized_name !== 'string') {
-      throw new Error(`Hero ${hero.id} is missing name/localized_name in cache`);
+    if (typeof hero.name !== 'string' || typeof hero.localized_name !== 'string' || hero.localized_name.trim() === '') {
+      throw new Error(`Hero ${hero.id} is missing/empty name/localized_name in cache`);
+    }
+    if (typeof hero.cm_enabled !== 'boolean') {
+      throw new Error(`Hero ${hero.id} cm_enabled is not a boolean in cache: ${JSON.stringify(hero.cm_enabled)}`);
     }
     const slug = slugOf(hero);
     const portrait = safeImageFilename(hero.img);
@@ -186,10 +252,18 @@ const heroes = raw.heroes
       attr: hero.primary_attr,
       attack: hero.attack_type,
       roles: hero.roles || [],
-      cmEnabled: Boolean(hero.cm_enabled),
+      cmEnabled: hero.cm_enabled,
       portrait: `heroes/${portrait}`,
       icon: `heroes/icons/${icon}`,
-      aliases: Array.from(new Set([...(hero.aliases || []), slug.replace(/_/g, ' ')])),
+      aliases: (() => {
+        const seenLower = new Set();
+        return [...(hero.aliases || []), slug.replace(/_/g, ' ')].filter((alias) => {
+          const lower = alias.toLowerCase();
+          if (seenLower.has(lower)) return false;
+          seenLower.add(lower);
+          return true;
+        });
+      })(),
       abilities: displayAbilities(hero.name),
     };
   })
@@ -199,8 +273,8 @@ const byId = new Map(heroes.map((hero) => [hero.id, hero]));
 if (byId.size !== heroes.length) {
   throw new Error(`Duplicate hero ids in cache (${heroes.length} rows, ${byId.size} unique)`);
 }
-for (const field of ['slug', 'portrait', 'icon']) {
-  const values = new Set(heroes.map((hero) => hero[field]));
+for (const field of ['slug', 'portrait', 'icon', 'name']) {
+  const values = new Set(heroes.map((hero) => hero[field].toLowerCase()));
   if (values.size !== heroes.length) throw new Error(`Duplicate hero ${field} values in cache`);
 }
 const heroStats = new Map(raw.heroStats.map((row) => [row.id, row]));
@@ -216,8 +290,8 @@ const meta = heroes.map((hero) => {
     const value = row[key];
     // Required, not optional: a missing pub_win zero-filled downstream would
     // publish a fabricated 0% win rate for that hero.
-    if (!Number.isInteger(value) || value < 0) {
-      throw new Error(`Invalid/missing ${key} for hero ${hero.id} in cache: ${value}`);
+    if (!Number.isInteger(value) || value < 0 || value > 10_000_000) {
+      throw new Error(`Invalid/missing/implausible ${key} for hero ${hero.id} in cache: ${value}`);
     }
   }
   if (!Number.isInteger(row.pub_pick) || row.pub_pick <= 0) {
@@ -276,7 +350,7 @@ for (const hero of heroes) {
     if (!Number.isInteger(row?.opp) || !byId.has(row.opp)) {
       throw new Error(`Matchup for hero ${hero.id} references unknown opponent: ${row?.opp}`);
     }
-    if (!Number.isInteger(row.games) || row.games <= 0 || !Number.isInteger(row.wins) || row.wins < 0 || row.wins > row.games) {
+    if (!Number.isInteger(row.games) || row.games <= 0 || row.games > 10_000_000 || !Number.isInteger(row.wins) || row.wins < 0 || row.wins > row.games) {
       throw new Error(`Invalid matchup counts for hero ${hero.id} vs ${row.opp}: games=${row.games} wins=${row.wins}`);
     }
     if (seenOpps.has(row.opp)) {
@@ -381,8 +455,21 @@ const abilityIndex = {};
       .trim();
   const seenFilenames = new Map();
   const skippedAbilities = [];
+  // Owner slug per ability key, for shared display names (Blink, Hex): the
+  // first hero keeps the plain key, later owners get `name@slug` entries the
+  // UI resolves when it knows which hero's ability is being shown.
+  const ownerSlugByKey = new Map();
+  for (const [heroKey, kit] of Object.entries(raw.heroAbilities ?? {})) {
+    const slug = heroKey.replace('npc_dota_hero_', '');
+    for (const abilityKey of kit?.abilities || []) {
+      if (!ownerSlugByKey.has(abilityKey)) ownerSlugByKey.set(abilityKey, slug);
+    }
+  }
   for (const [key, imgPath] of Object.entries(raw.abilityImages)) {
     const dname = abilityNames[key];
+    if (dname !== undefined && typeof dname !== 'string') {
+      throw new Error(`Ability ${key} display name is not a string in cache: ${JSON.stringify(dname)}`);
+    }
     if (!dname || !imgPath) {
       skippedAbilities.push(`${key}: missing display name or image path`);
       continue;
@@ -393,22 +480,34 @@ const abilityIndex = {};
       continue;
     }
     const normalized = norm(dname);
+    let indexKey = normalized;
     if (Object.hasOwn(abilityIndex, normalized)) {
-      throw new Error(`Duplicate normalized ability name "${normalized}" (${key}); refusing to silently overwrite its icon`);
+      const ownerSlug = ownerSlugByKey.get(key);
+      if (!ownerSlug) {
+        throw new Error(`Duplicate normalized ability name "${normalized}" (${key}) with no owning hero kit; refusing to silently overwrite its icon`);
+      }
+      indexKey = `${normalized}@${ownerSlug}`;
+      if (Object.hasOwn(abilityIndex, indexKey)) {
+        throw new Error(`Duplicate owner-qualified ability entry "${indexKey}" (${key})`);
+      }
     }
-    if (seenFilenames.has(filename)) {
+    const filenameKey = filename.toLowerCase();
+    if (seenFilenames.has(filenameKey)) {
       throw new Error(
-        `Duplicate ability icon filename "${filename}" for ${seenFilenames.get(filename)} and ${key}; one icon would shadow the other`,
+        `Duplicate ability icon filename "${filename}" for ${seenFilenames.get(filenameKey)} and ${key}; one icon would shadow the other`,
       );
     }
-    seenFilenames.set(filename, key);
-    abilityIndex[normalized] = { name: dname, icon: `abilities/${filename}` };
+    seenFilenames.set(filenameKey, key);
+    abilityIndex[indexKey] = { name: dname, icon: `abilities/${filename}` };
   }
   if (skippedAbilities.length > 0) {
     console.warn(`  ${skippedAbilities.length} ability image(s) skipped:\n    ${skippedAbilities.join('\n    ')}`);
   }
-  if (Object.keys(abilityIndex).length === 0) {
-    throw new Error('Ability image index built empty; refusing to overwrite abilities.json');
+  if (Object.keys(abilityIndex).length < 100) {
+    throw new Error(`Ability image index implausibly small (${Object.keys(abilityIndex).length}); refusing to overwrite abilities.json`);
+  }
+  if (skippedAbilities.length > 10) {
+    throw new Error(`${skippedAbilities.length} ability images skipped; refusing to build a degraded ability index`);
   }
 }
 
