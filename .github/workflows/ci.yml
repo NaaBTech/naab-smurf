@@ -68,7 +68,7 @@ jobs:
           grep -q '"url": "https://example.com/draft/"' "${RUNNER_TEMP}/siteurl-dist/index.html"
           grep -q '<meta name="twitter:image" content="https://example.com/draft/og-cover.png"' "${RUNNER_TEMP}/siteurl-dist/index.html"
           npx vite build --base=/ --outDir "${RUNNER_TEMP}/root-dist"
-          grep -q '^RewriteBase /$' "${RUNNER_TEMP}/root-dist/.htaccess"
+          grep -q '^[[:space:]]*RewriteBase /$' "${RUNNER_TEMP}/root-dist/.htaccess"
 
       - name: Browser QA Sweep
         run: npm run test:browser
