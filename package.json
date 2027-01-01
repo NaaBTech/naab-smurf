@@ -19,7 +19,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:draft": "tsc --noEmit && vite build --base=/draft/",
+    "build:draft": "tsc --noEmit && vite build --mode draft --base=/draft/",
     "preview": "vite preview",
     "preview:draft": "vite preview --base=/draft/",
     "test": "vitest run",
