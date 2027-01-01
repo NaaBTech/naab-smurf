@@ -21,7 +21,7 @@ The product is deliberately focused: no accounts, no backend, no database, no bl
 > **Status: Beta (side project) — v1.0.0 in this tree. Production domain chosen: `naabsmurf.ir` (2027-01-01), but it is not yet registered and the site is not live; registration and deployment are pending.** NaaB Smurf sits outside NaaB Tech's core offering and receives minimal maintenance only.
 > **Start here:** [Quick start](#quick-start) (local dev server; there is no public demo URL yet).
 
-> NaaB Smurf is an independent fan project. It is not affiliated with or endorsed by Valve Corporation. Dota 2 and the Dota 2 logo are trademarks of Valve; the logo is used for identification only. Hero names and imagery belong to Valve and are used for identification. Match statistics are attributed to OpenDota.
+*NaaB Smurf is an independent fan project. It is not affiliated with or endorsed by Valve Corporation. Dota 2 and the Dota 2 logo are trademarks of Valve; the logo is used for identification only. Hero names and imagery belong to Valve and are used for identification. Match statistics are attributed to OpenDota.*
 
 ---
 
