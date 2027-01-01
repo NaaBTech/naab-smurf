@@ -344,6 +344,8 @@ Match statistics: [OpenDota](https://www.opendota.com/), an open-source Dota 2 d
 
 This project's source code and tooling are licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See [LICENSE](LICENSE) for full terms. Third-party assets, game trademarks, fonts, and external data remain subject to their respective terms noted above.
 
+Brand and logo files under `assets/brand/` are reserved NaaB Tech trademark assets (unmodified display only, per organization [`TRADEMARK.md`](https://github.com/NaaBTech/.github/blob/main/TRADEMARK.md)); they are not relicensed under AGPL-3.0.
+
 ---
 
 ## More from NaaB Tech

@@ -1,8 +1,9 @@
 # NaaB Smurf Draft Lab — Apache / DirectAdmin configuration.
 #
-# Upload this file together with the build *inside* /draft/. It must never be
-# copied to the WordPress document root: every rule below is scoped to this
-# directory, so the site root keeps its own routing.
+# Upload this file together with the matching build output:
+# - domain-root build (`npm run build`, e.g. `naabsmurf.ir`): document root
+# - subdirectory build (`npm run build:draft`): inside `/draft/`
+# Do not overwrite an unrelated site's `.htaccess` (such as a WordPress root).
 #
 # vite.config.ts rewrites `RewriteBase` dynamically to `/` for root builds
 # (`npm run build`) and `/draft/` for subdirectory builds (`npm run build:draft`).

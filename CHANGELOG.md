@@ -27,6 +27,6 @@ and the version in [`package.json`](./package.json) follows
   `/blitz` are client routes of the same document whose canonical is the
   root, so they are no longer listed as separate sitemap URLs.
 
-- Org consistency: brand-kit README logo, `.editorconfig`, package
+- Org consistency: NaaB Tech brand logo in README, `.editorconfig`, package
   author/repository/bugs metadata, and this changelog. No runtime or
   dataset change; the version stays 1.0.0 until a release is cut.

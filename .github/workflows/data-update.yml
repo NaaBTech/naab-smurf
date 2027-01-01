@@ -254,9 +254,13 @@ jobs:
             exit 1
           fi
 
-          # With a PAT the PR triggers the full PR check suite, so hand the
-          # merge to native auto-merge and let required checks gate it. With
-          # GITHUB_TOKEN no PR workflows would run, so merge directly — but
+          # Org policy forbids GitHub native auto-merge (`gh pr merge --auto`).
+          # With a PAT, opening/updating the PR triggers the full PR check
+          # suite and the org safe auto-merge workflow (`auto-merge.yml`,
+          # configured with `allowed-automation-branch: automated/data-update`)
+          # handles merging only after every required check succeeds — so
+          # leave the PR open here instead of queueing native auto-merge.
+          # With GITHUB_TOKEN no PR workflows would run, so merge directly
           # only because every local verify gate above already passed.
           # --match-head-commit pins the merge to the verified commit: if
           # the branch moves after verification, the merge fails instead of
@@ -264,7 +268,7 @@ jobs:
           # loudly (red run) instead of being masked as a warning with the
           # PR silently left open.
           if [ "${HAS_CUSTOM_TOKEN}" = "true" ]; then
-            gh pr merge "${PR_NUM}" --auto --squash --delete-branch --match-head-commit "$PUSHED_SHA"
+            echo "PR #${PR_NUM} opened/updated at ${PUSHED_SHA}; leaving open for safe auto-merge workflow / manual review (native --auto is disabled by org policy)."
           else
             gh pr merge "${PR_NUM}" --squash --delete-branch --match-head-commit "$PUSHED_SHA"
           fi

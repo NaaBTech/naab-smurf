@@ -11,7 +11,7 @@ Please report security issues privately — **do not open a public issue or pull
 - Preferred: use **GitHub Private Vulnerability Reporting** under the **Security** tab (`Report a vulnerability`).
 - Alternative: email **[security@naabtech.ir](mailto:security@naabtech.ir)** with the subject line `Security report — naab-smurf` (avoid putting sensitive detail in the subject line).
 
-Include the affected route/component, reproduction steps, and expected security impact. We aim to acknowledge reports within 7 days; fix timing depends on severity and will be communicated in the report thread.
+Include the affected route/component, reproduction steps, and expected security impact. Consistent with the [organization security policy](https://github.com/NaaBTech/.github/blob/main/SECURITY.md), there is no binding response-time, triage-time, or remediation-time SLA commitment; best-effort updates and fix timing are communicated in the private report thread.
 
 ## Scope
 
