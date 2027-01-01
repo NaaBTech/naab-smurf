@@ -11,9 +11,11 @@ import react from '@vitejs/plugin-react';
 // dev and a domain-root deploy keep `/`.
 //
 // Social crawlers want an absolute origin for og:image / twitter:image. The
-// build cannot guess the production host, so those tags stay base-relative
-// (correct for every route in both deployments) until the origin is supplied:
-//   VITE_SITE_URL=https://example.com npm run build:draft
+// chosen production domain is naabsmurf.ir (not yet registered or live;
+// registration and deploy are pending), supplied for production builds by
+// the tracked .env.production. Without an origin (dev, or an explicit empty
+// VITE_SITE_URL override for a subdirectory build) those tags stay
+// base-relative, which is correct for every route in both deployments.
 function normalizeSiteOrigin(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
@@ -199,7 +201,10 @@ function htaccessBase(): Plugin {
 // Sitemap for release builds with a configured origin. Without an origin
 // there is no valid absolute URL to list, so no file is emitted. With one,
 // the copied robots.txt also gains the matching `Sitemap:` line so the two
-// can never disagree about the origin or base.
+// can never disagree about the origin or base. Root-only by decision: the
+// canonical URL is the app root and /lab, /meta, /blitz are client routes
+// of the same document, so the sitemap lists only that root instead of
+// asking crawlers to index routes whose canonical points back to it.
 function sitemapXml(siteOrigin: string): Plugin {
   let publicDir = resolve('public');
   let base = '/';
@@ -215,7 +220,7 @@ function sitemapXml(siteOrigin: string): Plugin {
     // public-dir copy is not guaranteed complete yet.
     async generateBundle() {
       if (!siteOrigin) return;
-      const urls = ['', 'lab', 'meta', 'blitz'].map((route) => `${siteOrigin}${base}${route}`);
+      const urls = [`${siteOrigin}${base}`];
       const xml =
         `<?xml version="1.0" encoding="UTF-8"?>\n` +
         `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +

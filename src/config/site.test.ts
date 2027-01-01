@@ -69,6 +69,11 @@ describe('site configuration', () => {
     expect(htaccess).toContain('Content-Security-Policy');
     expect(htaccess).toContain("style-src-attr 'unsafe-inline'");
     expect(htaccess).toContain('Cross-Origin-Resource-Policy');
+    // Strong HSTS, HTTPS only, deliberately no preload (2027-01-01 policy).
+    expect(htaccess).toContain(
+      'Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS',
+    );
+    expect(htaccess).not.toMatch(/Strict-Transport-Security[^"\n]*preload/);
     expect(htaccess).toContain('RedirectMatch 404 (?i)(\\.(bak|swp|log)|~)$');
     expect(htaccess).not.toContain('([a-z0-9]{4000,})');
 

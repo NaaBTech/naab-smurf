@@ -109,10 +109,11 @@ Options -Indexes -ExecCGI -Includes
   # Inline style ATTRIBUTES (React style props) need style-src-attr; inline
   # style ELEMENTS are never emitted by the production build.
   Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; style-src-elem 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self';"
-  # NOTE: HSTS is host-wide policy even when set from /draft/; it applies to
-  # the whole domain (including WordPress). Keep only while the whole host
-  # is HTTPS-ready.
-  Header always set Strict-Transport-Security "max-age=31536000" env=HTTPS
+  # NOTE: HSTS is host-wide policy even when set from /draft/; with
+  # includeSubDomains it applies to the whole domain and every subdomain
+  # (including WordPress). Deploy only after an HTTPS audit of every
+  # subdomain. Deliberately no preload.
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS
   Header always unset X-Powered-By
 
   # The HTML shell must revalidate immediately so new deployments take

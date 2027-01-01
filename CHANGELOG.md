@@ -8,7 +8,24 @@ and the version in [`package.json`](./package.json) follows
 
 ## [Unreleased]
 
+### Added
+
+- Production domain chosen: `naabsmurf.ir` (2027-01-01), not yet registered
+  and not live — registration and deployment are pending. The tracked
+  `.env.production` sets `VITE_SITE_URL=https://naabsmurf.ir` for the
+  domain-root production build (canonical/`og:url`, absolute social images,
+  JSON-LD `url`/`image`, root-only `sitemap.xml`, robots `Sitemap:` line).
+
 ### Changed
+
+- HSTS strengthened to `max-age=31536000; includeSubDomains` (HTTPS only,
+  deliberately no `preload`) in `public/.htaccess` and the local
+  `scripts/php-router.php` mirror, pinned by `src/config/site.test.ts`.
+  Deploy only after an HTTPS audit of every subdomain.
+
+- `sitemap.xml` is now root-only (only the app root): `/lab`, `/meta` and
+  `/blitz` are client routes of the same document whose canonical is the
+  root, so they are no longer listed as separate sitemap URLs.
 
 - Org consistency: brand-kit README logo, `.editorconfig`, package
   author/repository/bugs metadata, and this changelog. No runtime or

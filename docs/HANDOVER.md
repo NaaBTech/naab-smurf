@@ -195,9 +195,9 @@ Verification conventions used in this repo: report the actual test count and exi
 
 ## 8. Deploying `dist/` under `/draft/`
 
-The production target is `https://your-domain.com/draft/` on shared hosting. Full guide: [deployment-shared-hosting.md](deployment-shared-hosting.md). Short version:
+The production domain `naabsmurf.ir` was chosen on 2027-01-01 but is **not yet registered and not live** (registration/deployment pending); the tracked `.env.production` already sets `VITE_SITE_URL=https://naabsmurf.ir` for the domain-root `npm run build`. The `/draft/` subdirectory deploy below remains the shared-hosting alternative. Full guide: [deployment-shared-hosting.md](deployment-shared-hosting.md). Short version:
 
-1. `npm run build:draft` (base `/draft/`; plain `npm run build` is only for a dedicated domain root). Optionally prefix `VITE_SITE_URL=https://your-domain.com` so `og:image`/`twitter:image` become absolute URLs instead of `/draft/og-cover.png`.
+1. `VITE_SITE_URL=https://your-domain.com npm run build:draft` (base `/draft/`; plain `npm run build` is the domain-root build for `naabsmurf.ir` once registered/deployed). The override matters: without it `.env.production` supplies `https://naabsmurf.ir` and the subdirectory build's canonical would wrongly point at `https://naabsmurf.ir/draft/`. Use an empty `VITE_SITE_URL=` for no absolute URLs.
 2. Upload the **contents** of `dist/` (not the folder) to `public_html/draft/`: `.htaccess`, `index.html`, `favicon.svg`, `favicon.ico`, `icon-192.png`, `icon-512.png`, `og-cover.png`, `robots.txt`, `site.webmanifest`, `assets/`, `heroes/` (including `heroes/icons/`), `abilities/`, and `sitemap.xml` when the build emitted one (only builds made with `VITE_SITE_URL` do).
 3. Open `https://your-domain.com/draft/` — with the trailing slash — and `https://your-domain.com/draft/lab` for the lab.
 
@@ -230,7 +230,7 @@ For a release package, zip the *contents* of `dist/` with hidden files included.
 - Ranked All Pick cannot know hidden simultaneous picks or random system bans.
 - The interface is English-only.
 - History routing gives real `/lab` URLs, but every route still returns the same client-rendered shell; there is no prerendering or SSR, so search engines see the homepage markup for `/lab` until the JS runs.
-- `og:image`/`twitter:image` are base-absolute paths (`/og-cover.png`, `/draft/og-cover.png`), not full URLs, because no production origin is configured. Build with `VITE_SITE_URL=https://your-domain.com` and the two image tags, `og:url` and `<link rel="canonical">` all become absolute (the plugin in `vite.config.ts` adds the last two only when the origin is set).
+- `og:image`/`twitter:image`, `og:url` and `<link rel="canonical">` are absolute for `https://naabsmurf.ir/` in the production build (tracked `.env.production`), but that domain is not yet registered and the site is not live, so those URLs do not resolve yet. A subdirectory build must override `VITE_SITE_URL` (see §8); with no origin the social tags stay base-absolute paths and no `og:url`/canonical/sitemap is emitted.
 
 **Not verified in this environment:**
 
@@ -242,7 +242,7 @@ For a release package, zip the *contents* of `dist/` with hidden files included.
 
 **Recommendations, not defects:**
 
-- Set `VITE_SITE_URL` once the host is known and rebuild (the build warns loudly when it is unset, and `og:url`/canonical are emitted automatically with it). Release builds should always set it.
+- Register `naabsmurf.ir`, deploy the domain-root production build (`npm run build`; `.env.production` already sets the origin), then verify canonical/OG/sitemap/robots on the live host. HSTS ships as `max-age=31536000; includeSubDomains` + `env=HTTPS`, no `preload` (2027-01-01); deploy only after an HTTPS audit of every subdomain.
 - If the dataset is refreshed, re-review curated mechanics and update the dataset/patch dates together.
 - Moving draft ownership into the lazy lab route would shrink the initial chunk, but it is an architectural change, not a bug fix.
 
@@ -250,7 +250,7 @@ For a release package, zip the *contents* of `dist/` with hidden files included.
 
 ## 11. Non-obvious implementation details
 
-- **The base path is part of the build.** `vite.config.ts` reads `VITE_BASE` (default `/`) and `VITE_SITE_URL` through Vite's `loadEnv` merged with the shell environment (shell wins) in its function form, so values in a `.env` file are honoured — top-level `process.env` reads in the config file would silently miss them because `loadEnv` runs after the config executes. `npm run build:draft` passes `--base=/draft/`, and `src/lib/router.ts` derives its base from `import.meta.env.BASE_URL`. Asset URLs are absolute on purpose (`/draft/assets/…`): with relative URLs a refresh at `/draft/lab` resolves assets against `/draft/lab/` and the page renders blank. Never reintroduce `base: './'`, and never hand-edit `index.html` asset paths. Release builds with `VITE_SITE_URL` set also emit a `sitemap.xml` (home/lab/meta/blitz) from the same origin+base.
+- **The base path is part of the build.** `vite.config.ts` reads `VITE_BASE` (default `/`) and `VITE_SITE_URL` through Vite's `loadEnv` merged with the shell environment (shell wins) in its function form, so values in a `.env` file are honoured — top-level `process.env` reads in the config file would silently miss them because `loadEnv` runs after the config executes. `npm run build:draft` passes `--base=/draft/`, and `src/lib/router.ts` derives its base from `import.meta.env.BASE_URL`. Asset URLs are absolute on purpose (`/draft/assets/…`): with relative URLs a refresh at `/draft/lab` resolves assets against `/draft/lab/` and the page renders blank. Never reintroduce `base: './'`, and never hand-edit `index.html` asset paths. Release builds with `VITE_SITE_URL` set also emit a root-only `sitemap.xml` (only the app root, matching the root canonical; `/lab`, `/meta`, `/blitz` are client routes of the same document) and the matching robots `Sitemap:` line from the same origin+base. The tracked `.env.production` sets `VITE_SITE_URL=https://naabsmurf.ir` (domain chosen 2027-01-01, not yet registered/live), so subdirectory builds must override it.
 - **Sticky lab offsets are measured, not assumed.** The lab status bar wraps to two rows at some widths/modes (e.g. All Pick ≈1440px, 84px tall), so `LabPage` publishes its measured height as `--lab-status-h` (ResizeObserver) and the sticky picker/analysis columns derive `top`/`max-height` from it. Do not hardcode pixel offsets for the status bar again.
 - **Two patch fields, two meanings.** `DATASET.gamePatch` = game rules/curated mechanics; `DATASET.patch` = statistics snapshot. `DEFAULT_CONTEXT.patch` in `analysis.ts` uses `gamePatch`, and any other value triggers a visible mismatch warning plus a confidence downgrade. `share.ts` embeds `gamePatch` in the Envelope `p` field (dataset ID is `d`).
 - **The CM order is `cm-7.40+`.** Seven opening bans, 2/3/2 picks, and the third ban phase alternates first/second. Tests assert all 24 turns and both first-pick mappings. Do not "fix" this to an older order without evidence.

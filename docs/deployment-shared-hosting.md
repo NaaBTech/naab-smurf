@@ -30,7 +30,7 @@ dist/
   heroes/                    128 portraits (typically 256×144 PNG)
   heroes/icons/              128 icons (typically 32×32 PNG)
   abilities/                 ability icons referenced by the dataset
-  sitemap.xml                only when built with VITE_SITE_URL (see below)
+  sitemap.xml                root-only; emitted when VITE_SITE_URL is set (production build: yes, see below)
 ```
 
 That is several hundred files, most of them the uncompressed Steam CDN hero and ability PNGs. There is no PHP, Node.js, database, Docker container, cron job or background process. Apache only has to serve files.
@@ -59,13 +59,13 @@ Both scripts run `tsc --noEmit` first, then Vite. Do not upload a `dist/` from a
 
 The final `dist/` is the only thing you upload. Never upload `src/`, `scripts/`, `data/`, `node_modules/`, `docs/`, `.tmp/` or any `.env` file.
 
-**Social preview URLs.** `index.html` resolves the favicon, `og:image` and `twitter:image` through `%BASE_URL%`, so the shell requests `/draft/favicon.svg` and `/draft/og-cover.png` from any route — including a refresh on `/draft/lab`. Those are paths, not full URLs. Once the production origin is known, build with it:
+**Social preview URLs and the production domain.** `index.html` resolves the favicon, `og:image` and `twitter:image` through `%BASE_URL%`, so the shell requests `/draft/favicon.svg` and `/draft/og-cover.png` from any route — including a refresh on `/draft/lab`. The production domain `naabsmurf.ir` was chosen on 2027-01-01 but is **not yet registered and not live**; registration and deployment are pending. The tracked `.env.production` sets `VITE_SITE_URL=https://naabsmurf.ir`, so the domain-root production build needs no extra flag:
 
 ```bash
-VITE_SITE_URL=https://your-domain.com npm run build:draft
+npm run build   # canonical/og:url = https://naabsmurf.ir/, root-only sitemap.xml
 ```
 
-The two social image tags then become absolute (`https://your-domain.com/draft/og-cover.png`), `og:url` and the canonical link are added, and a `sitemap.xml` listing the four routes under that origin+base is emitted. Without an origin none of those absolute URLs can be formed, so no sitemap is emitted and none is invented.
+The two social image tags become absolute (`https://naabsmurf.ir/og-cover.png`), `og:url` and the canonical link point at `https://naabsmurf.ir/`, JSON-LD gains absolute `url`/`image`, a root-only `sitemap.xml` (only `https://naabsmurf.ir/`; `/lab`, `/meta`, `/blitz` are client routes of the same document) is emitted, and `robots.txt` gains its `Sitemap:` line. A subdirectory build must override the origin — `VITE_SITE_URL=https://your-domain.com npm run build:draft`, or an empty `VITE_SITE_URL=` for no absolute URLs — otherwise `.env.production` would make its canonical wrongly point at `https://naabsmurf.ir/draft/`. Without an origin none of those absolute URLs can be formed, so no sitemap is emitted and none is invented.
 
 > Note: the two builds overwrite the same `dist/`. If you switch between them, rebuild — do not upload a root build into `/draft/` or the reverse.
 
@@ -103,7 +103,7 @@ assets/
 heroes/
 heroes/icons/
 abilities/
-sitemap.xml          (only in VITE_SITE_URL builds)
+sitemap.xml          (root-only; in VITE_SITE_URL builds, incl. the production build)
 ```
 
 Every root file matters: browsers request `icon-192.png` (apple-touch-icon) and `site.webmanifest` directly, so a partial upload that ships only `assets/` + `index.html` leaves `GET /draft/icon-192.png` at 404 even though the app itself boots. Upload the full `dist/` contents every time; `npm run test:browser` verifies these root assets resolve in the build before you zip it.
@@ -261,6 +261,6 @@ Diagnostic order: open DevTools → Network, reload with *Disable cache*, and re
 
 - `.htaccess` is Apache-only. Nginx, Caddy or a managed static host needs the equivalent `try_files … /index.html` fallback for `/lab`, `/meta` and `/blitz`.
 - No real DirectAdmin/cPanel host was used during development; the rewrite rules were verified against a local server that applies the same fallback logic, not against a live panel.
-- `og:image`, `og:url` and canonical links are relative or absent until the production domain is chosen; social crawlers generally need absolute URLs. The build warns when `VITE_SITE_URL` is unset; set it for release builds.
-- `robots.txt` shipped inside `/draft/` is only honoured on a domain-root deployment: per RFC 9309 crawlers fetch `/robots.txt` at the domain root, which belongs to the surrounding site (e.g. WordPress). Coordinate any root robots/sitemap policy with that site's owner. A `sitemap.xml` is emitted only by builds made with `VITE_SITE_URL` (it lists the four routes under that origin+base); submit that URL to search consoles explicitly, since the root `robots.txt` belongs to the surrounding site.
+- The production domain `naabsmurf.ir` is chosen (2027-01-01) and configured in the tracked `.env.production`, but it is not yet registered and the site is not live; registration and deployment are pending. Until then the absolute canonical/OG URLs in a production build point at a domain that does not resolve yet. HSTS in `public/.htaccess` is `max-age=31536000; includeSubDomains` with `env=HTTPS` and deliberately no `preload` (org policy, 2027-01-01); deploy it only after an HTTPS audit of every subdomain, since it then applies host-wide.
+- `robots.txt` shipped inside `/draft/` is only honoured on a domain-root deployment: per RFC 9309 crawlers fetch `/robots.txt` at the domain root, which belongs to the surrounding site (e.g. WordPress). Coordinate any root robots/sitemap policy with that site's owner. A root-only `sitemap.xml` (only the app root under origin+base) is emitted by builds made with `VITE_SITE_URL`, including the production build via `.env.production`; on a domain-root deploy its `robots.txt` `Sitemap:` line points crawlers at it, while inside `/draft/` submit that URL to search consoles explicitly, since the root `robots.txt` belongs to the surrounding site.
 - Social links and the NaaB Tech URL in `src/config/site.ts` point to live NaaB Tech channels, while any unset channel automatically renders as a disabled "Soon" control.

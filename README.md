@@ -18,6 +18,9 @@ NaaB Smurf is a static, client-side Dota 2 draft workbench. It combines a full 2
 
 The product is deliberately focused: no accounts, no backend, no database, no blog, no tracking. The production build is a folder of static files that can live in a WordPress subdirectory.
 
+> **Status: Beta (side project) — v1.0.0 in this tree. Production domain chosen: `naabsmurf.ir` (2027-01-01), but it is not yet registered and the site is not live; registration and deployment are pending.** NaaB Smurf sits outside NaaB Tech's core offering and receives minimal maintenance only.
+> **Start here:** [Quick start](#quick-start) (local dev server; there is no public demo URL yet).
+
 > NaaB Smurf is an independent fan project. It is not affiliated with or endorsed by Valve Corporation. Dota 2 and the Dota 2 logo are trademarks of Valve; the logo is used for identification only. Hero names and imagery belong to Valve and are used for identification. Match statistics are attributed to OpenDota.
 
 ---
@@ -313,7 +316,7 @@ The build emits several JS/CSS chunks (entry, vendor, and lazy per-route chunks 
 - **Clean URLs need a server fallback.** `/draft/lab` is resolved on the client. Without the shipped `.htaccess` (or an equivalent rewrite/404 fallback), a deep link or refresh returns the host's 404 even though in-app navigation still works.
 - **Social links and the NaaB Tech URL live only in `src/config/site.ts`.** All five social destinations and the parent URL are currently configured and render as real links; if a URL is ever unset, that control renders as a disabled "Soon" state instead of a fake destination — a placeholder account is never invented.
 - No analytics, accounts, server APIs or personal data are present.
-- **No production origin is configured**, so `og:image` / `twitter:image` are base-absolute paths (`/og-cover.png`, or `/draft/og-cover.png` in the subdirectory build) rather than absolute URLs. Social crawlers generally want a full URL: build with `VITE_SITE_URL=https://your-domain.com` and the build plugin promotes those two tags to absolute URLs and adds `og:url` plus `link rel="canonical"`; nothing else needs editing. `robots.txt` ships in both bases and allows crawling (crawlers only honour it at a domain root), and a build made with `VITE_SITE_URL` also emits a `sitemap.xml` for the four routes under that origin+base; without an origin there is no valid absolute URL to list, so no sitemap is emitted. The card itself (`public/og-cover.png`, 1200×630) is a capture of the current landing page.
+- **Production domain chosen, not yet live.** `naabsmurf.ir` was chosen on 2027-01-01 but is not yet registered and nothing is deployed there. The tracked `.env.production` sets `VITE_SITE_URL=https://naabsmurf.ir`, so `npm run build` (domain root) emits absolute `og:image` / `twitter:image`, `og:url` and `link rel="canonical"` for `https://naabsmurf.ir/`, absolute JSON-LD `url`/`image`, a root-only `sitemap.xml` (only `https://naabsmurf.ir/` — `/lab`, `/meta` and `/blitz` are client routes of the same document whose canonical is the root) and the matching `Sitemap:` line in `robots.txt`. A subdirectory build (`npm run build:draft`) must override `VITE_SITE_URL` with its own origin or an empty value, or its canonical would wrongly point at `https://naabsmurf.ir/draft/`; with no origin the social tags stay base-absolute paths and no sitemap is emitted. The card itself (`public/og-cover.png`, 1200×630) is a capture of the current landing page.
 - The Dota 2 mark is a Valve trademark. No Valve-issued license is bundled; re-check Valve's trademark and fan-content terms before monetisation.
 
 ---
@@ -342,6 +345,13 @@ Match statistics: [OpenDota](https://www.opendota.com/), an open-source Dota 2 d
 This project's source code and tooling are licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See [LICENSE](LICENSE) for full terms. Third-party assets, game trademarks, fonts, and external data remain subject to their respective terms noted above.
 
 ---
+
+## More from NaaB Tech
+
+- [NaaB Tools](https://naabtools.ir) — browser-based everyday and developer tools.
+- [NaaB Gate](https://github.com/NaaBTech/naab-gate) — lightweight web request firewall for Apache and Nginx.
+- [NaaB SysCheck](https://github.com/NaaBTech/naab-syscheck) — single-file PHP server and hosting diagnostics.
+- [NaaB Security Checklist](https://github.com/NaaBTech/naab-security-checklist) — verifiable security checklists with testable controls.
 
 ## Governance
 
